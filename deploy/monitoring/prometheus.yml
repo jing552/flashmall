@@ -7,11 +7,10 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     scrape_interval: 5s
     static_configs:
-      # 默认抓取本机后端；如需抓取云服务器，把 target 改为：
-      #   - targets: ['<云服务器公网IP>:18080']（建议安全组只允许本地公网 IP）
-      # 若云端用 nginx 80 端口反向代理，可写 ['<云服务器公网IP>:80']；
-      # 或通过 SSH 隧道：ssh -N -L 18081:127.0.0.1:18080 user@<云服务器> 后改为 host.docker.internal:18081
-      - targets: ['host.docker.internal:18080']
+      # 当前抓取已部署的 4C8G 云服务器（nginx 80 反向代理 /actuator/prometheus）；
+      # 本地开发时可改为 host.docker.internal:18080；
+      # 也可通过 SSH 隧道：ssh -N -L 18081:127.0.0.1:18080 root@<云服务器> 后改为 host.docker.internal:18081
+      - targets: ['47.115.218.199:80']
         labels:
           application: flashmall
-          environment: local
+          environment: cloud

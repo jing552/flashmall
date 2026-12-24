@@ -9,6 +9,8 @@ cd deploy/monitoring
 docker compose up -d
 ```
 
+> 当前 `prometheus.yml` 默认抓取已部署的 4C8G 云服务器 `47.115.218.199:80`（nginx 80 代理 `/actuator/prometheus`）；本地开发时把 target 改为 `host.docker.internal:18080` 即可。若本机拉取 Docker Hub 镜像慢或失败，请配置 Docker 镜像加速器/代理后重试（Prometheus、Grafana 配置与仪表盘 JSON 已通过校验，仅镜像拉取受网络影响）。
+
 - Prometheus：<http://localhost:9090>（targets 页面可查看 `flashmall-backend` 是否 UP）
 - Grafana：<http://localhost:3000>，默认账号 `admin / admin123`（可用 `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` 覆盖）
 - 预置仪表盘：**FlashMall 高并发总览**（QPS、P95/P99、5xx 错误率、缓存命中率、异步下单受理/落库、库存预扣、限流拒绝、JVM 堆、各 URI P95）

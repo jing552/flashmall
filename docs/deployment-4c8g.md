@@ -79,12 +79,15 @@ java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
 | MySQL | 原生 `mysql-server 8.0.46`，`/etc/my.cnf.d/flashmall.cnf` 设置 utf8mb4、`innodb_buffer_pool_size=1536M`、`bind-address=127.0.0.1`、端口 3306；启动时 Flyway 自动建表 |
 | Redis | 原生 `redis 6.2.24`，`/etc/redis.conf` 设置 `bind 127.0.0.1`、`appendonly yes`、`maxmemory 512mb`、`maxmemory-policy noeviction`，端口 6379 |
 | RabbitMQ | 由于国内镜像拉取容器镜像不稳定，将本地 `rabbitmq:3.13-management-alpine` 通过 `docker save` 导出后上传到云端 `podman load`，以 Podman 容器运行（1G 内存限制、重启策略 `--restart=always`，Podman 4.9，`podman-restart.service` 负责开机启动），监听 `127.0.0.1:5672/15672` |
-| 反向代理 | nginx 1.24 监听 80 端口反向代理到 `127.0.0.1:18080`（`/etc/nginx/conf.d/flashmall.conf`），开启 `upstream keepalive 256`、`listen ... backlog=8192 reuseport`；同时调整 `net.core.somaxconn=8192`、`tcp_max_syn_backlog=8192` |
+| 反向代理 + 前端 | nginx 1.24 监听 80 端口：`/var/www/flashmall` 提供 `frontend/dist` 静态站点（SPA history fallback 到 index.html，`/assets` 长缓存），`/api/` 与 `/actuator/` 反向代理到 `127.0.0.1:18080`，开启 gzip、`upstream keepalive 256`、`listen ... backlog=8192 reuseport`；同时调整 `net.core.somaxconn=8192`、`tcp_max_syn_backlog=8192` |
 | 防火墙/安全组 | firewalld 放行 18080；安全组未放行 18080，因此公网通过 80 端口经 nginx 访问，内侧中间件仅监听 127.0.0.1 |
+| 演示数据 | 初始化 5 个分类（数码、家居生活、服饰鞋包、食品饮料、图书文创）和 12 个在售演示商品，通过管理员 API 创建，缓存/库存键已同步 |
+| 指标直方图 | 后端开启 `http.server.requests` 的 `percentiles-histogram` 与 SLO 桶，Prometheus 中可查 `http_server_requests_seconds_bucket` 用于 Grafana P95/P99 面板 |
 | Swap | 创建 2G `/swapfile` 并写入 `/etc/fstab` |
 | 监控/压测 | 本地电脑运行 Prometheus/Grafana；k6 同时在本地经 SSH 隧道及临时上传到云端本机两种方式复测，测试后已清理临时 k6 与压测数据 |
 
 **公网访问注意事项**：
-- 当前 80 端口 HTTP 可用于 API 演示（如 `http://<云服务器公网IP>/api/health`）；若需要直接压测或前端调用，建议在安全组中仅对可信 IP 放行 18080，或通过 SSH 隧道 `ssh -N -L 18081:127.0.0.1:18080 root@<云服务器>` 访问。
+- 当前 80 端口通过 nginx 同时提供前端页面（`/`）和 API（`/api/`、`/actuator/`）；若需要直接压测或绕过 nginx 调试后端，建议在安全组中仅对可信 IP 放行 18080，或通过 SSH 隧道 `ssh -N -L 18081:127.0.0.1:18080 root@<云服务器>` 访问。
+- 浏览器如默认强制 HTTPS，请使用 `http://` 访问，或后续绑定域名并通过宝塔/nginx 配置 HTTPS 证书。
 - 本地 k6 直连公网 80 端口时出现明显限速/建连超时，复测数据分别来自「本地 k6 经 SSH 隧道」与「云端本机 k6」，详见 `bench/README.md`。
 - 生产使用前请将 `ADMIN_PASSWORD` 改为强密码并重新生成 `JWT_SECRET`，不要长期保留默认管理员密码。

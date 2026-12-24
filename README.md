@@ -2,7 +2,13 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**4C8G 云服务器已完成真实部署并通过云端 E2E**，云端基线已记录：2,000 QPS 读达标（P99 103ms）、150 TPS 写达标（P99 87ms）；10k QPS 读（实测约 5.2k QPS）与 2k TPS 写（实测约 793 TPS）在 4C8G 单机待进一步优化/升配后复测。**M6 压测与收尾**进行中。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
+> 当前阶段：**4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端 E2E**，云端基线已记录：2,000 QPS 读达标（P99 103ms）、150 TPS 写达标（P99 87ms）；10k QPS 读（实测约 5.2k QPS）与 2k TPS 写（实测约 793 TPS）在 4C8G 单机待进一步优化/升配后复测。**M6 压测与收尾**进行中。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
+
+## 在线演示
+
+- 前端商城 + 后端 API：<http://47.115.218.199>（4C8G 阿里云服务器，nginx 80 端口提供静态前端并反向代理 `/api`、`/actuator`；HTTP 演示地址，后续可绑定域名并配置 HTTPS）
+- 已初始化 5 个分类、12 个演示商品；管理员密码保存在云端 `/opt/flashmall/flashmall.env`（不提交到仓库，部署后请按需修改）
+- 压测基线、限制与后续优化见 [bench/README.md](bench/README.md)；云端实际部署记录见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)
 
 ## 首期 MVP 范围
 

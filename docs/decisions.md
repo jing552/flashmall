@@ -134,7 +134,12 @@
   4. 商品/分类缓存升级为 Caffeine 本地 L1 + Redis L2 两级缓存；本机失效立即清本地缓存，跨实例版本缓存 TTL 200ms；`CACHE_LOCAL_ENABLED` 可关闭。
   5. 本地监控栈 `deploy/monitoring/`：Prometheus v2.53 + Grafana 11.1 的 Compose、自动 provisioning 的数据源与 `FlashMall 高并发总览` 仪表盘（QPS、P95/P99、5xx、缓存命中率、受理/落库、库存预扣、限流拒绝、JVM 堆、各 URI P95）；支持 SSH 隧道或安全组限制方式抓取云端 `/actuator/prometheus`。
 - **校验**：后端 11 个测试已全量通过（批量消费者、publisher confirm、Caffeine 缓存、滑动窗口限流），真实 E2E（异步下单、幂等、支付/取消回补）通过；监控 Compose 配置、Grafana 仪表盘 JSON 与 `prometheus.yml` YAML 语法已校验；本地 Prometheus/Grafana 镜像启动留待实际使用时拉取。
-- **云端实际部署与复测（4C8G，2026-12-24）**：通过阿里云 Workbench CLI + SSH 部署到 `cn-heyuan` 的 4C8G ECS（详见 `docs/deployment-4c8g.md`）：后端 systemd、MySQL 8.0.46/Redis 6.2.24 原生、RabbitMQ 3.13 Podman 容器、nginx 80 反向代理；真实 E2E（注册/登录、异步下单、幂等、支付、取消回补、评价）在云端通过，Flyway 自动建表，Prometheus 指标正常。云端复测结果（详见 `bench/README.md`）：本地 k6 经 SSH 隧道 2,000 QPS 读取达标（P99 103ms、0 错误、缓存命中 99.82%）；云端本机 k6 10,000 QPS 档实测约 5,212 QPS（P99 674ms，未达 10k/P99<200ms）；下单 150 TPS 稳定档达标（P99 87ms），2,000 TPS 档实测受理约 793 TPS（P99 2.32s，未达标，瓶颈为 4C 上 k6 与后端抢 CPU + 消费者逐单事务 MySQL 写入约 120–150 单/秒）；异步链路最终受理=落库 9,430 单，无丢单/重复。压测数据与临时 k6 已清理，恢复默认限流。
+- **云端实际部署与复测（4C8G，2026-12-24）**：通过阿里云 Workbench CLI + SSH 部署到 `cn-heyuan` 的 4C8G ECS（详见 `docs/deployment-4c8g.md`）：后端 systemd、MySQL 8.0.46/Redis 6.2.24 原生、RabbitMQ 3.13 Podman 容器、nginx 80 同时提供前端静态站点与 `/api`、`/actuator` 反向代理；真实 E2E（注册/登录、异步下单、幂等、支付、取消回补、评价）在云端通过，Flyway 自动建表，Prometheus 指标正常。云端复测结果（详见 `bench/README.md`）：本地 k6 经 SSH 隧道 2,000 QPS 读取达标（P99 103ms、0 错误、缓存命中 99.82%）；云端本机 k6 10,000 QPS 档实测约 5,212 QPS（P99 674ms，未达 10k/P99<200ms）；下单 150 TPS 稳定档达标（P99 87ms），2,000 TPS 档实测受理约 793 TPS（P99 2.32s，未达标，瓶颈为 4C 上 k6 与后端抢 CPU + 消费者逐单事务 MySQL 写入约 120–150 单/秒）；异步链路最终受理=落库 9,430 单，无丢单/重复。压测数据与临时 k6 已清理，恢复默认限流。
+- **M6 收尾补充（2026-12-24）**：
+  1. 前端 `frontend/dist` 已部署到云端 `/var/www/flashmall`，nginx 80 提供静态站点 + SPA fallback + `/api`/`/actuator` 代理 + gzip；重新初始化演示数据（5 个分类、12 个在售商品），真实浏览器 HTTP 访问与 API 验证通过。
+  2. 后端开启 `http.server.requests` 的 `percentiles-histogram` 与 SLO 桶（50ms/100ms/200ms/500ms/1s/2s），Grafana 延迟面板可直接使用 `http_server_requests_seconds_bucket`。
+  3. 本地监控配置 `deploy/monitoring/prometheus.yml` 的 target 已指向云端 `47.115.218.199:80`；Compose、Grafana provisioning/dashboard JSON 与 YAML 已校验。当前本地网络拉取 Docker Hub 的 Prometheus/Grafana 镜像失败/超时，因此本地监控容器未实际启动成功；需要配置可用的 Docker 镜像源/代理后再 `docker compose up -d` 即可。
+  4. 演示地址：`http://47.115.218.199`（当前为 HTTP；如需 HTTPS 或自定义域名，可在宝塔/nginx 中绑定域名并申请证书）。
 
 ## 里程碑
 
