@@ -70,8 +70,39 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run `
 - 压测期间 `flashmall_orders_submitted_total{result="accepted"}` 与 `flashmall_orders_total{result="success"}` 最终一致（4,850 = 4,850），队列最终为 0，说明异步链路无丢单；`order-submit.js` 的 `teardown()` 会输出 `ORDER_METRICS`。
 - 压测会向开发库写入压测分类/商品/用户/订单数据（每次运行自动创建新的压测数据）；本次验证后已清理压测数据、对应 Redis 库存/缓存/幂等键及延迟队列消息。
 
-### 后续云端复测（M6，当前云服务器 4C8G）
+## 4C8G 云服务器复测结果（M6）
 
-- 本地压测基线之后，已按推荐做法补齐优化：Caffeine 本地 L1 缓存、RabbitMQ publisher confirm、批量消费（batch size 20、默认 8 并发）、滑动窗口限流；本地 Probe/Grafana 监控栈见 `deploy/monitoring/`。
-- 4C8G 云服务器部署建议见 `docs/deployment-4c8g.md`：后端、MySQL、Redis、RabbitMQ 都在云端同机，**压测机（本地 k6）与监控（本地 Prometheus/Grafana）分离**；云服务器复测时通过 `-e BASE_URL=http://<云服务器公网IP>:18080` 覆盖目标地址，并按上文临时放宽限流。
-- 复测完成后把结果补充到本节表格，注明云服务器规格、CPU/内存/磁盘与 k6 参数；此前本机基线保留作为对照。
+**环境**：阿里云 ECS `ecs.e-c1m2.xlarge`（4 vCPU / 7.3GiB / 40G，地域 `cn-heyuan`，Alibaba Cloud Linux 3）。
+**部署**：后端 systemd 运行（`-Xms1g -Xmx2g`）；MySQL 8.0.46 原生（`innodb_buffer_pool_size=1.5G`）；Redis 6.2.24 原生（`maxmemory 512mb`、`noeviction`）；RabbitMQ 3.13 容器（Podman，1G 内存限制）；nginx 1.24 监听公网 80 端口反向代理到后端 `127.0.0.1:18080`。后端部署前已按推荐做法启用 Caffeine L1 缓存、publisher confirm、批量消费（batch 20 / 8 并发）、滑动窗口限流。
+
+> 说明：安全组未放行 18080，公网只能经 80 端口访问 nginx；本地 k6 直连公网 80 端口时观测到严重限速/建连超时（200 QPS 档 P50 340ms，2000 QPS 档 79% 请求连接失败，nginx 侧只收到少量请求），判断为公网链路/端口限速而非应用问题。因此采用两条复测路径：
+> - **路径 A（本地 k6 → SSH 隧道 → 云端 nginx/后端）**：包含真实公网 RTT（本机到云端约 50ms），用于验证公网延迟目标。
+> - **路径 B（云端本机 k6 → `127.0.0.1:18080`）**：避免公网限速，但 k6 与后端/中间件共享 4 vCPU，用于观察单机处理上限。
+
+### 商品读（`product-read.js`）
+
+| 路径 | 目标 | 实际请求 / 速率 | P50 / P95 / P99 | 错误率 | 缓存命中率 | 结果 |
+|---|---|---|---|---|---|---|
+| A：本地 k6 → 隧道 → 云 | 1,000 QPS，15s | 14,944 次（约 996 QPS） | 52.0ms / 88.7ms / 167.1ms | 0% | 99.68% | ✅ 达标（exit 0） |
+| A：本地 k6 → 隧道 → 云 | 2,000 QPS，15s | 29,936 次（约 1,995 QPS） | 52.6ms / 71.8ms / 103.3ms | 0% | 99.82% | ✅ P99<200ms、错误率<0.1% 达标（exit 0） |
+| B：云端本机 k6 | 10,000 QPS，15s | 78,175 次（约 5,212 QPS），丢弃 71,777 次迭代 | 421ms / 620ms / 674ms | 0% | 99.89% | ❌ 未达 10k QPS 与 P99<200ms |
+
+- 路径 A 证明在真实公网 RTT 下，**2,000 QPS 读取达标**（缓存命中 99.8%+，P99 103ms）；路径 B 在 4C8G 单机（k6 与后端抢 CPU、`maxVUs=4000`）下峰值约 5.2k QPS，延迟被排队拉高，未达到 10k QPS 目标。
+
+### 下单写（`order-submit.js`）
+
+| 路径 | 目标 | 受理结果 | P50 / P95 / P99 | 错误率 | 队列/落库 | 结果 |
+|---|---|---|---|---|---|---|
+| B：云端本机 k6 | 150 TPS，10s（稳定档） | 1,500 单全部受理 | 9.6ms / 35.1ms / 87.2ms | 0% | 队列最终为 0；累计受理 9,430 = 落库 9,430 | ✅ P99<500ms 达标（exit 0） |
+| B：云端本机 k6 | 2,000 TPS，10s | 7,929 单受理（约 793 TPS） | 1.81s / 2.26s / 2.32s | 0% | 队列积压 5,510+，消费者异步消化；最终受理 9,430 = 落库 9,430，无重复/无超卖 | ❌ 未达 2,000 TPS 与 P99<500ms |
+
+- 稳定 150 TPS 档达标；2,000 TPS 高目标档在本机 4C 上被 CPU（k6 与后端同机）与消费者逐单事务 MySQL 写入（约 120–150 单/秒）限制，实测峰值受理约 793 TPS。
+- 压测期间及结束后校验：`flashmall_orders_submitted_total{result="accepted"}` = `flashmall_orders_total{result="success"}` = 9,430，异步链路无丢单；压测产生的 9,430 笔订单、29 个商品、30 个测试用户以及对应 Redis/队列数据已在云端与本机清理。
+
+### 结论与后续建议
+
+- 4C8G 云服务器可以稳定支撑 **约 2,000 QPS 商品读（P99 103ms）** 与 **150 TPS 异步下单写入（P99 87ms）**，满足作品集正常演示；但 **10,000 QPS 读 / 2,000 TPS 写目标在当前 4C8G 单机 + 同机压测条件未达成**。
+- 后续复测/优化建议：
+  1. 在安全组仅对本地公网 IP 放行 18080（或使用独立压测机），避免公网 80 限速与同机 CPU 竞争后再测一次真实峰值。
+  2. 写路径若需 2,000 TPS：考虑应用与 MySQL/消费者分离部署或升级到 8C16G；演示环境可评估 MySQL `innodb_flush_log_at_trx_commit=2`，并进一步做消费者批量事务/批量插入、非阻塞 publisher confirm、合并下单路径的 Redis 操作。
+  3. 读路径若需 10,000 QPS：使用独立压测机、调大 k6 `maxVUs`，并评估多实例后端 + 负载均衡（当前单机 Caffeine+Redis 在 4C 上约 5k QPS 上限）。

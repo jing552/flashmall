@@ -67,3 +67,24 @@ java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
 ## 本地监控
 
 在本地运行 `deploy/monitoring` 的 Prometheus + Grafana，抓取云端 `/actuator/prometheus`（通过 SSH 隧道最安全）。详见 `deploy/monitoring/README.md`。
+
+## 本次云端实际部署记录（2026-12-24）
+
+已在阿里云 4C8G（`ecs.e-c1m2.xlarge`、Alibaba Cloud Linux 3、40G 磁盘，另有宝塔面板占用 8888）完成真实部署，具体形态如下，供后续重装/迁移参考：
+
+| 组件 | 部署方式 |
+|---|---|
+| 后端 | `/opt/flashmall/flashmall-app.jar` + systemd 服务 `flashmall.service`（Java 21 Dragonwell、`-Xms1g -Xmx2g`、`SERVER_FORWARD_HEADERS_STRATEGY=framework`） |
+| 敏感配置 | `/opt/flashmall/flashmall.env`（`chmod 600`，含数据库/Redis/RabbitMQ 密码、JWT_SECRET、管理员密码；**不要提交到仓库，上线前请修改默认管理员密码**） |
+| MySQL | 原生 `mysql-server 8.0.46`，`/etc/my.cnf.d/flashmall.cnf` 设置 utf8mb4、`innodb_buffer_pool_size=1536M`、`bind-address=127.0.0.1`、端口 3306；启动时 Flyway 自动建表 |
+| Redis | 原生 `redis 6.2.24`，`/etc/redis.conf` 设置 `bind 127.0.0.1`、`appendonly yes`、`maxmemory 512mb`、`maxmemory-policy noeviction`，端口 6379 |
+| RabbitMQ | 由于国内镜像拉取容器镜像不稳定，将本地 `rabbitmq:3.13-management-alpine` 通过 `docker save` 导出后上传到云端 `podman load`，以 Podman 容器运行（1G 内存限制、重启策略 `--restart=always`，Podman 4.9，`podman-restart.service` 负责开机启动），监听 `127.0.0.1:5672/15672` |
+| 反向代理 | nginx 1.24 监听 80 端口反向代理到 `127.0.0.1:18080`（`/etc/nginx/conf.d/flashmall.conf`），开启 `upstream keepalive 256`、`listen ... backlog=8192 reuseport`；同时调整 `net.core.somaxconn=8192`、`tcp_max_syn_backlog=8192` |
+| 防火墙/安全组 | firewalld 放行 18080；安全组未放行 18080，因此公网通过 80 端口经 nginx 访问，内侧中间件仅监听 127.0.0.1 |
+| Swap | 创建 2G `/swapfile` 并写入 `/etc/fstab` |
+| 监控/压测 | 本地电脑运行 Prometheus/Grafana；k6 同时在本地经 SSH 隧道及临时上传到云端本机两种方式复测，测试后已清理临时 k6 与压测数据 |
+
+**公网访问注意事项**：
+- 当前 80 端口 HTTP 可用于 API 演示（如 `http://<云服务器公网IP>/api/health`）；若需要直接压测或前端调用，建议在安全组中仅对可信 IP 放行 18080，或通过 SSH 隧道 `ssh -N -L 18081:127.0.0.1:18080 root@<云服务器>` 访问。
+- 本地 k6 直连公网 80 端口时出现明显限速/建连超时，复测数据分别来自「本地 k6 经 SSH 隧道」与「云端本机 k6」，详见 `bench/README.md`。
+- 生产使用前请将 `ADMIN_PASSWORD` 改为强密码并重新生成 `JWT_SECRET`，不要长期保留默认管理员密码。
