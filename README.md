@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M2 项目骨架**。功能按阶段迭代，完整计划见 [docs/decisions.md](docs/decisions.md)。
+> 当前阶段：**M2 项目骨架已完成**，下一步进入 **M3 核心后端**。完整计划见 [docs/decisions.md](docs/decisions.md)。
 
 ## 首期 MVP 范围
 
@@ -49,7 +49,7 @@ flashmall/
 
 ### 1. 基础设施（Docker）
 
-宿主机默认使用 `3307`（MySQL）、`6380`（Redis）、`5672/15672`（RabbitMQ），避免和本机已有的 MySQL 3306、Redis 6379 冲突。
+宿主机默认使用 `3307`（MySQL）、`6381`（Redis）、`5672/15672`（RabbitMQ），避免和本机已有的 MySQL 3306、Redis 6379 以及 WSL 中继占用的 6380 冲突。
 
 ```bash
 cd deploy
@@ -60,14 +60,19 @@ docker compose ps      # 三个服务均为 healthy 后继续
 
 ### 2. 后端
 
-```bash
+```powershell
 cd backend
 mvn -B -DskipTests package
-java -jar flashmall-app/target/flashmall-app-0.1.0-SNAPSHOT.jar
+# 本机 PATH 默认 java 是 8，直接调用 JAVA_HOME 下的 JDK（21+）
+& "$env:JAVA_HOME\bin\java.exe" -jar flashmall-app\target\flashmall-app-0.1.0-SNAPSHOT.jar
 ```
 
-- 健康接口：<http://localhost:8080/api/health>
-- Actuator：<http://localhost:8080/actuator/health>
+Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/flashmall-app-0.1.0-SNAPSHOT.jar`。
+
+- 健康接口：<http://localhost:18080/api/health>
+- Actuator：<http://localhost:18080/actuator/health>
+
+> 后端默认端口用 `18080`，因为本机 Docker 中已有其他项目的容器占用了 `8080`。需要改端口可设置 `SERVER_PORT`。
 
 如需修改连接信息，可设置环境变量：`DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`REDIS_HOST`、`REDIS_PORT`、`RABBITMQ_HOST`、`RABBITMQ_PORT`、`RABBITMQ_USERNAME`、`RABBITMQ_PASSWORD`。
 
@@ -79,7 +84,7 @@ pnpm install
 pnpm dev
 ```
 
-打开 <http://localhost:5173>，页面会调用 `/api/health` 显示后端状态。开发服务器已配置 `/api` 代理到 `http://localhost:8080`。
+打开 <http://localhost:5173>，页面会调用 `/api/health` 显示后端状态。开发服务器已配置 `/api` 代理到 `http://localhost:18080`。
 
 ## 验证
 

@@ -16,7 +16,7 @@ async function checkHealth() {
     message.value = `${health.service} 后端状态：${health.status}`
   } catch {
     state.value = 'down'
-    message.value = '后端暂不可用，请确认服务已启动（默认 http://localhost:8080）'
+    message.value = '后端暂不可用，请确认服务已启动（默认 http://localhost:18080）'
   }
 }
 
