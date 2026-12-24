@@ -1,0 +1,86 @@
+package com.flashmall.order.service;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.flashmall.common.exception.BusinessException;
+import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.order.entity.Order;
+import com.flashmall.order.entity.OrderItem;
+import com.flashmall.order.enums.OrderStatus;
+import com.flashmall.order.mapper.OrderItemMapper;
+import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.vo.OrderView;
+import com.flashmall.product.mapper.InventoryMapper;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class OrderCancellationService {
+
+    public static final String REASON_USER = "用户取消";
+    public static final String REASON_TIMEOUT = "超时未支付";
+
+    private final OrderMapper orderMapper;
+    private final OrderItemMapper orderItemMapper;
+    private final InventoryMapper inventoryMapper;
+    private final OrderQueryService orderQueryService;
+
+    public OrderCancellationService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
+                                    InventoryMapper inventoryMapper, OrderQueryService orderQueryService) {
+        this.orderMapper = orderMapper;
+        this.orderItemMapper = orderItemMapper;
+        this.inventoryMapper = inventoryMapper;
+        this.orderQueryService = orderQueryService;
+    }
+
+    @Transactional
+    public OrderView cancelByUser(Long userId, Long orderId) {
+        Order order = orderQueryService.requireOwnedEntity(userId, orderId);
+        if (OrderStatus.CANCELLED.name().equals(order.getStatus())) {
+            return orderQueryService.toView(order);
+        }
+        if (!OrderStatus.PENDING_PAYMENT.name().equals(order.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前订单状态不可取消");
+        }
+        if (!tryCancel(orderId, REASON_USER, LocalDateTime.now())) {
+            Order current = orderQueryService.requireEntity(orderId);
+            if (OrderStatus.CANCELLED.name().equals(current.getStatus())) {
+                return orderQueryService.toView(current);
+            }
+            throw new BusinessException(ErrorCode.CONFLICT, "订单状态已变化，请刷新后重试");
+        }
+        return orderQueryService.toView(orderQueryService.requireEntity(orderId));
+    }
+
+    @Transactional
+    public boolean cancelExpired(Long orderId) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null || !OrderStatus.PENDING_PAYMENT.name().equals(order.getStatus())) {
+            return false;
+        }
+        return tryCancel(orderId, REASON_TIMEOUT, LocalDateTime.now());
+    }
+
+    private boolean tryCancel(Long orderId, String reason, LocalDateTime now) {
+        int updated = orderMapper.update(null, Wrappers.<Order>lambdaUpdate()
+                .eq(Order::getId, orderId)
+                .eq(Order::getStatus, OrderStatus.PENDING_PAYMENT.name())
+                .set(Order::getStatus, OrderStatus.CANCELLED.name())
+                .set(Order::getCancelReason, reason)
+                .set(Order::getCancelledAt, now)
+                .set(Order::getUpdatedAt, now));
+        if (updated == 0) {
+            return false;
+        }
+        List<OrderItem> items = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
+                .eq(OrderItem::getOrderId, orderId));
+        for (OrderItem item : items) {
+            int restored = inventoryMapper.restoreStock(item.getProductId(), item.getQuantity());
+            if (restored == 0) {
+                throw new IllegalStateException("Inventory missing while cancelling order " + orderId);
+            }
+        }
+        return true;
+    }
+}

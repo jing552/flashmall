@@ -6,25 +6,21 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flashmall.order.mq.OrderTimeoutPublisher;
+import com.flashmall.support.ApiTestSupport;
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -34,7 +30,10 @@ import org.testcontainers.utility.DockerImageName;
 @SpringBootTest(properties = "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration")
 @AutoConfigureMockMvc
 @Testcontainers
-class CoreApiIntegrationTest {
+class CoreApiIntegrationTest extends ApiTestSupport {
+
+    @MockitoBean
+    private OrderTimeoutPublisher orderTimeoutPublisher;
 
     @Container
     @ServiceConnection
@@ -52,12 +51,6 @@ class CoreApiIntegrationTest {
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
     }
-
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private ObjectMapper objectMapper;
 
     @Test
     void anonymousAndRoleAccessAreProtected() throws Exception {
@@ -203,22 +196,6 @@ class CoreApiIntegrationTest {
                 productBody(emptyCategory.get("id").asLong(), "无分类商品", "", "", "10.00", 1));
     }
 
-    private String registerUser() throws Exception {
-        String username = uniqueUsername();
-        expectOk(post("/api/auth/register"), null,
-                Map.of("username", username, "password", "pass1234"), 200);
-        return username;
-    }
-
-    private JsonNode login(String username, String password) throws Exception {
-        return expectOk(post("/api/auth/login"), null,
-                Map.of("username", username, "password", password), 200).get("data");
-    }
-
-    private String uniqueUsername() {
-        return "user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-    }
-
     private Map<String, Object> productBody(long categoryId, String name, String description, String imageUrl,
                                             String price, int stock) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -226,7 +203,7 @@ class CoreApiIntegrationTest {
         body.put("name", name);
         body.put("description", description);
         body.put("imageUrl", imageUrl);
-        body.put("price", new java.math.BigDecimal(price));
+        body.put("price", new BigDecimal(price));
         body.put("stock", stock);
         return body;
     }
@@ -236,44 +213,5 @@ class CoreApiIntegrationTest {
         Map<String, Object> body = productBody(categoryId, name, description, imageUrl, price, 0);
         body.remove("stock");
         return body;
-    }
-
-    private JsonNode expectOk(MockHttpServletRequestBuilder request, String token, Object body, int expectedStatus)
-            throws Exception {
-        JsonNode response = perform(request, token, body, expectedStatus);
-        assertThat(response.get("code").asInt()).isZero();
-        assertThat(response.get("message").asText()).isEqualTo("OK");
-        return response;
-    }
-
-    private void expectError(MockHttpServletRequestBuilder request, String token, int expectedStatus,
-                             int expectedCode, String expectedMessage) throws Exception {
-        expectError(request, token, expectedStatus, expectedCode, expectedMessage, null);
-    }
-
-    private void expectError(MockHttpServletRequestBuilder request, String token, int expectedStatus,
-                             int expectedCode, String expectedMessage, Object body) throws Exception {
-        JsonNode response = perform(request, token, body, expectedStatus);
-        assertThat(response.get("code").asInt()).isEqualTo(expectedCode);
-        assertThat(response.get("message").asText()).isEqualTo(expectedMessage);
-        assertThat(response.has("data")).isFalse();
-    }
-
-    private JsonNode perform(MockHttpServletRequestBuilder request, String token, Object body, int expectedStatus)
-            throws Exception {
-        if (token != null) {
-            request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
-        }
-        if (body != null) {
-            request.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(body));
-        }
-        String content = mockMvc.perform(request)
-                .andExpect(status().is(expectedStatus))
-                .andExpect(jsonPath("$.code").isNumber())
-                .andExpect(jsonPath("$.message").isString())
-                .andReturn()
-                .getResponse()
-                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        return objectMapper.readTree(content);
     }
 }

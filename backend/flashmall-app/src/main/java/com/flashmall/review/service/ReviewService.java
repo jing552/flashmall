@@ -1,0 +1,174 @@
+package com.flashmall.review.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.flashmall.common.api.PageResult;
+import com.flashmall.common.exception.BusinessException;
+import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.order.entity.Order;
+import com.flashmall.order.entity.OrderItem;
+import com.flashmall.order.enums.OrderStatus;
+import com.flashmall.order.mapper.OrderItemMapper;
+import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.product.entity.Product;
+import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.product.service.ProductService;
+import com.flashmall.review.dto.CreateReviewRequest;
+import com.flashmall.review.entity.Review;
+import com.flashmall.review.mapper.ReviewMapper;
+import com.flashmall.review.vo.ProductReviewsView;
+import com.flashmall.review.vo.PublicReviewView;
+import com.flashmall.review.vo.ReviewView;
+import com.flashmall.user.entity.User;
+import com.flashmall.user.mapper.UserMapper;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ReviewService {
+
+    private final ReviewMapper reviewMapper;
+    private final OrderMapper orderMapper;
+    private final OrderItemMapper orderItemMapper;
+    private final UserMapper userMapper;
+    private final ProductMapper productMapper;
+    private final ProductService productService;
+
+    public ReviewService(ReviewMapper reviewMapper, OrderMapper orderMapper, OrderItemMapper orderItemMapper,
+                         UserMapper userMapper, ProductMapper productMapper, ProductService productService) {
+        this.reviewMapper = reviewMapper;
+        this.orderMapper = orderMapper;
+        this.orderItemMapper = orderItemMapper;
+        this.userMapper = userMapper;
+        this.productMapper = productMapper;
+        this.productService = productService;
+    }
+
+    @Transactional
+    public ReviewView create(Long userId, Long orderId, Long itemId, CreateReviewRequest request) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "订单不存在");
+        }
+        if (!OrderStatus.COMPLETED.name().equals(order.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "仅已完成订单可评价");
+        }
+        OrderItem item = orderItemMapper.selectById(itemId);
+        if (item == null || !item.getOrderId().equals(orderId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "订单商品不存在");
+        }
+        long existing = reviewMapper.selectCount(Wrappers.<Review>lambdaQuery()
+                .eq(Review::getOrderItemId, itemId));
+        if (existing > 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该商品已评价");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        Review review = new Review();
+        review.setOrderId(orderId);
+        review.setOrderItemId(itemId);
+        review.setProductId(item.getProductId());
+        review.setUserId(userId);
+        review.setRating(request.rating());
+        review.setContent(request.content().trim());
+        review.setCreatedAt(now);
+        review.setUpdatedAt(now);
+        try {
+            reviewMapper.insert(review);
+        } catch (DuplicateKeyException ex) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该商品已评价");
+        }
+        return toView(review, item.getProductName(), userMapper.selectById(userId));
+    }
+
+    @Transactional(readOnly = true)
+    public ProductReviewsView publicReviews(Long productId, long page, long size) {
+        productService.publicGet(productId);
+        Page<Review> result = reviewMapper.selectPage(new Page<>(page, size), Wrappers.<Review>lambdaQuery()
+                .eq(Review::getProductId, productId)
+                .orderByDesc(Review::getCreatedAt)
+                .orderByDesc(Review::getId));
+        Map<Long, User> users = usersById(result.getRecords().stream().map(Review::getUserId).toList());
+        List<PublicReviewView> views = result.getRecords().stream()
+                .map(review -> new PublicReviewView(
+                        review.getId(),
+                        review.getProductId(),
+                        nicknameOf(users.get(review.getUserId())),
+                        review.getRating(),
+                        review.getContent(),
+                        review.getCreatedAt()))
+                .toList();
+        BigDecimal averageRating = reviewMapper.selectAverageRating(productId);
+        if (averageRating == null) {
+            averageRating = BigDecimal.ZERO;
+        }
+        averageRating = averageRating.setScale(2, RoundingMode.HALF_UP);
+        return new ProductReviewsView(averageRating, result.getTotal(),
+                new PageResult<>(views, result.getTotal(), page, size));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ReviewView> adminPage(long page, long size, Long productId, Integer rating, String keyword) {
+        LambdaQueryWrapper<Review> query = Wrappers.<Review>lambdaQuery()
+                .eq(productId != null, Review::getProductId, productId)
+                .eq(rating != null, Review::getRating, rating)
+                .like(keyword != null && !keyword.isBlank(), Review::getContent,
+                        keyword == null ? "" : keyword.trim())
+                .orderByDesc(Review::getCreatedAt)
+                .orderByDesc(Review::getId);
+        Page<Review> result = reviewMapper.selectPage(new Page<>(page, size), query);
+        if (result.getRecords().isEmpty()) {
+            return new PageResult<>(List.of(), result.getTotal(), page, size);
+        }
+        Map<Long, User> users = usersById(result.getRecords().stream().map(Review::getUserId).toList());
+        List<Long> productIds = result.getRecords().stream().map(Review::getProductId).distinct().toList();
+        Map<Long, Product> products = productMapper.selectByIds(productIds).stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+        List<ReviewView> views = result.getRecords().stream()
+                .map(review -> {
+                    Product product = products.get(review.getProductId());
+                    return toView(review, product == null ? "" : product.getName(), users.get(review.getUserId()));
+                })
+                .toList();
+        return new PageResult<>(views, result.getTotal(), page, size);
+    }
+
+    private Map<Long, User> usersById(List<Long> userIds) {
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        return userMapper.selectByIds(userIds.stream().distinct().toList()).stream()
+                .collect(Collectors.toMap(User::getId, Function.identity()));
+    }
+
+    private static ReviewView toView(Review review, String productName, User user) {
+        return new ReviewView(
+                review.getId(),
+                review.getOrderId(),
+                review.getOrderItemId(),
+                review.getProductId(),
+                productName,
+                review.getUserId(),
+                user == null ? "" : user.getUsername(),
+                nicknameOf(user),
+                review.getRating(),
+                review.getContent(),
+                review.getCreatedAt());
+    }
+
+    private static String nicknameOf(User user) {
+        if (user == null || user.getNickname() == null || user.getNickname().isBlank()) {
+            return "匿名用户";
+        }
+        return user.getNickname();
+    }
+}

@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M3a 账户与商品已完成**，下一步进入 **M3b 交易链路**。完整计划见 [docs/decisions.md](docs/decisions.md)。
+> 当前阶段：**M3 核心后端已完成**，下一步进入 **M4 最小前端**。完整计划见 [docs/decisions.md](docs/decisions.md)。
 
 ## 首期 MVP 范围
 
@@ -86,10 +86,11 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 | `ADMIN_USERNAME` | `admin` | 启动时若不存在则创建的管理员账号 |
 | `ADMIN_PASSWORD` | `admin123` | 初始管理员密码，部署时必须覆盖 |
 | `ADMIN_NICKNAME` | `管理员` | 初始管理员昵称 |
+| `ORDER_PAYMENT_TIMEOUT` | `30m` | 待支付订单超时自动取消时长（RabbitMQ 延迟消息） |
 
-Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本。
+Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价）。
 
-### 当前接口（M3a）
+### 接口一览（M3 已完成）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -107,8 +108,37 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
 | PATCH | `/api/admin/products/{id}/status` | 管理员 | 上下架（`ON_SALE` / `OFF_SHELF`） |
 | GET / PUT | `/api/admin/products/{id}/inventory` | 管理员 | 查看 / 调整库存 |
 | POST / PUT / DELETE | `/api/admin/categories`、`/api/admin/categories/{id}` | 管理员 | 新增 / 编辑 / 删除分类（分类下有商品时禁止删除） |
+| GET / POST / DELETE | `/api/cart`、`/api/cart/items` | 登录 | 查看购物车 / 清空购物车 |
+| POST / PUT / DELETE | `/api/cart/items`、`/api/cart/items/{productId}` | 登录 | 加入购物车 / 修改数量 / 移除商品 |
+| POST | `/api/orders` | 登录 | 下单（`items` + 收货人姓名/电话/地址），校验在售与库存并扣减库存 |
+| GET | `/api/orders?page=&size=&status=` | 登录 | 我的订单分页（含明细与是否已评价） |
+| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情 |
+| POST | `/api/orders/{id}/pay` | 登录（仅本人） | 模拟支付，生成 `MOCK` 支付流水；重复支付返回同一流水 |
+| POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单并回补库存；重复取消幂等 |
+| POST | `/api/orders/{id}/confirm` | 登录（仅本人） | 已发货订单确认收货 |
+| POST | `/api/orders/{orderId}/items/{itemId}/review` | 登录（仅本人） | 已完成订单的单个商品评价（1–5 星 + 文字），每项仅一次 |
+| GET | `/api/products/{id}/reviews?page=&size=` | 公开 | 在售商品评价分页 + 平均分/评价数 |
+| GET | `/api/admin/orders?page=&size=&status=&keyword=` | 管理员 | 后台订单分页（关键字匹配订单号） |
+| GET / POST | `/api/admin/orders/{id}`、`/api/admin/orders/{id}/ship` | 管理员 | 后台订单详情 / 发货（仅已支付订单） |
+| GET | `/api/admin/reviews?page=&size=&productId=&rating=&keyword=` | 管理员 | 后台评价分页（可按商品、评分、内容关键字筛选） |
 
 首期建模：每个商品单规格（一个价格、一个库存）；商品图片存 URL 字段，后续可替换为阿里云 OSS；商品新建后默认下架，需要上架后才会出现在公开接口。
+
+### 订单状态与库存规则
+
+```text
+待支付 PENDING_PAYMENT ──支付──▶ 已支付 PAID ──后台发货──▶ 已发货 SHIPPED ──确认收货──▶ 已完成 COMPLETED
+        │
+        ├── 用户取消 / 30 分钟超时未支付（RabbitMQ TTL + 死信队列）──▶ 已取消 CANCELLED
+```
+
+- 下单时按数据库条件更新 `stock >= quantity` 扣减库存，任何一项不足整单回滚，防止超卖。
+- 取消时用状态条件更新 `PENDING_PAYMENT -> CANCELLED` 抢占唯一一次取消权，只有成功者回补库存，因此重复取消或超时消息重复投递都不会重复回补。
+- 已支付订单首期不支持取消 / 退款；取消仅限待支付订单。
+- 支付流水、订单商品名称与价格均为下单/支付时快照，后续商品改价不影响历史订单。
+- 评价仅已完成订单可提交，`order_item_id` 唯一约束保证每个订单商品只能评价一次。
+
+> 当前 M3 的库存扣减直接用 MySQL 条件更新与事务保证正确性；Redis 缓存、Lua 原子预扣、异步下单与幂等加固在 M5 高并发阶段接入。
 
 ### 3. 前端
 

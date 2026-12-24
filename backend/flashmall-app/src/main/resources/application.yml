@@ -56,3 +56,5 @@ flashmall:
     username: ${ADMIN_USERNAME:admin}
     password: ${ADMIN_PASSWORD:admin123}
     nickname: ${ADMIN_NICKNAME:管理员}
+  order:
+    payment-timeout: ${ORDER_PAYMENT_TIMEOUT:30m}
