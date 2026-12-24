@@ -70,7 +70,8 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run `
 - 压测期间 `flashmall_orders_submitted_total{result="accepted"}` 与 `flashmall_orders_total{result="success"}` 最终一致（4,850 = 4,850），队列最终为 0，说明异步链路无丢单；`order-submit.js` 的 `teardown()` 会输出 `ORDER_METRICS`。
 - 压测会向开发库写入压测分类/商品/用户/订单数据（每次运行自动创建新的压测数据）；本次验证后已清理压测数据、对应 Redis 库存/缓存/幂等键及延迟队列消息。
 
-### 后续云端复测建议（M6）
+### 后续云端复测（M6，当前云服务器 4C8G）
 
-- 压测机与后端/中间件分离部署，避免同机 CPU 竞争；后端可横向扩展，消费者按 DB 写入能力增加实例或并发。
-- 若 10k QPS 仍不足，可进一步引入本地缓存（Caffeine）或 CDN/网关缓存、连接池调优；下单写路径可开启 RabbitMQ publisher confirm、批量消费落库与更多消费者实例。
+- 本地压测基线之后，已按推荐做法补齐优化：Caffeine 本地 L1 缓存、RabbitMQ publisher confirm、批量消费（batch size 20、默认 8 并发）、滑动窗口限流；本地 Probe/Grafana 监控栈见 `deploy/monitoring/`。
+- 4C8G 云服务器部署建议见 `docs/deployment-4c8g.md`：后端、MySQL、Redis、RabbitMQ 都在云端同机，**压测机（本地 k6）与监控（本地 Prometheus/Grafana）分离**；云服务器复测时通过 `-e BASE_URL=http://<云服务器公网IP>:18080` 覆盖目标地址，并按上文临时放宽限流。
+- 复测完成后把结果补充到本节表格，注明云服务器规格、CPU/内存/磁盘与 k6 参数；此前本机基线保留作为对照。

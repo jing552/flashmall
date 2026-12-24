@@ -1,10 +1,14 @@
 package com.flashmall.order.mq;
 
+import com.flashmall.order.config.OrderProperties;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -47,5 +51,33 @@ public class RabbitOrderConfig {
                 createExchange,
                 createQueue,
                 BindingBuilder.bind(createQueue).to(createExchange).with(CREATE_ROUTING_KEY));
+    }
+
+    /**
+     * Batch-enabled listener factory for the order-create queue. Returns null when RabbitMQ
+     * auto-configuration is excluded (unit/slice tests without a broker), in which case no
+     * {@code @RabbitListener} endpoint is registered anyway.
+     */
+    @Bean(name = "orderCreateContainerFactory")
+    public SimpleRabbitListenerContainerFactory orderCreateContainerFactory(
+            ObjectProvider<ConnectionFactory> connectionFactoryProvider, OrderProperties orderProperties) {
+        ConnectionFactory connectionFactory = connectionFactoryProvider.getIfAvailable();
+        if (connectionFactory == null) {
+            return null;
+        }
+        int concurrency = Math.max(1, orderProperties.createConcurrency());
+        int batchSize = Math.max(1, orderProperties.createBatchSize());
+        long receiveTimeout = Math.max(1L, orderProperties.createBatchTimeout().toMillis());
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        factory.setConnectionFactory(connectionFactory);
+        factory.setConcurrentConsumers(concurrency);
+        factory.setMaxConcurrentConsumers(concurrency);
+        factory.setPrefetchCount(Math.max(batchSize * 2, 100));
+        factory.setBatchListener(true);
+        factory.setConsumerBatchEnabled(true);
+        factory.setBatchSize(batchSize);
+        factory.setReceiveTimeout(receiveTimeout);
+        factory.setMissingQueuesFatal(false);
+        return factory;
     }
 }

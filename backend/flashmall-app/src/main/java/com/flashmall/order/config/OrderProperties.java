@@ -8,7 +8,10 @@ public record OrderProperties(
         Duration paymentTimeout,
         Duration idempotencyTtl,
         Duration submissionTtl,
-        Integer createConcurrency) {
+        Integer createConcurrency,
+        Integer createBatchSize,
+        Duration createBatchTimeout,
+        Duration publishConfirmTimeout) {
 
     public OrderProperties {
         if (paymentTimeout == null) {
@@ -21,7 +24,16 @@ public record OrderProperties(
             submissionTtl = Duration.ofMinutes(30);
         }
         if (createConcurrency == null) {
-            createConcurrency = 4;
+            createConcurrency = 8;
+        }
+        if (createBatchSize == null) {
+            createBatchSize = 20;
+        }
+        if (createBatchTimeout == null) {
+            createBatchTimeout = Duration.ofMillis(50);
+        }
+        if (publishConfirmTimeout == null) {
+            publishConfirmTimeout = Duration.ofSeconds(3);
         }
     }
 }

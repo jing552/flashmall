@@ -1,5 +1,10 @@
 server:
   port: ${SERVER_PORT:18080}
+  tomcat:
+    threads:
+      max: ${TOMCAT_MAX_THREADS:200}
+      min-spare: 20
+    accept-count: 200
 
 spring:
   application:
@@ -23,6 +28,10 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:flashmall}
     password: ${RABBITMQ_PASSWORD:flashmall}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -65,6 +74,10 @@ flashmall:
     category-ttl: ${CACHE_CATEGORY_TTL:10m}
     null-ttl: ${CACHE_NULL_TTL:10s}
     jitter: ${CACHE_TTL_JITTER:30s}
+    local-enabled: ${CACHE_LOCAL_ENABLED:true}
+    local-ttl: ${CACHE_LOCAL_TTL:60s}
+    local-max-size: ${CACHE_LOCAL_MAX_SIZE:10000}
+    version-cache-ttl: ${CACHE_VERSION_LOCAL_TTL:200ms}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:60}
@@ -74,4 +87,7 @@ flashmall:
     payment-timeout: ${ORDER_PAYMENT_TIMEOUT:30m}
     idempotency-ttl: ${ORDER_IDEMPOTENCY_TTL:24h}
     submission-ttl: ${ORDER_SUBMISSION_TTL:30m}
-    create-concurrency: ${ORDER_CREATE_CONCURRENCY:4}
+    create-concurrency: ${ORDER_CREATE_CONCURRENCY:8}
+    create-batch-size: ${ORDER_CREATE_BATCH_SIZE:20}
+    create-batch-timeout: ${ORDER_CREATE_BATCH_TIMEOUT:50ms}
+    publish-confirm-timeout: ${ORDER_PUBLISH_CONFIRM_TIMEOUT:3s}

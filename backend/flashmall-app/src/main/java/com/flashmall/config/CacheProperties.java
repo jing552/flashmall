@@ -9,7 +9,11 @@ public record CacheProperties(
         Duration productListTtl,
         Duration categoryTtl,
         Duration nullTtl,
-        Duration jitter) {
+        Duration jitter,
+        Boolean localEnabled,
+        Duration localTtl,
+        Integer localMaxSize,
+        Duration versionCacheTtl) {
 
     public CacheProperties {
         if (productDetailTtl == null) {
@@ -27,5 +31,21 @@ public record CacheProperties(
         if (jitter == null) {
             jitter = Duration.ofSeconds(30);
         }
+        if (localEnabled == null) {
+            localEnabled = true;
+        }
+        if (localTtl == null) {
+            localTtl = Duration.ofSeconds(60);
+        }
+        if (localMaxSize == null) {
+            localMaxSize = 10_000;
+        }
+        if (versionCacheTtl == null) {
+            versionCacheTtl = Duration.ofMillis(200);
+        }
+    }
+
+    public boolean isLocalEnabled() {
+        return Boolean.TRUE.equals(localEnabled);
     }
 }

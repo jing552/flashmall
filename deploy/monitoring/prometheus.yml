@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: flashmall-backend
+    metrics_path: /actuator/prometheus
+    scrape_interval: 5s
+    static_configs:
+      # 默认抓取本机后端；如需抓取云服务器，把 target 改为：
+      #   - targets: ['<云服务器公网IP>:18080']（建议安全组只允许本地公网 IP）
+      # 或通过 SSH 隧道：ssh -N -L 18081:127.0.0.1:18080 user@<云服务器> 后改为 host.docker.internal:18081
+      - targets: ['host.docker.internal:18080']
+        labels:
+          application: flashmall
+          environment: local

@@ -1,0 +1,69 @@
+# 4 核 8G 云服务器部署建议（当前推荐）
+
+你当前使用 **4C8G** 云服务器：适合把 **Spring Boot 后端 + MySQL 8 + Redis 7 + RabbitMQ 3.13** 全部部署在云端同一台机器上；**本地电脑只运行 k6 压测和 Prometheus/Grafana 监控**。这样资源充足、链路短，也避免跨公网访问数据库/中间件。
+
+> 2C4G 的最低配说明保留在 `docs/deployment-2c4g.md`；4C8G 可以按下面更宽松的参数部署。
+
+## 推荐部署结构
+
+```text
+云服务器 4C8G（同一台）：
+  Spring Boot 后端      JVM -Xms1g -Xmx2g（总占用约 2.3–2.5G）
+  MySQL 8               innodb_buffer_pool_size=1.5G（总占用约 2G）
+  Redis 7               maxmemory 512mb（库存/幂等/缓存/限流，noeviction）
+  RabbitMQ 3.13         约 1G（内存高水位 1GB）
+  OS / Docker / 页缓存  约 1–2G，建议额外 2G swap 兜底
+
+本地电脑：
+  k6 压测（Docker 容器 grafana/k6）
+  Prometheus + Grafana（deploy/monitoring，抓取云端 /actuator/prometheus）
+```
+
+## JVM 参数
+
+```bash
+java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
+  -jar flashmall-app-0.1.0-SNAPSHOT.jar
+```
+
+- 堆 2G 足够支撑 Tomcat 200 线程、异步消费与 Redis/MySQL 客户端；建议保留 `-Xms` 与 `-Xmx` 一致避免运行期扩容抖动。
+- 如需更高吞吐可调整 `TOMCAT_MAX_THREADS=300`，但优先观察 CPU 与数据库压力。
+- Hikari 连接池：`DB_POOL_MAX=20`（默认）即可，压测时若 MySQL CPU 高可降到 12–16。
+- 异步订单消费者：默认 `ORDER_CREATE_CONCURRENCY=8`、`ORDER_CREATE_BATCH_SIZE=20`；4C8G 可先保持默认，压测后可根据 DB 能力调到 8–16。
+
+## 中间件配置（建议在 `deploy/docker-compose.yml` 基础上调整）
+
+| 服务 | 建议配置 |
+|---|---|
+| MySQL 8 | 内存上限约 2G；`--innodb-buffer-pool-size=1.5G --max-connections=150`；保留 `--character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci` |
+| Redis 7 | 内存上限约 700M；`maxmemory 512mb`、`maxmemory-policy noeviction`（不要淘汰 `flashmall:stock:*`、幂等与限流键；Redis 只是缓存/计数，持久化建议 `appendonly yes`） |
+| RabbitMQ 3.13 | 内存上限约 1G；`RABBITMQ_VM_MEMORY_HIGH_WATERMARK=0.6`；数据卷持久化；不用时清空压测队列 |
+| 系统 | 建议创建 2G swap 防止镜像构建/高峰期 OOM；开启 Docker 日志轮转（`json-file max-size=50m max-file=3`） |
+
+## 部署与安全
+
+- 需要从本机访问云服务器时，仅放行：`22`（SSH，限制来源 IP）、`18080`（后端 API；压测机/本地公网 IP 访问）。
+- **不要**把 `3307`、`6381`、`5672`、`15672`、`9090`、`3000` 暴露公网；Prometheus 抓取推荐使用 SSH 隧道：
+  ```powershell
+  ssh -N -L 18081:127.0.0.1:18080 user@<云服务器公网IP>
+  ```
+  本地 `deploy/monitoring/prometheus.yml` 的 target 改为 `host.docker.internal:18081`。
+- 上线前用环境变量覆盖：`JWT_SECRET`、`ADMIN_PASSWORD`、`DB_PASSWORD`、`REDIS_PASSWORD`、`RABBITMQ_PASSWORD`。
+- Flyway 启动时自动执行迁移；首次启动会创建管理员账号（默认 `admin/admin123`，上线前用 `ADMIN_PASSWORD` 覆盖）。
+
+## 4C8G 压测与目标
+
+- 本地 k6 指向云服务器。例如：
+  ```powershell
+  docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run `
+    -e BASE_URL=http://<云服务器公网IP>:18080 `
+    -e RATE=10000 -e DURATION=20s -e PRE_ALLOCATED_VUS=300 -e MAX_VUS=1500 `
+    /scripts/product-read.js
+  ```
+- 压测前按 `bench/README.md` 临时放宽限流（`RATE_LIMIT_AUTH_PER_MINUTE` / `RATE_LIMIT_ORDER_PER_MINUTE`），压测后恢复默认。
+- **预期**：4C8G 明显优于本机共享 Docker 的基线，是最接近 10k QPS / 2k TPS 验收的合理配置；但能否达标仍取决于云服务器 CPU 型号/网络、MySQL 磁盘 IOPS、限流与消费者并发，需要以实际 k6 + Prometheus 数据为准，结果记录到 `bench/README.md`。
+- 若 10k QPS 仍不足：可继续增大 k6 VU、检查 CPU/网络瓶颈，必要时增加 Caffeine 本地缓存命中、调整 Tomcat 线程/连接数或升级到 8C16G；若 2k TPS 不足：检查 RabbitMQ 发布确认耗时、消费者并发与 MySQL 写入瓶颈（批量落库、分库/升级配置）。
+
+## 本地监控
+
+在本地运行 `deploy/monitoring` 的 Prometheus + Grafana，抓取云端 `/actuator/prometheus`（通过 SSH 隧道最安全）。详见 `deploy/monitoring/README.md`。

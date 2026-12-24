@@ -8,6 +8,7 @@ import com.flashmall.order.service.OrderSubmissionTracker;
 import com.flashmall.order.service.OrderSubmissionTracker.CreateOrderState;
 import com.flashmall.product.service.StockService;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.List;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,9 +37,17 @@ public class OrderCreateConsumer {
         this.meterRegistry = meterRegistry;
     }
 
-    @RabbitListener(queues = RabbitOrderConfig.CREATE_QUEUE,
-            concurrency = "${flashmall.order.create-concurrency:4}")
-    public void onOrderCreate(String payload) {
+    @RabbitListener(queues = RabbitOrderConfig.CREATE_QUEUE, containerFactory = "orderCreateContainerFactory")
+    public void onOrderCreate(List<String> payloads) {
+        if (payloads == null || payloads.isEmpty()) {
+            return;
+        }
+        for (String payload : payloads) {
+            handleSingle(payload);
+        }
+    }
+
+    private void handleSingle(String payload) {
         OrderCreateMessage message;
         try {
             message = objectMapper.readValue(payload, OrderCreateMessage.class);

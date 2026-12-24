@@ -75,6 +75,7 @@
 - **缓存不保存库存**：缓存中商品 `stock` 固定为 0，读取时实时从 Redis 库存计数合并，因此高频下单/取消不会击穿商品缓存；实测压测缓存命中率 ≥ 99.9%。
 - TTL：详情默认 10 分钟、列表 5 分钟、分类 10 分钟，统一附加 0–30 秒随机抖动防过期雪崩；对不存在/已下架商品缓存 10 秒空值标记防穿透。
 - 防击穿：JVM 内 64 段 `ReentrantLock` 对缓存 key 做加载合并（singleflight），同一 key 只有一个线程回源数据库；Redis 读异常自动降级数据库，不影响可用性。
+- 两级缓存（M6 前置优化）：增加 Caffeine 本地 L1 缓存（默认 60s TTL、最多 10000 条、可关闭），命中时不再访问 Redis；本机写入/失效会立即清本地缓存并刷新版本，跨实例通过 200ms 的本地版本缓存 TTL 感知，最坏存在 200ms 的跨实例失效延迟；本地缓存同样承载空值标记。
 
 ### 2. Redis + Lua 原子预扣库存
 - 每个商品库存维护 Redis 计数 `flashmall:stock:{productId}`，与 MySQL `inventory` 表同步；库存键缺失时从 MySQL 懒初始化（`SETNX`），Redis 故障时读接口降级数据库库存。
@@ -89,14 +90,15 @@
 - 处理中重复提交返回同一 `orderNo` 的受理结果；完成后的重复提交直接返回原订单（`id + 当前状态`）；消费者落库失败或 API 发布失败时用 Lua compare-and-delete 释放幂等键，允许用户换新单重试。
 
 ### 4. RabbitMQ 异步下单削峰
-- 新增 `flashmall.order.create.exchange` / `flashmall.order.create.queue`（durable + 持久化消息）。`POST /api/orders` 只做：校验商品存在/在售并生成服务端价格快照 → Redis 库存预扣 → 投递订单创建消息 → 立即返回 `CreateOrderResponse { orderNo, status: "CREATING" }`（HTTP 200）。
-- 消费端 `OrderCreateConsumer`（默认并发 4，可配置 `ORDER_CREATE_CONCURRENCY`）解析消息并调用事务服务落库：写订单与明细、按数据库条件更新扣库存、删除购物车对应商品、提交后投递 30 分钟超时消息；随后把受理状态更新为 `CREATED:{orderId}`、幂等记录更新为 `DONE:{orderId}`。
+- 新增 `flashmall.order.create.exchange` / `flashmall.order.create.queue`（durable + 持久化消息）。`POST /api/orders` 只做：校验商品存在/在售并生成服务端价格快照 → Redis 库存预扣 → 投递订单创建消息并等待 confirm → 立即返回 `CreateOrderResponse { orderNo, status: "CREATING" }`（HTTP 200）。
+- 投递可靠性（M6 前置优化）：启用 RabbitMQ `publisher-confirm-type=correlated`、`publisher-returns=true`、`template.mandatory=true`；每次发布带 `CorrelationData`，默认等待 confirm 3 秒（`ORDER_PUBLISH_CONFIRM_TIMEOUT`），要求 broker ack 且消息可路由（无 returned），否则视为发布失败并补偿 Redis 预扣、释放幂等键。
+- 消费端 `OrderCreateConsumer` 使用独立容器工厂 `orderCreateContainerFactory`：默认 8 并发（`ORDER_CREATE_CONCURRENCY`）、prefetch 100、开启批量消费（`ORDER_CREATE_BATCH_SIZE=20`，`ORDER_CREATE_BATCH_TIMEOUT=50ms` 凑批等待）。每批消息逐条调用事务服务落库：写订单与明细、按数据库条件更新扣库存、删除购物车对应商品、提交后投递 30 分钟超时消息；随后把受理状态更新为 `CREATED:{orderId}`、幂等记录更新为 `DONE:{orderId}`。批量模式只合并消息投递/确认，不合并订单事务，失败仍逐条补偿且可安全处理重复投递。
 - 消费失败（如落库时数据库库存不足）会补偿 Redis 预扣、记录 `FAILED:{message}` 并释放幂等键；消息重复投递通过状态 `CREATED` 检查与 `orderNo` 唯一约束识别，不会重复扣库存或重复建单。
 - 新增 `GET /api/orders/submissions/{orderNo}`（仅本人）供查询异步受理结果；前端结算页提交后轮询该接口（最多约 12 秒，250ms 间隔），拿到订单 ID 后跳转订单详情；若超时则提示稍后在“我的订单”查看。
 - M4 的原有下单契约由同步返回 `OrderView` 调整为上述异步受理 + 状态查询；`OrderPersistenceService` 接管原 `OrderService.create` 的落库逻辑，订单后续状态流转（支付/发货/确认收货/取消）不变。
 
 ### 5. 接口限流与监控指标
-- `RateLimitFilter`（Servlet Filter，位于 Spring Security 之后以获取登录用户）对认证接口按客户端 IP（`login/register/refresh`）与下单接口按用户（`POST /api/orders`）做 Redis + Lua 固定窗口计数；默认窗口 1 分钟、认证 60 次/分钟、下单 60 次/分钟，均可通过 `RATE_LIMIT_*` 环境变量调整。
+- `RateLimitFilter`（Servlet Filter，位于 Spring Security 之后以获取登录用户）对认证接口按客户端 IP（`login/register/refresh`）与下单接口按用户（`POST /api/orders`）做 **Redis 滑动窗口限流**（ZSET 保存窗口内请求时间戳，Lua 脚本完成清理、计数、写入与过期，拒绝时返回需要等待的毫秒数）；默认窗口 1 分钟、认证 60 次/分钟、下单 60 次/分钟，均可通过 `RATE_LIMIT_*` 环境变量调整。
 - 超限返回 HTTP 429、`code=42900` 与 `Retry-After` 头；Redis 异常时 fail-open 放行请求，限流拒绝计入 `flashmall.ratelimit.rejected` 指标。
 - 引入 `micrometer-registry-prometheus`，Actuator 暴露 `health,info,metrics,prometheus`（`/actuator/prometheus` 供抓取）；自定义指标：
   - `flashmall.cache.requests{cache,result}`：详情/列表/分类缓存命中与未命中
@@ -117,10 +119,21 @@
   - 结论：本机基线用于验证功能正确性与瓶颈定位（单机资源竞争、消费者并发与 DB 写入是主要瓶颈）；云服务器 + 独立压测机复测留待 M6。
 
 ### 7. 已知限制与后续（M6）
-- 异步下单消息发送未启用 RabbitMQ publisher confirm，发布成功依赖连接正常；后续可开启 confirm 与发送重试/outbox。
-- 消费端逐条事务落库，批量消费/批量插入可进一步提升吞吐；库存键按 `productId` 分片，尚未使用 Redis Cluster hash tag。
-- 限流按固定窗口实现，存在窗口边界突刺；可按需升级滑动窗口或令牌桶。
+- 异步下单已开启 publisher confirm；后续可补充发送重试/outbox 表以覆盖 confirm 失败后的自动恢复。
+- 消费端已开启批量投递/确认与 8 并发，但订单仍逐条事务落库；后续可做批量插入/批量扣库进一步提升写入吞吐（需处理单条失败补偿与返回 ID 的复杂度）。
+- 库存键按 `productId` 分片，尚未使用 Redis Cluster hash tag；限流 ZSET 内存占用与窗口内请求数成正比（当前仅用于认证与下单接口）。
 - 本机压测产生的分类、商品、用户、订单及对应 Redis/队列数据已在验证后清理（压测脚本每次运行会自动重建压测数据），开发库保留原有演示数据；云服务器复测前可按需重新初始化库。
+
+## 2026-12-24：M6 部署准备（4C8G）与推荐优化
+
+- **云服务器规格**：用户已从 2C4G 更换为 **4C8G**。推荐架构：云端同一台 4C8G 运行 Spring Boot + MySQL 8 + Redis 7 + RabbitMQ 3.13；本地电脑只运行 k6 压测与 Prometheus/Grafana 监控。不建议把 MySQL/Redis/RabbitMQ 放在本地让云端跨公网访问（延迟、稳定性与安全风险大）。资源分配与参数见 `docs/deployment-4c8g.md`（2C4G 最低配建议保留在 `docs/deployment-2c4g.md`）。
+- **按推荐做法开启的优化**：
+  1. RabbitMQ publisher confirm（correlated）+ mandatory return，confirm 超时默认 3s；失败自动补偿 Redis 预扣并释放幂等键。
+  2. 订单创建消费者改为专用批量容器工厂：默认 8 并发、prefetch 100、批量消费（batch size 20、receive timeout 50ms），逐条事务落库。
+  3. 限流升级为 Redis 滑动窗口（ZSET + Lua），消除固定窗口边界突刺。
+  4. 商品/分类缓存升级为 Caffeine 本地 L1 + Redis L2 两级缓存；本机失效立即清本地缓存，跨实例版本缓存 TTL 200ms；`CACHE_LOCAL_ENABLED` 可关闭。
+  5. 本地监控栈 `deploy/monitoring/`：Prometheus v2.53 + Grafana 11.1 的 Compose、自动 provisioning 的数据源与 `FlashMall 高并发总览` 仪表盘（QPS、P95/P99、5xx、缓存命中率、受理/落库、库存预扣、限流拒绝、JVM 堆、各 URI P95）；支持 SSH 隧道或安全组限制方式抓取云端 `/actuator/prometheus`。
+- **校验**：后端 11 个测试已全量通过（批量消费者、publisher confirm、Caffeine 缓存、滑动窗口限流），真实 E2E（异步下单、幂等、支付/取消回补）通过；监控 Compose 配置、Grafana 仪表盘 JSON 与 `prometheus.yml` YAML 语法已校验；本地 Prometheus/Grafana 镜像启动留待实际使用时拉取。云服务器（4C8G）复测结果待部署后写入 `bench/README.md`。
 
 ## 里程碑
 
@@ -132,4 +145,4 @@
 | M3 核心后端 | 数据模型、迁移、用户/商品/库存/购物车/订单/支付/评价 API | 完成 |
 | M4 最小前端 | 用户端核心页面 + 最小后台 | 完成 |
 | M5 高并发加固 | 缓存、防超卖、幂等、MQ、限流、监控 | 完成（本机基线；云服务器复测归入 M6） |
-| M6 压测与收尾 | k6/JMeter、Prometheus/Grafana、云服务器复测、文档 | 待开始 |
+| M6 压测与收尾 | k6/JMeter、Prometheus/Grafana、云服务器（4C8G）复测、文档 | 进行中（本地监控与优化已完成，云服务器部署复测待进行） |

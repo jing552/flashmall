@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
@@ -26,8 +27,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Redis fixed-window rate limiter for authentication endpoints (per client IP) and order
- * submission (per authenticated user). Fails open when Redis is unavailable.
+ * Redis sliding-window rate limiter for authentication endpoints (per client IP) and order
+ * submission (per authenticated user). Each key keeps a sorted set of request timestamps within the
+ * window, so bursts across window boundaries are counted accurately. Fails open when Redis is
+ * unavailable.
  */
 @Component
 @Order(Ordered.LOWEST_PRECEDENCE)
@@ -39,12 +42,30 @@ public class RateLimitFilter extends OncePerRequestFilter {
             "/api/auth/login", "/api/auth/register", "/api/auth/refresh");
     private static final String ORDER_PATH = "/api/orders";
 
-    private static final DefaultRedisScript<Long> INCR_WITH_TTL_SCRIPT = new DefaultRedisScript<>("""
-            local current = redis.call('INCR', KEYS[1])
-            if current == 1 then
-                redis.call('PEXPIRE', KEYS[1], ARGV[1])
+    /**
+     * Returns the number of requests in the current window (positive) when allowed, or
+     * {@code -retryAfterMillis} when rejected.
+     */
+    private static final DefaultRedisScript<Long> SLIDING_WINDOW_SCRIPT = new DefaultRedisScript<>("""
+            local key = KEYS[1]
+            local now = tonumber(ARGV[1])
+            local window = tonumber(ARGV[2])
+            local limit = tonumber(ARGV[3])
+            local member = ARGV[4]
+            redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
+            local count = redis.call('ZCARD', key)
+            if count >= limit then
+                local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+                local oldestScore = tonumber(oldest[2]) or now
+                local retry = oldestScore + window - now
+                if retry < 1 then
+                    retry = 1
+                end
+                return -retry
             end
-            return current
+            redis.call('ZADD', key, now, member)
+            redis.call('PEXPIRE', key, window)
+            return count + 1
             """, Long.class);
 
     private final RateLimitProperties properties;
@@ -67,21 +88,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        String uri = request.getRequestURI();
-        LimitRule rule = resolveRule(uri, request.getRemoteAddr());
+        LimitRule rule = resolveRule(request.getRequestURI(), request.getRemoteAddr());
         if (rule == null) {
             filterChain.doFilter(request, response);
             return;
         }
         long now = System.currentTimeMillis();
-        long windowMillis = properties.windowMillis();
-        long windowIndex = now / windowMillis;
-        String redisKey = KEY_PREFIX + rule.bucket() + ":" + rule.subject() + ":" + windowIndex;
+        String redisKey = KEY_PREFIX + rule.bucket() + ":" + rule.subject();
+        String member = now + ":" + ThreadLocalRandom.current().nextLong();
         try {
-            Long count = redisTemplate.execute(INCR_WITH_TTL_SCRIPT, List.of(redisKey),
-                    String.valueOf(windowMillis));
-            if (count != null && count > rule.limit()) {
-                reject(response, rule, windowMillis - (now % windowMillis));
+            Long result = redisTemplate.execute(SLIDING_WINDOW_SCRIPT, List.of(redisKey),
+                    String.valueOf(now),
+                    String.valueOf(properties.windowMillis()),
+                    String.valueOf(rule.limit()),
+                    member);
+            if (result != null && result < 0) {
+                reject(response, rule, -result);
                 return;
             }
         } catch (RuntimeException ex) {
