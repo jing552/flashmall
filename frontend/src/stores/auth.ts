@@ -1,0 +1,82 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { getMeApi, loginApi, logoutApi, registerApi, type LoginPayload, type RegisterPayload } from '../api/auth'
+import { ApiError } from '../api/http'
+import type { AuthResponse, UserInfo } from '../types'
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  getStoredUser,
+  saveAuthSession,
+  saveStoredUser,
+} from '../utils/session'
+
+export const useAuthStore = defineStore('auth', () => {
+  const user = ref<UserInfo | null>(getStoredUser())
+  const accessToken = ref<string | null>(getAccessToken())
+
+  const isLoggedIn = computed(() => Boolean(accessToken.value && user.value))
+  const isAdmin = computed(() => user.value?.role === 'ADMIN')
+  const displayName = computed(() => user.value?.nickname || user.value?.username || '')
+
+  function applyAuth(data: AuthResponse): void {
+    saveAuthSession(data)
+    accessToken.value = data.accessToken
+    user.value = data.user
+  }
+
+  function clearAuth(): void {
+    clearSession()
+    accessToken.value = null
+    user.value = null
+  }
+
+  async function login(payload: LoginPayload): Promise<void> {
+    const data = await loginApi(payload)
+    applyAuth(data)
+  }
+
+  async function register(payload: RegisterPayload): Promise<void> {
+    await registerApi(payload)
+  }
+
+  async function restoreProfile(): Promise<void> {
+    if (!getAccessToken() && !getRefreshToken()) return
+    try {
+      const me = await getMeApi()
+      user.value = me
+      accessToken.value = getAccessToken()
+      saveStoredUser(me)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearAuth()
+      }
+    }
+  }
+
+  async function logout(): Promise<void> {
+    const refreshToken = getRefreshToken()
+    if (getAccessToken()) {
+      try {
+        await logoutApi(refreshToken)
+      } catch {
+        // 即使后端注销失败，也清除本地登录态
+      }
+    }
+    clearAuth()
+  }
+
+  return {
+    user,
+    accessToken,
+    isLoggedIn,
+    isAdmin,
+    displayName,
+    login,
+    register,
+    restoreProfile,
+    logout,
+    clearAuth,
+  }
+})

@@ -1,0 +1,21 @@
+import type { Category, PageResult, Product } from '../types'
+import { apiRequest } from './http'
+
+export interface ProductQuery {
+  page?: number
+  size?: number
+  categoryId?: number
+  keyword?: string
+}
+
+export function listCategoriesApi(): Promise<Category[]> {
+  return apiRequest<Category[]>({ url: '/categories', method: 'get' })
+}
+
+export function listProductsApi(params: ProductQuery): Promise<PageResult<Product>> {
+  return apiRequest<PageResult<Product>>({ url: '/products', method: 'get', params })
+}
+
+export function getProductApi(id: number): Promise<Product> {
+  return apiRequest<Product>({ url: `/products/${id}`, method: 'get' })
+}

@@ -1,0 +1,491 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { getProductApi } from '../api/catalog'
+import { ApiError, getErrorMessage } from '../api/http'
+import { createOrderApi } from '../api/order'
+import ProductImage from '../components/ProductImage.vue'
+import { useCartStore } from '../stores/cart'
+import { formatMoney } from '../utils/format'
+import type { Product } from '../types'
+
+interface CheckoutLine {
+  productId: number
+  name: string
+  imageUrl?: string
+  price: number
+  stock: number
+  quantity: number
+  valid: boolean
+  invalidReason: string
+}
+
+const route = useRoute()
+const router = useRouter()
+const cart = useCartStore()
+
+const lines = ref<CheckoutLine[]>([])
+const loaded = ref(false)
+const loading = ref(true)
+const loadError = ref('')
+const submitting = ref(false)
+
+const formRef = ref<FormInstance>()
+const form = reactive({
+  receiverName: '',
+  receiverPhone: '',
+  receiverAddress: '',
+})
+
+const rules: FormRules = {
+  receiverName: [
+    { required: true, whitespace: true, message: '请输入收货人姓名', trigger: 'blur' },
+    { max: 50, message: '收货人不能超过 50 个字符', trigger: 'blur' },
+  ],
+  receiverPhone: [
+    { required: true, message: '请输入联系电话', trigger: 'blur' },
+    {
+      pattern: /^[0-9+\- ]{6,20}$/,
+      message: '联系电话需为 6-20 位数字、+、- 或空格',
+      trigger: 'blur',
+    },
+  ],
+  receiverAddress: [
+    { required: true, whitespace: true, message: '请输入收货地址', trigger: 'blur' },
+    { max: 255, message: '收货地址不能超过 255 个字符', trigger: 'blur' },
+  ],
+}
+
+const totalQuantity = computed(() => lines.value.reduce((sum, line) => sum + line.quantity, 0))
+const totalAmount = computed(
+  () => lines.value.reduce((sum, line) => sum + Math.round(line.price * 100) * line.quantity, 0) / 100,
+)
+const invalidLines = computed(() => lines.value.filter((line) => !line.valid))
+const canSubmit = computed(() => lines.value.length > 0 && invalidLines.value.length === 0)
+
+function parsePositiveInt(value: unknown, fallback: number): number {
+  const raw = Array.isArray(value) ? value[0] : value
+  const parsed = Number(raw)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function parseProductIds(): number[] | null {
+  const raw = route.query.productIds
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  const ids = raw
+    .split(',')
+    .map((part) => Number(part.trim()))
+    .filter((id) => Number.isInteger(id) && id > 0)
+  return ids.length > 0 ? Array.from(new Set(ids)) : null
+}
+
+function lineSubtotal(line: CheckoutLine): number {
+  return (Math.round(line.price * 100) * line.quantity) / 100
+}
+
+function buildCartLine(item: {
+  productId: number
+  name: string
+  imageUrl?: string
+  price: number
+  stock: number
+  quantity: number
+  onSale: boolean
+  stockEnough: boolean
+}): CheckoutLine {
+  let invalidReason = ''
+  if (!item.onSale) invalidReason = '商品已下架'
+  else if (item.stock <= 0) invalidReason = '商品已售罄'
+  else if (item.quantity > item.stock || !item.stockEnough) invalidReason = `库存不足，当前库存 ${item.stock} 件`
+  return {
+    productId: item.productId,
+    name: item.name,
+    imageUrl: item.imageUrl,
+    price: item.price,
+    stock: item.stock,
+    quantity: item.quantity,
+    valid: !invalidReason,
+    invalidReason,
+  }
+}
+
+async function load(silent = false) {
+  if (!silent) {
+    loading.value = true
+    loaded.value = false
+    loadError.value = ''
+  }
+  try {
+    if (route.query.productId !== undefined) {
+      const id = Number(route.query.productId)
+      if (!Number.isInteger(id) || id <= 0) {
+        throw new Error('商品不存在或已下架')
+      }
+      let product: Product
+      try {
+        product = await getProductApi(id)
+      } catch (error) {
+        throw new Error(getErrorMessage(error, '商品不存在或已下架'))
+      }
+      const quantity = Math.min(parsePositiveInt(route.query.quantity, 1), 9999)
+      let invalidReason = ''
+      if (product.stock <= 0) invalidReason = '商品已售罄'
+      else if (quantity > product.stock) invalidReason = `库存不足，当前仅剩 ${product.stock} 件`
+      lines.value = [
+        {
+          productId: product.id,
+          name: product.name,
+          imageUrl: product.imageUrl,
+          price: product.price,
+          stock: product.stock,
+          quantity,
+          valid: !invalidReason,
+          invalidReason,
+        },
+      ]
+    } else {
+      await cart.fetchCart()
+      const requestedIds = parseProductIds()
+      const selected = requestedIds
+        ? cart.items.filter((item) => requestedIds.includes(item.productId))
+        : [...cart.items]
+      lines.value = selected.map((item) => buildCartLine(item))
+      if (lines.value.length === 0) {
+        loadError.value = '结算商品已失效，请返回购物车重新选择'
+      }
+    }
+  } catch (error) {
+    lines.value = []
+    loadError.value = getErrorMessage(error, '结算信息加载失败，请稍后重试')
+  } finally {
+    loading.value = false
+    loaded.value = true
+  }
+}
+
+onMounted(() => {
+  void load()
+})
+
+async function submitOrder() {
+  if (submitting.value || !canSubmit.value) return
+  form.receiverName = form.receiverName.trim()
+  form.receiverPhone = form.receiverPhone.trim()
+  form.receiverAddress = form.receiverAddress.trim()
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+  submitting.value = true
+  try {
+    const order = await createOrderApi({
+      items: lines.value.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+      receiverName: form.receiverName,
+      receiverPhone: form.receiverPhone,
+      receiverAddress: form.receiverAddress,
+    })
+    ElMessage.success({ message: '下单成功，请在 30 分钟内完成支付', duration: 3500 })
+    cart.fetchCart().catch(() => undefined)
+    await router.replace({ name: 'order-detail', params: { id: String(order.id) } })
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '提交订单失败，请稍后重试'))
+    if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+      await load(true)
+    }
+  } finally {
+    submitting.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="checkout-view page-container">
+    <div class="page-heading">
+      <div>
+        <h1>确认订单</h1>
+        <p>核对商品与收货信息后提交订单</p>
+      </div>
+    </div>
+
+    <div v-if="loading && !loaded" class="state-card">
+      <el-skeleton animated :rows="6" style="width: 100%" />
+    </div>
+
+    <div v-else-if="loadError" class="state-card error-state">
+      <div class="state-icon">🧾</div>
+      <h3>无法结算</h3>
+      <p>{{ loadError }}</p>
+      <div class="state-actions">
+        <el-button type="primary" round @click="router.push({ name: 'cart' })">返回购物车</el-button>
+        <el-button round @click="load()">重新加载</el-button>
+      </div>
+    </div>
+
+    <div v-else class="checkout-grid">
+      <div class="checkout-main">
+        <section class="fm-card checkout-card">
+          <div class="card-head">
+            <h2>商品清单</h2>
+            <span class="muted">共 {{ totalQuantity }} 件</span>
+          </div>
+
+          <div v-for="line in lines" :key="line.productId" class="checkout-line" :class="{ 'is-invalid': !line.valid }">
+            <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-thumb">
+              <ProductImage :src="line.imageUrl" :alt="line.name" />
+            </router-link>
+            <div class="line-info">
+              <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-name">
+                {{ line.name }}
+              </router-link>
+              <span class="line-meta">{{ formatMoney(line.price) }} × {{ line.quantity }}</span>
+              <span v-if="!line.valid" class="warn-tag">{{ line.invalidReason }}</span>
+            </div>
+            <div class="line-subtotal">{{ formatMoney(lineSubtotal(line)) }}</div>
+          </div>
+
+          <el-alert
+            v-if="invalidLines.length > 0"
+            type="warning"
+            :closable="false"
+            show-icon
+            title="部分商品暂时无法结算"
+            :description="invalidLines.map((line) => `${line.name}：${line.invalidReason}`).join('；')"
+            class="invalid-alert"
+          />
+        </section>
+
+        <section class="fm-card checkout-card">
+          <div class="card-head">
+            <h2>收货信息</h2>
+            <span class="muted">请填写真实有效的收货信息</span>
+          </div>
+          <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
+            <el-form-item label="收货人" prop="receiverName">
+              <el-input
+                v-model="form.receiverName"
+                size="large"
+                maxlength="50"
+                placeholder="请输入收货人姓名"
+              />
+            </el-form-item>
+            <el-form-item label="联系电话" prop="receiverPhone">
+              <el-input
+                v-model="form.receiverPhone"
+                size="large"
+                maxlength="20"
+                placeholder="请输入手机号或联系电话（6-20 位）"
+              />
+            </el-form-item>
+            <el-form-item label="收货地址" prop="receiverAddress">
+              <el-input
+                v-model="form.receiverAddress"
+                type="textarea"
+                :rows="3"
+                maxlength="255"
+                show-word-limit
+                resize="none"
+                placeholder="请输入省市区及详细地址"
+              />
+            </el-form-item>
+          </el-form>
+        </section>
+      </div>
+
+      <aside class="checkout-aside">
+        <section class="fm-card summary-card">
+          <h2>订单摘要</h2>
+          <div class="summary-row">
+            <span>商品件数</span>
+            <span>{{ totalQuantity }} 件</span>
+          </div>
+          <div class="summary-row">
+            <span>商品金额</span>
+            <span>{{ formatMoney(totalAmount) }}</span>
+          </div>
+          <div class="summary-divider"></div>
+          <div class="summary-row summary-total">
+            <span>应付总额</span>
+            <span class="total-price">{{ formatMoney(totalAmount) }}</span>
+          </div>
+          <el-button
+            type="primary"
+            size="large"
+            round
+            class="submit-btn"
+            :loading="submitting"
+            :disabled="submitting || !canSubmit"
+            @click="submitOrder"
+          >
+            提交订单
+          </el-button>
+          <p class="summary-tip">提交订单后请在 30 分钟内完成支付，超时订单将自动取消并释放库存。</p>
+        </section>
+      </aside>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.checkout-view {
+  padding-top: 24px;
+}
+
+.checkout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  align-items: start;
+  gap: 20px;
+}
+
+.checkout-main {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.checkout-card {
+  padding: 20px 22px;
+}
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.card-head h2,
+.summary-card h2 {
+  margin: 0;
+  font-size: 18px;
+  color: #2c2320;
+}
+
+.checkout-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid #f5efeb;
+}
+
+.checkout-line:last-of-type {
+  border-bottom: none;
+}
+
+.checkout-line.is-invalid .line-thumb,
+.checkout-line.is-invalid .line-name {
+  opacity: 0.7;
+}
+
+.line-thumb {
+  flex: 0 0 68px;
+  width: 68px;
+  height: 68px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.line-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.line-name {
+  color: #2c2320;
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line-name:hover {
+  color: #f4511e;
+}
+
+.line-meta {
+  color: #9a8f88;
+  font-size: 13px;
+}
+
+.warn-tag {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: #fff1e8;
+  color: #d9531e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.line-subtotal {
+  color: #f4511e;
+  font-size: 16px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.invalid-alert {
+  margin-top: 10px;
+}
+
+.summary-card {
+  position: sticky;
+  top: 88px;
+  padding: 22px;
+}
+
+.summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  color: #6f645d;
+  font-size: 14px;
+}
+
+.summary-divider {
+  margin: 16px 0 4px;
+  border-top: 1px dashed #ecdcd2;
+}
+
+.summary-total {
+  align-items: baseline;
+  color: #2c2320;
+  font-weight: 600;
+}
+
+.total-price {
+  color: #f4511e;
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.submit-btn {
+  width: 100%;
+  margin-top: 18px;
+}
+
+.summary-tip {
+  margin: 12px 0 0;
+  color: #a39891;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .checkout-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .summary-card {
+    position: static;
+  }
+}
+</style>

@@ -1,0 +1,620 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { ApiError, getErrorMessage } from '../api/http'
+import { cancelOrderApi, confirmOrderApi, getOrderApi, payOrderApi } from '../api/order'
+import ProductImage from '../components/ProductImage.vue'
+import ReviewDialog from '../components/ReviewDialog.vue'
+import { confirmDialog } from '../utils/dialog'
+import { formatDateTime, formatMoney, orderStatusClass, orderStatusLabel } from '../utils/format'
+import type { OrderItemView, OrderView } from '../types'
+
+const route = useRoute()
+const router = useRouter()
+
+const orderId = computed(() => Number(route.params.id))
+const order = ref<OrderView | null>(null)
+const loading = ref(true)
+const errorMessage = ref('')
+const notFound = ref(false)
+const acting = ref<'' | 'pay' | 'cancel' | 'confirm'>('')
+const reviewVisible = ref(false)
+const reviewItem = ref<OrderItemView | null>(null)
+
+let requestSeq = 0
+
+const stepActive = computed(() => {
+  if (!order.value) return 0
+  switch (order.value.status) {
+    case 'PENDING_PAYMENT':
+      return 1
+    case 'PAID':
+      return 2
+    case 'SHIPPED':
+      return 3
+    case 'COMPLETED':
+      return 4
+    case 'CANCELLED':
+      return 1
+    default:
+      return 0
+  }
+})
+
+const isCancelled = computed(() => order.value?.status === 'CANCELLED')
+const totalQuantity = computed(() =>
+  (order.value?.items ?? []).reduce((sum, item) => sum + item.quantity, 0),
+)
+const cancelDescription = computed(() => {
+  if (!order.value) return ''
+  const reason = order.value.cancelReason || '订单已取消'
+  const time = order.value.cancelledAt ? `，取消时间：${formatDateTime(order.value.cancelledAt)}` : ''
+  return `${reason}${time}`
+})
+
+async function loadOrder() {
+  const id = orderId.value
+  const seq = ++requestSeq
+  loading.value = true
+  errorMessage.value = ''
+  notFound.value = false
+  if (!Number.isInteger(id) || id <= 0) {
+    order.value = null
+    notFound.value = true
+    errorMessage.value = '订单不存在或无权查看'
+    loading.value = false
+    return
+  }
+  try {
+    const data = await getOrderApi(id)
+    if (seq !== requestSeq) return
+    order.value = data
+  } catch (error) {
+    if (seq !== requestSeq) return
+    if (error instanceof ApiError && error.status === 404) {
+      notFound.value = true
+      order.value = null
+    }
+    errorMessage.value = getErrorMessage(error, '订单加载失败，请稍后重试')
+  } finally {
+    if (seq === requestSeq) loading.value = false
+  }
+}
+
+watch(
+  orderId,
+  () => {
+    order.value = null
+    void loadOrder()
+  },
+  { immediate: true },
+)
+
+async function handlePay() {
+  if (!order.value || acting.value) return
+  const current = order.value
+  const ok = await confirmDialog(
+    `确认支付订单 ${current.orderNo} 吗？应付金额 ${formatMoney(current.totalAmount)}（模拟支付）`,
+    '模拟支付',
+    'info',
+  )
+  if (!ok) return
+  acting.value = 'pay'
+  try {
+    const payment = await payOrderApi(current.id)
+    ElMessage.success({ message: `支付成功！支付流水号：${payment.paymentNo}`, duration: 4000 })
+    await loadOrder()
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '支付失败，请稍后重试'))
+    if (error instanceof ApiError && error.status === 409) await loadOrder()
+  } finally {
+    acting.value = ''
+  }
+}
+
+async function handleCancel() {
+  if (!order.value || acting.value) return
+  const current = order.value
+  const ok = await confirmDialog(
+    `确定取消订单 ${current.orderNo} 吗？取消后库存将释放，订单不可恢复。`,
+    '取消订单',
+    'warning',
+  )
+  if (!ok) return
+  acting.value = 'cancel'
+  try {
+    const result = await cancelOrderApi(current.id)
+    order.value = result
+    ElMessage.success('订单已取消，库存已释放')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '取消订单失败'))
+    if (error instanceof ApiError && error.status === 409) await loadOrder()
+  } finally {
+    acting.value = ''
+  }
+}
+
+async function handleConfirm() {
+  if (!order.value || acting.value) return
+  const current = order.value
+  const ok = await confirmDialog(
+    `确认已收到订单 ${current.orderNo} 的商品吗？确认后订单将完成。`,
+    '确认收货',
+    'info',
+  )
+  if (!ok) return
+  acting.value = 'confirm'
+  try {
+    const result = await confirmOrderApi(current.id)
+    order.value = result
+    ElMessage.success('确认收货成功，快去评价商品吧')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '确认收货失败'))
+    if (error instanceof ApiError && error.status === 409) await loadOrder()
+  } finally {
+    acting.value = ''
+  }
+}
+
+function openReview(item: OrderItemView) {
+  reviewItem.value = item
+  reviewVisible.value = true
+}
+
+async function handleReviewed() {
+  await loadOrder()
+}
+</script>
+
+<template>
+  <div class="order-detail-view page-container">
+    <button type="button" class="back-link" @click="router.push({ name: 'orders' })">
+      ← 返回我的订单
+    </button>
+
+    <div v-if="loading && !order" class="state-card">
+      <el-skeleton animated :rows="7" style="width: 100%" />
+    </div>
+
+    <div v-else-if="!order" class="state-card error-state">
+      <div class="state-icon">{{ notFound ? '🔍' : '⚠️' }}</div>
+      <h3>{{ notFound ? '订单不存在或无权查看' : '订单加载失败' }}</h3>
+      <p>{{ errorMessage }}</p>
+      <div class="state-actions">
+        <el-button type="primary" round @click="router.push({ name: 'orders' })">返回订单列表</el-button>
+        <el-button v-if="!notFound" round @click="loadOrder">重新加载</el-button>
+      </div>
+    </div>
+
+    <div v-else v-loading="loading" class="detail-content">
+      <el-alert
+        v-if="order.status === 'PENDING_PAYMENT'"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="detail-alert"
+        title="订单待支付"
+        description="请在 30 分钟内完成支付，超时订单将自动取消并释放库存；支付完成后请等待商家发货。"
+      />
+      <el-alert
+        v-if="isCancelled"
+        type="error"
+        :closable="false"
+        show-icon
+        class="detail-alert"
+        title="订单已取消"
+        :description="cancelDescription"
+      />
+
+      <section class="fm-card head-card">
+        <div class="head-main">
+          <div class="head-info">
+            <span class="head-label">订单号</span>
+            <strong class="head-no">{{ order.orderNo }}</strong>
+            <span class="head-time">下单时间：{{ formatDateTime(order.createdAt) }}</span>
+          </div>
+          <span class="status-pill" :class="orderStatusClass(order.status)">
+            {{ orderStatusLabel(order.status) }}
+          </span>
+        </div>
+        <div v-if="order.status === 'PENDING_PAYMENT' || order.status === 'SHIPPED'" class="head-actions">
+          <template v-if="order.status === 'PENDING_PAYMENT'">
+            <el-button round :loading="acting === 'cancel'" :disabled="acting !== ''" @click="handleCancel">
+              取消订单
+            </el-button>
+            <el-button
+              type="primary"
+              round
+              :loading="acting === 'pay'"
+              :disabled="acting !== ''"
+              @click="handlePay"
+            >
+              去支付 {{ formatMoney(order.totalAmount) }}
+            </el-button>
+          </template>
+          <el-button
+            v-else-if="order.status === 'SHIPPED'"
+            type="primary"
+            round
+            :loading="acting === 'confirm'"
+            :disabled="acting !== ''"
+            @click="handleConfirm"
+          >
+            确认收货
+          </el-button>
+        </div>
+      </section>
+
+      <section class="fm-card progress-card">
+        <el-steps
+          :active="stepActive"
+          :process-status="isCancelled ? 'error' : 'process'"
+          finish-status="success"
+          align-center
+        >
+          <el-step title="提交订单" :description="formatDateTime(order.createdAt)" />
+          <el-step
+            title="支付订单"
+            :description="isCancelled ? '订单已取消' : order.paidAt ? formatDateTime(order.paidAt) : '待支付'"
+          />
+          <el-step
+            title="商家发货"
+            :description="order.shippedAt ? formatDateTime(order.shippedAt) : '待发货'"
+          />
+          <el-step
+            title="确认收货"
+            :description="order.completedAt ? formatDateTime(order.completedAt) : '待收货'"
+          />
+        </el-steps>
+      </section>
+
+      <div class="detail-grid">
+        <section class="fm-card info-card">
+          <h2>收货信息</h2>
+          <dl class="info-list">
+            <div>
+              <dt>收货人</dt>
+              <dd>{{ order.receiverName }}</dd>
+            </div>
+            <div>
+              <dt>联系电话</dt>
+              <dd>{{ order.receiverPhone }}</dd>
+            </div>
+            <div>
+              <dt>收货地址</dt>
+              <dd>{{ order.receiverAddress }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="fm-card info-card">
+          <h2>订单信息</h2>
+          <dl class="info-list">
+            <div>
+              <dt>订单编号</dt>
+              <dd>{{ order.orderNo }}</dd>
+            </div>
+            <div>
+              <dt>订单状态</dt>
+              <dd>{{ orderStatusLabel(order.status) }}</dd>
+            </div>
+            <div>
+              <dt>下单时间</dt>
+              <dd>{{ formatDateTime(order.createdAt) }}</dd>
+            </div>
+            <div v-if="order.paidAt">
+              <dt>支付时间</dt>
+              <dd>{{ formatDateTime(order.paidAt) }}</dd>
+            </div>
+            <div v-if="order.shippedAt">
+              <dt>发货时间</dt>
+              <dd>{{ formatDateTime(order.shippedAt) }}</dd>
+            </div>
+            <div v-if="order.completedAt">
+              <dt>完成时间</dt>
+              <dd>{{ formatDateTime(order.completedAt) }}</dd>
+            </div>
+            <div v-if="order.cancelledAt">
+              <dt>取消时间</dt>
+              <dd>{{ formatDateTime(order.cancelledAt) }}</dd>
+            </div>
+            <div v-if="order.cancelReason">
+              <dt>取消原因</dt>
+              <dd>{{ order.cancelReason }}</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+
+      <section class="fm-card items-card">
+        <div class="items-head">
+          <h2>商品明细</h2>
+          <span class="muted">共 {{ totalQuantity }} 件</span>
+        </div>
+
+        <div v-for="item in order.items" :key="item.id" class="detail-item">
+          <router-link
+            :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
+            class="detail-thumb"
+          >
+            <ProductImage :src="item.imageUrl" :alt="item.productName" />
+          </router-link>
+          <div class="detail-item-info">
+            <router-link
+              :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
+              class="detail-item-name"
+            >
+              {{ item.productName }}
+            </router-link>
+            <span class="detail-item-meta">{{ formatMoney(item.unitPrice) }} × {{ item.quantity }}</span>
+          </div>
+          <div class="detail-item-side">
+            <span class="detail-item-subtotal">{{ formatMoney(item.subtotal) }}</span>
+            <template v-if="order.status === 'COMPLETED'">
+              <span v-if="item.reviewed" class="reviewed-tag">已评价</span>
+              <el-button
+                v-else
+                size="small"
+                round
+                plain
+                type="primary"
+                :disabled="acting !== ''"
+                @click="openReview(item)"
+              >
+                去评价
+              </el-button>
+            </template>
+          </div>
+        </div>
+
+        <div class="items-total">
+          <span>订单总额</span>
+          <strong>{{ formatMoney(order.totalAmount) }}</strong>
+        </div>
+      </section>
+    </div>
+
+    <ReviewDialog
+      v-model="reviewVisible"
+      :order-id="orderId"
+      :item="reviewItem"
+      @submitted="handleReviewed"
+    />
+  </div>
+</template>
+
+<style scoped>
+.order-detail-view {
+  padding-top: 22px;
+}
+
+.back-link {
+  margin-bottom: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #8a7f78;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.back-link:hover {
+  color: #f4511e;
+}
+
+.detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 200px;
+}
+
+.detail-alert {
+  border-radius: 12px;
+}
+
+.head-card {
+  padding: 20px 22px;
+}
+
+.head-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.head-info {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.head-label {
+  color: #9a8f88;
+  font-size: 13px;
+}
+
+.head-no {
+  color: #2c2320;
+  font-size: 19px;
+  letter-spacing: 0.3px;
+}
+
+.head-time {
+  color: #9a8f88;
+  font-size: 13px;
+}
+
+.head-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed #efe2da;
+}
+
+.progress-card {
+  padding: 24px 18px 20px;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.info-card {
+  padding: 20px 22px;
+}
+
+.info-card h2,
+.items-head h2 {
+  margin: 0 0 12px;
+  font-size: 17px;
+  color: #2c2320;
+}
+
+.info-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.info-list > div {
+  display: flex;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.info-list dt {
+  flex: 0 0 70px;
+  color: #9a8f88;
+}
+
+.info-list dd {
+  margin: 0;
+  color: #4a3d36;
+  word-break: break-word;
+}
+
+.items-card {
+  padding: 20px 22px;
+}
+
+.items-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.detail-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid #f5efeb;
+}
+
+.detail-thumb {
+  flex: 0 0 68px;
+  width: 68px;
+  height: 68px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.detail-item-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.detail-item-name {
+  color: #2c2320;
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-item-name:hover {
+  color: #f4511e;
+}
+
+.detail-item-meta {
+  color: #9a8f88;
+  font-size: 13px;
+}
+
+.detail-item-side {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.detail-item-subtotal {
+  color: #3a302b;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.reviewed-tag {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: #eff8f0;
+  color: #4b9a5c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.items-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 16px;
+  color: #6f645d;
+  font-size: 14px;
+}
+
+.items-total strong {
+  color: #f4511e;
+  font-size: 26px;
+  font-weight: 800;
+}
+
+@media (max-width: 760px) {
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .head-card,
+  .info-card,
+  .items-card {
+    padding: 16px;
+  }
+
+  .progress-card {
+    padding: 18px 6px 14px;
+  }
+
+  .head-actions {
+    justify-content: flex-start;
+  }
+}
+</style>

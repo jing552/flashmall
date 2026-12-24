@@ -1,0 +1,143 @@
+export interface ApiResponse<T = unknown> {
+  code: number
+  message: string
+  data: T
+}
+
+export interface PageResult<T> {
+  records: T[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface UserInfo {
+  id: number
+  username: string
+  nickname: string
+  role: string
+}
+
+export interface AuthResponse {
+  accessToken: string
+  refreshToken: string
+  tokenType: string
+  expiresIn: number
+  user: UserInfo
+}
+
+export interface Category {
+  id: number
+  name: string
+  sortOrder: number
+}
+
+export interface Product {
+  id: number
+  categoryId: number
+  categoryName?: string
+  name: string
+  description?: string
+  imageUrl?: string
+  price: number
+  stock: number
+  status: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface InventoryView {
+  productId: number
+  stock: number
+}
+
+export interface CartItemView {
+  id: number
+  productId: number
+  name: string
+  imageUrl?: string
+  price: number
+  stock: number
+  quantity: number
+  subtotal: number
+  onSale: boolean
+  stockEnough: boolean
+}
+
+export interface CartView {
+  items: CartItemView[]
+  totalQuantity: number
+  totalAmount: number
+}
+
+export type OrderStatus = 'PENDING_PAYMENT' | 'PAID' | 'SHIPPED' | 'COMPLETED' | 'CANCELLED'
+
+export interface OrderItemView {
+  id: number
+  productId: number
+  productName: string
+  imageUrl?: string
+  unitPrice: number
+  quantity: number
+  subtotal: number
+  reviewed: boolean
+}
+
+export interface OrderView {
+  id: number
+  orderNo: string
+  userId: number
+  username?: string
+  status: OrderStatus | string
+  totalAmount: number
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+  createdAt: string
+  paidAt?: string
+  shippedAt?: string
+  completedAt?: string
+  cancelledAt?: string
+  cancelReason?: string
+  items: OrderItemView[]
+}
+
+export interface PaymentView {
+  id: number
+  paymentNo: string
+  orderId: number
+  orderNo: string
+  amount: number
+  channel: string
+  status: string
+  paidAt: string
+}
+
+export interface PublicReview {
+  id: number
+  productId: number
+  nickname: string
+  rating: number
+  content: string
+  createdAt: string
+}
+
+export interface ProductReviewsView {
+  averageRating: number
+  reviewCount: number
+  reviews: PageResult<PublicReview>
+}
+
+export interface AdminReview {
+  id: number
+  orderId: number
+  orderItemId: number
+  productId: number
+  productName?: string
+  userId: number
+  username: string
+  nickname: string
+  rating: number
+  content: string
+  createdAt: string
+}

@@ -1,0 +1,582 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { getProductApi } from '../api/catalog'
+import { ApiError, getErrorMessage } from '../api/http'
+import { listProductReviewsApi } from '../api/review'
+import ProductImage from '../components/ProductImage.vue'
+import { useAuthStore } from '../stores/auth'
+import { useCartStore } from '../stores/cart'
+import { formatDateTime, formatMoney } from '../utils/format'
+import type { Product, ProductReviewsView } from '../types'
+
+const REVIEW_PAGE_SIZE = 5
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const cart = useCartStore()
+
+const productId = computed(() => Number(route.params.id))
+const product = ref<Product | null>(null)
+const loading = ref(true)
+const errorMessage = ref('')
+const notFound = ref(false)
+const quantity = ref(1)
+const adding = ref(false)
+
+const reviews = ref<ProductReviewsView | null>(null)
+const reviewPage = ref(1)
+const reviewsLoading = ref(false)
+const reviewsError = ref('')
+let reviewSeq = 0
+
+const maxQuantity = computed(() => Math.min(Math.max(product.value?.stock ?? 1, 1), 9999))
+const canBuy = computed(
+  () =>
+    Boolean(product.value) &&
+    (product.value?.stock ?? 0) > 0 &&
+    quantity.value >= 1 &&
+    quantity.value <= (product.value?.stock ?? 0),
+)
+const averageRating = computed(() => Number(reviews.value?.averageRating ?? 0))
+
+async function loadReviews(page = reviewPage.value) {
+  const id = productId.value
+  const seq = ++reviewSeq
+  reviewsLoading.value = true
+  reviewsError.value = ''
+  try {
+    const result = await listProductReviewsApi(id, page, REVIEW_PAGE_SIZE)
+    if (seq !== reviewSeq || productId.value !== id) return
+    reviews.value = result
+  } catch (error) {
+    if (seq !== reviewSeq || productId.value !== id) return
+    reviewsError.value = getErrorMessage(error, '评价加载失败，请稍后重试')
+  } finally {
+    if (seq === reviewSeq) reviewsLoading.value = false
+  }
+}
+
+async function loadProduct() {
+  const id = productId.value
+  loading.value = true
+  errorMessage.value = ''
+  notFound.value = false
+  product.value = null
+  reviews.value = null
+  reviewPage.value = 1
+  reviewSeq += 1
+  reviewsError.value = ''
+  if (!Number.isInteger(id) || id <= 0) {
+    loading.value = false
+    notFound.value = true
+    errorMessage.value = '商品不存在或已下架'
+    return
+  }
+  try {
+    const data = await getProductApi(id)
+    if (productId.value !== id) return
+    product.value = data
+    quantity.value = 1
+    void loadReviews(1)
+  } catch (error) {
+    if (productId.value !== id) return
+    if (error instanceof ApiError && error.status === 404) {
+      notFound.value = true
+    }
+    errorMessage.value = getErrorMessage(error, '商品加载失败，请稍后重试')
+  } finally {
+    if (productId.value === id) loading.value = false
+  }
+}
+
+watch(
+  productId,
+  () => {
+    void loadProduct()
+  },
+  { immediate: true },
+)
+
+function handleReviewPageChange(nextPage: number) {
+  reviewPage.value = nextPage
+  void loadReviews(nextPage)
+}
+
+function requireLogin(): boolean {
+  if (auth.isLoggedIn) return true
+  ElMessage.info('请先登录后再操作')
+  void router.push({ name: 'login', query: { redirect: route.fullPath } })
+  return false
+}
+
+async function addToCart() {
+  if (!product.value || adding.value) return
+  if (!requireLogin()) return
+  if (!canBuy.value) {
+    ElMessage.warning('当前商品库存不足')
+    return
+  }
+  adding.value = true
+  try {
+    await cart.addItem(product.value.id, quantity.value)
+    ElMessage.success(`已将 ${quantity.value} 件「${product.value.name}」加入购物车`)
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '加入购物车失败'))
+    if (error instanceof ApiError && error.status === 409) {
+      void loadProduct()
+    }
+  } finally {
+    adding.value = false
+  }
+}
+
+function buyNow() {
+  if (!product.value) return
+  if (!requireLogin()) return
+  if (!canBuy.value) {
+    ElMessage.warning('当前商品库存不足')
+    return
+  }
+  void router.push({
+    name: 'checkout',
+    query: { productId: String(product.value.id), quantity: String(quantity.value) },
+  })
+}
+</script>
+
+<template>
+  <div class="product-detail-view page-container">
+    <button type="button" class="back-link" @click="router.push({ name: 'home' })">
+      ← 返回商品列表
+    </button>
+
+    <div v-if="loading" class="fm-card detail-card">
+      <el-skeleton animated :rows="6" />
+    </div>
+
+    <div v-else-if="errorMessage || !product" class="state-card error-state">
+      <div class="state-icon">{{ notFound ? '📦' : '⚠️' }}</div>
+      <h3>{{ notFound ? '商品不存在或已下架' : '商品加载失败' }}</h3>
+      <p>{{ notFound ? '该商品可能已下架，去看看其他好物吧' : errorMessage }}</p>
+      <div class="state-actions">
+        <el-button type="primary" round @click="router.push({ name: 'home' })">返回商城</el-button>
+        <el-button v-if="!notFound" round @click="loadProduct">重新加载</el-button>
+      </div>
+    </div>
+
+    <template v-else>
+      <section class="fm-card detail-card">
+        <div class="detail-image">
+          <ProductImage :src="product.imageUrl" :alt="product.name" />
+        </div>
+
+        <div class="detail-info">
+          <span class="detail-cat">{{ product.categoryName || '未分类' }}</span>
+          <h1 class="detail-name">{{ product.name }}</h1>
+          <p class="detail-desc">{{ product.description || '暂无商品描述' }}</p>
+
+          <div class="detail-price-box">
+            <div class="detail-price">{{ formatMoney(product.price) }}</div>
+            <span v-if="product.stock > 0" class="stock-ok">库存 {{ product.stock }} 件</span>
+            <span v-else class="stock-empty">暂时缺货</span>
+          </div>
+
+          <div class="detail-buy-row">
+            <span class="buy-label">购买数量</span>
+            <el-input-number
+              v-model="quantity"
+              :min="1"
+              :max="maxQuantity"
+              :disabled="product.stock <= 0 || adding"
+            />
+            <span class="buy-limit">单次最多购买 {{ Math.min(product.stock, 9999) || 0 }} 件</span>
+          </div>
+
+          <div class="detail-actions">
+            <el-button
+              size="large"
+              round
+              class="action-btn"
+              :loading="adding"
+              :disabled="!canBuy || product.stock <= 0"
+              @click="addToCart"
+            >
+              加入购物车
+            </el-button>
+            <el-button
+              type="primary"
+              size="large"
+              round
+              class="action-btn"
+              :disabled="!canBuy || product.stock <= 0"
+              @click="buyNow"
+            >
+              立即购买
+            </el-button>
+          </div>
+
+          <ul class="detail-services">
+            <li>✓ 模拟支付，下单后 30 分钟内完成支付</li>
+            <li>✓ 库存实时校验，售罄商品不支持下单</li>
+            <li>✓ 已完成订单可对商品进行评价</li>
+          </ul>
+        </div>
+      </section>
+
+      <section v-loading="reviewsLoading" class="fm-card reviews-card">
+        <div class="reviews-head">
+          <div>
+            <h2>商品评价</h2>
+            <p class="reviews-count">{{ reviews?.reviewCount ?? 0 }} 条评价</p>
+          </div>
+          <div v-if="(reviews?.reviewCount ?? 0) > 0" class="reviews-score">
+            <span class="score-number">{{ averageRating.toFixed(1) }}</span>
+            <div>
+              <el-rate :model-value="averageRating" disabled allow-half />
+              <span class="score-label">综合评分</span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="reviewsError" class="reviews-error">
+          {{ reviewsError }}
+          <el-button link type="primary" @click="loadReviews(reviewPage)">重试</el-button>
+        </div>
+
+        <div v-else-if="!reviews && reviewsLoading" class="reviews-loading">
+          <el-skeleton animated :rows="3" />
+        </div>
+
+        <div v-else-if="!reviews || reviews.reviews.records.length === 0" class="reviews-empty">
+          <div class="state-icon small">💬</div>
+          <p>暂无评价，购买并完成订单后来说说感受吧</p>
+        </div>
+
+        <template v-else>
+          <div class="review-list">
+            <article v-for="review in reviews.reviews.records" :key="review.id" class="review-item">
+              <div class="review-avatar">{{ (review.nickname || '匿').slice(0, 1).toUpperCase() }}</div>
+              <div class="review-main">
+                <div class="review-top">
+                  <strong>{{ review.nickname || '匿名用户' }}</strong>
+                  <span class="review-time">{{ formatDateTime(review.createdAt) }}</span>
+                </div>
+                <el-rate :model-value="review.rating" disabled size="small" />
+                <p class="review-content">{{ review.content }}</p>
+              </div>
+            </article>
+          </div>
+
+          <div v-if="reviews.reviews.total > REVIEW_PAGE_SIZE" class="reviews-pagination">
+            <el-pagination
+              background
+              small
+              layout="prev, pager, next"
+              :total="reviews.reviews.total"
+              :page-size="REVIEW_PAGE_SIZE"
+              :current-page="reviewPage"
+              @current-change="handleReviewPageChange"
+            />
+          </div>
+        </template>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.product-detail-view {
+  padding-top: 22px;
+}
+
+.back-link {
+  margin-bottom: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #8a7f78;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.back-link:hover {
+  color: #f4511e;
+}
+
+.detail-card {
+  display: grid;
+  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+  gap: 32px;
+  padding: 26px;
+}
+
+.detail-image {
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #f5ede7;
+}
+
+.detail-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.detail-cat {
+  align-self: flex-start;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #fff1ea;
+  color: #d9531e;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.detail-name {
+  margin: 12px 0 10px;
+  font-size: 28px;
+  line-height: 1.35;
+  color: #2c2320;
+}
+
+.detail-desc {
+  margin: 0 0 18px;
+  color: #7c716a;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.detail-price-box {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #fff4ec, #ffe9dc);
+}
+
+.detail-price {
+  color: #f4511e;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.stock-ok {
+  color: #7a9a6d;
+  font-size: 14px;
+}
+
+.stock-empty {
+  color: #c45656;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.detail-buy-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 22px 0 18px;
+}
+
+.buy-label {
+  font-size: 14px;
+  color: #5c4a40;
+  font-weight: 600;
+}
+
+.buy-limit {
+  font-size: 13px;
+  color: #a39891;
+}
+
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.action-btn {
+  min-width: 150px;
+}
+
+.detail-services {
+  margin: 24px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px dashed #efe2da;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #8a7f78;
+  font-size: 13px;
+}
+
+.reviews-card {
+  margin-top: 20px;
+  padding: 24px 26px;
+}
+
+.reviews-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.reviews-head h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #2c2320;
+}
+
+.reviews-count {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #9a8f88;
+}
+
+.reviews-score {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: #fff7f2;
+}
+
+.score-number {
+  font-size: 28px;
+  font-weight: 800;
+  color: #f4511e;
+  line-height: 1;
+}
+
+.score-label {
+  display: block;
+  font-size: 12px;
+  color: #9a8f88;
+}
+
+.reviews-error {
+  padding: 14px 0;
+  color: #d93a12;
+  font-size: 14px;
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.review-item {
+  display: flex;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid #f3ece7;
+}
+
+.review-item:last-child {
+  border-bottom: none;
+}
+
+.review-avatar {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #ff8a56, #f4511e);
+  color: #fff;
+  font-weight: 700;
+}
+
+.review-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.review-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.review-top strong {
+  color: #3a302b;
+  font-size: 14px;
+}
+
+.review-time {
+  font-size: 12px;
+  color: #aba19a;
+}
+
+.review-content {
+  margin: 6px 0 0;
+  color: #5c4a40;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.reviews-empty {
+  padding: 26px 0 14px;
+  text-align: center;
+  color: #9a8f88;
+  font-size: 14px;
+}
+
+.reviews-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+@media (max-width: 860px) {
+  .detail-card {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding: 18px;
+  }
+
+  .detail-image {
+    max-height: 360px;
+    aspect-ratio: 4 / 3;
+  }
+
+  .detail-name {
+    font-size: 24px;
+  }
+
+  .detail-price {
+    font-size: 28px;
+  }
+
+  .action-btn {
+    flex: 1;
+    min-width: 130px;
+  }
+
+  .reviews-card {
+    padding: 18px;
+  }
+
+  .reviews-head {
+    flex-direction: column;
+  }
+}
+</style>

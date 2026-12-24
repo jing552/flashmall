@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M3 核心后端已完成**，下一步进入 **M4 最小前端**。完整计划见 [docs/decisions.md](docs/decisions.md)。
+> 当前阶段：**M4 最小前端已完成**，下一步进入 **M5 高并发加固**。完整计划见 [docs/decisions.md](docs/decisions.md)。
 
 ## 首期 MVP 范围
 
@@ -148,7 +148,25 @@ pnpm install
 pnpm dev
 ```
 
-打开 <http://localhost:5173>，页面会调用 `/api/health` 显示后端状态。开发服务器已配置 `/api` 代理到 `http://localhost:18080`。
+打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`，需先启动后端和 Docker 基础设施。
+
+M4 前端包含：
+
+- **商城前台**（暖橙红主题，桌面优先并支持基础窄屏布局）
+  - 首页 `/`：分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
+  - 商品详情 `/products/:id`：商品信息、加购、立即购买、公开评价列表
+  - 登录 `/login`、注册 `/register`：登录状态保持 7 天（access token 过期自动用 refresh token 轮换；退出登录立即清除本地登录态）
+  - 购物车 `/cart`：勾选、改数量、删除、清空
+  - 结算 `/checkout`：支持购物车选中项结算（`?productIds=1,2`）与立即购买（`?productId=..&quantity=..`）
+  - 我的订单 `/orders`：按状态筛选与分页，支持模拟支付、取消订单、确认收货、评价已完成的订单商品
+  - 订单详情 `/orders/:id`：状态进度、收货信息、商品明细、支付/取消/确认收货/评价操作
+- **管理后台** `/admin`（仅 `ADMIN` 角色可访问，普通用户访问会被拦回前台）
+  - `/admin/orders`：订单筛选、详情抽屉、为已支付订单发货
+  - `/admin/products`：商品筛选、新增（默认下架）、编辑、单独调整库存、上下架
+  - `/admin/categories`：分类新增 / 编辑 / 删除（分类下有商品时展示后端 409 提示）
+  - `/admin/reviews`：按商品、评分、关键字筛选查看评价
+
+本地管理员账号：`admin / admin123`（启动后端时由 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 控制），管理员登录后自动进入 `/admin/orders`。商品图片为空或加载失败时统一显示暖色占位图。M4 未新增后端接口，全部复用 M3 已完成的 API。
 
 ## 验证
 
