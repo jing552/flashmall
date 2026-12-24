@@ -46,3 +46,13 @@ management:
     web:
       exposure:
         include: health,info
+
+flashmall:
+  jwt:
+    secret: ${JWT_SECRET:flashmall-dev-secret-change-me-0123456789abcdef}
+    access-token-ttl: ${JWT_ACCESS_TTL:30m}
+    refresh-token-ttl: ${JWT_REFRESH_TTL:7d}
+  admin:
+    username: ${ADMIN_USERNAME:admin}
+    password: ${ADMIN_PASSWORD:admin123}
+    nickname: ${ADMIN_NICKNAME:管理员}

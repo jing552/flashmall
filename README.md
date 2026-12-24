@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M2 项目骨架已完成**，下一步进入 **M3 核心后端**。完整计划见 [docs/decisions.md](docs/decisions.md)。
+> 当前阶段：**M3a 账户与商品已完成**，下一步进入 **M3b 交易链路**。完整计划见 [docs/decisions.md](docs/decisions.md)。
 
 ## 首期 MVP 范围
 
@@ -76,6 +76,40 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 
 如需修改连接信息，可设置环境变量：`DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`REDIS_HOST`、`REDIS_PORT`、`RABBITMQ_HOST`、`RABBITMQ_PORT`、`RABBITMQ_USERNAME`、`RABBITMQ_PASSWORD`。
 
+鉴权与管理后台相关变量：
+
+| 变量 | 默认值（仅本地开发） | 说明 |
+|---|---|---|
+| `JWT_SECRET` | `flashmall-dev-secret-change-me-0123456789abcdef` | HS256 签名密钥，部署时必须覆盖 |
+| `JWT_ACCESS_TTL` | `30m` | Access Token 有效期 |
+| `JWT_REFRESH_TTL` | `7d` | Refresh Token 有效期 |
+| `ADMIN_USERNAME` | `admin` | 启动时若不存在则创建的管理员账号 |
+| `ADMIN_PASSWORD` | `admin123` | 初始管理员密码，部署时必须覆盖 |
+| `ADMIN_NICKNAME` | `管理员` | 初始管理员昵称 |
+
+Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本。
+
+### 当前接口（M3a）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/health` | 公开 | 健康检查 |
+| POST | `/api/auth/register` | 公开 | 注册普通用户 |
+| POST | `/api/auth/login` | 公开 | 登录，返回 access / refresh token |
+| POST | `/api/auth/refresh` | 公开 | 轮换刷新令牌（旧 refresh token 立即失效） |
+| POST | `/api/auth/logout` | 登录 | access token 拉黑并吊销 refresh token |
+| GET | `/api/auth/me` | 登录 | 当前用户信息 |
+| GET | `/api/categories` | 公开 | 分类列表 |
+| GET | `/api/products?page=&size=&categoryId=&keyword=` | 公开 | 在售商品分页 |
+| GET | `/api/products/{id}` | 公开 | 在售商品详情 |
+| GET | `/api/admin/products?page=&size=&categoryId=&keyword=&status=` | 管理员 | 后台商品分页 |
+| POST / GET / PUT | `/api/admin/products`、`/api/admin/products/{id}` | 管理员 | 新增 / 查看 / 编辑商品（单规格） |
+| PATCH | `/api/admin/products/{id}/status` | 管理员 | 上下架（`ON_SALE` / `OFF_SHELF`） |
+| GET / PUT | `/api/admin/products/{id}/inventory` | 管理员 | 查看 / 调整库存 |
+| POST / PUT / DELETE | `/api/admin/categories`、`/api/admin/categories/{id}` | 管理员 | 新增 / 编辑 / 删除分类（分类下有商品时禁止删除） |
+
+首期建模：每个商品单规格（一个价格、一个库存）；商品图片存 URL 字段，后续可替换为阿里云 OSS；商品新建后默认下架，需要上架后才会出现在公开接口。
+
 ### 3. 前端
 
 ```bash
@@ -89,7 +123,7 @@ pnpm dev
 ## 验证
 
 ```bash
-# 后端编译 + 单元测试
+# 后端编译 + 单元测试 + Testcontainers 集成测试（需 Docker 运行中）
 cd backend && mvn -B test
 
 # 前端类型检查 + 构建
