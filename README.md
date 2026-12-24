@@ -1,0 +1,95 @@
+# FlashMall
+
+高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
+
+> 当前阶段：**M2 项目骨架**。功能按阶段迭代，完整计划见 [docs/decisions.md](docs/decisions.md)。
+
+## 首期 MVP 范围
+
+- 用户：注册 / 登录、商品分类与列表、商品详情、购物车
+- 交易：下单、模拟支付、取消订单（待支付可取消，30 分钟超时自动取消）、订单查询
+- 履约：后台商品上下架、库存查看/调整、订单发货；用户确认收货
+- 评价：已完成订单可对每个商品评价一次（1–5 星 + 文字），商品详情展示评价
+- 暂不做：真实支付/退款、物流跟踪、优惠券、秒杀活动页、搜索推荐、多商户/多仓库
+
+## 高并发验收口径（草案）
+
+| 指标 | 目标 |
+|---|---|
+| 商品读接口 | 10,000 QPS，P99 < 200ms，错误率 < 0.1%，缓存命中率 ≥ 95% |
+| 下单写接口 | 2,000 TPS，P99 < 500ms，0 超卖，重复请求不生成重复订单 |
+| 验证方式 | 先本机拿基线，最终在云服务器复测 |
+
+## 技术栈
+
+| 层 | 选型 |
+|---|---|
+| 后端 | Java 21、Spring Boot 3.5.16、Maven 多模块 |
+| 数据库 | MySQL 8.0 + Flyway |
+| 持久层 | MyBatis-Plus 3.5.19 |
+| 缓存 / 库存 | Redis 7 + Lua 原子预扣，数据库条件更新兜底 |
+| 消息队列 | RabbitMQ（异步下单、30 分钟超时取消、库存回补） |
+| 鉴权 | Spring Security 6 + JWT + Redis |
+| 前端 | Vue 3 + Vite + TypeScript + Element Plus + Vue Router + Pinia + Axios |
+
+## 目录结构
+
+```text
+flashmall/
+├── backend/
+│   ├── flashmall-common/        # 通用返回体、错误码、业务异常
+│   └── flashmall-app/           # Spring Boot 启动与业务模块（按包分模块）
+├── frontend/                    # Vue 3 + Vite + TypeScript
+├── deploy/                      # Docker Compose 基础设施（MySQL/Redis/RabbitMQ）
+├── docs/                        # 决策记录与架构说明
+└── README.md
+```
+
+## 本地启动
+
+### 1. 基础设施（Docker）
+
+宿主机默认使用 `3307`（MySQL）、`6380`（Redis）、`5672/15672`（RabbitMQ），避免和本机已有的 MySQL 3306、Redis 6379 冲突。
+
+```bash
+cd deploy
+cp .env.example .env   # 可选，按需改端口或密码
+docker compose up -d
+docker compose ps      # 三个服务均为 healthy 后继续
+```
+
+### 2. 后端
+
+```bash
+cd backend
+mvn -B -DskipTests package
+java -jar flashmall-app/target/flashmall-app-0.1.0-SNAPSHOT.jar
+```
+
+- 健康接口：<http://localhost:8080/api/health>
+- Actuator：<http://localhost:8080/actuator/health>
+
+如需修改连接信息，可设置环境变量：`DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`REDIS_HOST`、`REDIS_PORT`、`RABBITMQ_HOST`、`RABBITMQ_PORT`、`RABBITMQ_USERNAME`、`RABBITMQ_PASSWORD`。
+
+### 3. 前端
+
+```bash
+cd frontend
+pnpm install
+pnpm dev
+```
+
+打开 <http://localhost:5173>，页面会调用 `/api/health` 显示后端状态。开发服务器已配置 `/api` 代理到 `http://localhost:8080`。
+
+## 验证
+
+```bash
+# 后端编译 + 单元测试
+cd backend && mvn -B test
+
+# 前端类型检查 + 构建
+cd frontend && pnpm build
+
+# Compose 配置校验
+cd deploy && docker compose config
+```
