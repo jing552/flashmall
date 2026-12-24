@@ -1,4 +1,4 @@
-import type { OrderView, PageResult, PaymentView } from '../types'
+import type { CreateOrderResponse, OrderView, PageResult, PaymentView } from '../types'
 import { apiRequest } from './http'
 
 export interface OrderItemPayload {
@@ -19,8 +19,20 @@ export interface OrderQuery {
   status?: string
 }
 
-export function createOrderApi(data: CreateOrderPayload): Promise<OrderView> {
-  return apiRequest<OrderView>({ url: '/orders', method: 'post', data })
+export function createOrderApi(data: CreateOrderPayload, idempotencyKey: string): Promise<CreateOrderResponse> {
+  return apiRequest<CreateOrderResponse>({
+    url: '/orders',
+    method: 'post',
+    data,
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
+}
+
+export function getOrderSubmissionApi(orderNo: string): Promise<CreateOrderResponse> {
+  return apiRequest<CreateOrderResponse>({
+    url: `/orders/submissions/${encodeURIComponent(orderNo)}`,
+    method: 'get',
+  })
 }
 
 export function listOrdersApi(params: OrderQuery): Promise<PageResult<OrderView>> {

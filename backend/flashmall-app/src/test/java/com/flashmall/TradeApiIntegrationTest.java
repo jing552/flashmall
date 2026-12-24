@@ -8,16 +8,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.flashmall.common.exception.BusinessException;
-import com.flashmall.order.dto.CreateOrderRequest;
-import com.flashmall.order.dto.OrderItemRequest;
 import com.flashmall.order.entity.OrderItem;
 import com.flashmall.order.mapper.OrderItemMapper;
-import com.flashmall.order.service.OrderService;
 import com.flashmall.product.entity.Inventory;
 import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.support.ApiTestSupport;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +30,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -70,9 +69,6 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         registry.add("spring.rabbitmq.username", RABBIT::getAdminUsername);
         registry.add("spring.rabbitmq.password", RABBIT::getAdminPassword);
     }
-
-    @Autowired
-    private OrderService orderService;
 
     @Autowired
     private OrderItemMapper orderItemMapper;
@@ -138,7 +134,7 @@ class TradeApiIntegrationTest extends ApiTestSupport {
                 orderBody(List.of(cartItem(keyboardId, 100))));
         assertThat(stockOf(keyboardId)).isEqualTo(10);
 
-        JsonNode order = okData(post("/api/orders"), userToken,
+        JsonNode order = createOrderAndAwait(userToken,
                 orderBody(List.of(cartItem(keyboardId, 2), cartItem(mouseId, 1))));
         long orderId = order.get("id").asLong();
         String orderNo = order.get("orderNo").asText();
@@ -279,7 +275,7 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         String userToken = loginToken(registerUser(), "pass1234");
         String otherToken = loginToken(registerUser(), "pass1234");
 
-        JsonNode order = okData(post("/api/orders"), userToken, orderBody(List.of(cartItem(productId, 2))));
+        JsonNode order = createOrderAndAwait(userToken, orderBody(List.of(cartItem(productId, 2))));
         long orderId = order.get("id").asLong();
         long itemId = order.get("items").get(0).get("id").asLong();
         assertThat(stockOf(productId)).isEqualTo(3);
@@ -307,7 +303,7 @@ class TradeApiIntegrationTest extends ApiTestSupport {
                 409, 40900, "仅已完成订单可评价", Map.of("rating", 5, "content", "取消订单不可评价"));
         assertThat(stockOf(productId)).isEqualTo(5);
 
-        JsonNode reordered = okData(post("/api/orders"), userToken, orderBody(List.of(cartItem(productId, 5))));
+        JsonNode reordered = createOrderAndAwait(userToken, orderBody(List.of(cartItem(productId, 5))));
         assertThat(reordered.get("status").asText()).isEqualTo("PENDING_PAYMENT");
         assertThat(stockOf(productId)).isZero();
         okData(post("/api/orders/" + reordered.get("id").asLong() + "/cancel"), userToken, null);
@@ -321,9 +317,9 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         long productId = createPublishedProduct(adminToken, categoryId, "超时商品", "20.00", 5);
         String userToken = loginToken(registerUser(), "pass1234");
 
-        JsonNode unpaid = okData(post("/api/orders"), userToken, orderBody(List.of(cartItem(productId, 2))));
+        JsonNode unpaid = createOrderAndAwait(userToken, orderBody(List.of(cartItem(productId, 2))));
         long unpaidId = unpaid.get("id").asLong();
-        JsonNode paid = okData(post("/api/orders"), userToken, orderBody(List.of(cartItem(productId, 1))));
+        JsonNode paid = createOrderAndAwait(userToken, orderBody(List.of(cartItem(productId, 1))));
         long paidId = paid.get("id").asLong();
         assertThat(stockOf(productId)).isEqualTo(2);
 
@@ -353,8 +349,8 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         String adminToken = adminToken();
         long categoryId = createCategory(adminToken, "并发测试");
         long productId = createPublishedProduct(adminToken, categoryId, "限量商品", "1.00", 10);
-        JsonNode loginData = login(registerUser(), "pass1234");
-        long userId = loginData.get("user").get("id").asLong();
+        String userToken = loginToken(registerUser(), "pass1234");
+        byte[] body = objectMapper.writeValueAsBytes(orderBody(List.of(cartItem(productId, 1))));
 
         int taskCount = 30;
         int threadCount = 20;
@@ -365,16 +361,25 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         try {
             for (int i = 0; i < taskCount; i++) {
                 futures.add(executor.submit(() -> {
-                    CreateOrderRequest request = new CreateOrderRequest(
-                            List.of(new OrderItemRequest(productId, 1)),
-                            "并发测试", "13800138000", "上海市浦东新区并发路 1 号");
                     ready.countDown();
                     start.await();
                     try {
-                        orderService.create(userId, request);
-                        return "OK";
-                    } catch (BusinessException ex) {
-                        return "BIZ:" + ex.getMessage();
+                        var result = mockMvc.perform(post("/api/orders")
+                                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
+                                        .header("Idempotency-Key", "conc-" + UUID.randomUUID())
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(body))
+                                .andReturn();
+                        String content = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+                        JsonNode json = objectMapper.readTree(content);
+                        int status = result.getResponse().getStatus();
+                        if (status == 200 && json.get("code").asInt() == 0) {
+                            return "OK";
+                        }
+                        if (status == 409 && "商品库存不足: 限量商品".equals(json.get("message").asText())) {
+                            return "STOCK";
+                        }
+                        return "UNEXPECTED:" + status + ":" + content;
                     } catch (Exception ex) {
                         return "ERR:" + ex.getClass().getSimpleName() + ":" + ex.getMessage();
                     }
@@ -390,7 +395,7 @@ class TradeApiIntegrationTest extends ApiTestSupport {
                 String result = future.get(30, TimeUnit.SECONDS);
                 if ("OK".equals(result)) {
                     success++;
-                } else if ("BIZ:商品库存不足: 限量商品".equals(result)) {
+                } else if ("STOCK".equals(result)) {
                     stockFailures++;
                 } else {
                     unexpected.add(result);
@@ -404,12 +409,66 @@ class TradeApiIntegrationTest extends ApiTestSupport {
             executor.awaitTermination(5, TimeUnit.SECONDS);
         }
 
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        long createdItems = 0;
+        while (System.nanoTime() < deadline) {
+            createdItems = orderItemMapper.selectCount(
+                    com.baomidou.mybatisplus.core.toolkit.Wrappers.<OrderItem>lambdaQuery()
+                            .eq(OrderItem::getProductId, productId));
+            if (createdItems == 10L) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        assertThat(createdItems).isEqualTo(10L);
         Inventory inventory = inventoryMapper.selectById(productId);
         assertThat(inventory.getStock()).isZero();
-        Long createdItems = orderItemMapper.selectCount(
-                com.baomidou.mybatisplus.core.toolkit.Wrappers.<OrderItem>lambdaQuery()
-                        .eq(OrderItem::getProductId, productId));
-        assertThat(createdItems).isEqualTo(10L);
+        assertThat(stockOf(productId)).isZero();
+    }
+
+    @Test
+    void idempotentSubmissionCreatesSingleOrder() throws Exception {
+        String adminToken = adminToken();
+        long categoryId = createCategory(adminToken, "幂等测试");
+        long productId = createPublishedProduct(adminToken, categoryId, "幂等商品", "10.00", 5);
+        String userToken = loginToken(registerUser(), "pass1234");
+        String otherToken = loginToken(registerUser(), "pass1234");
+        Map<String, Object> body = orderBody(List.of(cartItem(productId, 2)));
+        String idempotencyKey = "idem-" + UUID.randomUUID();
+
+        JsonNode first = okData(post("/api/orders").header("Idempotency-Key", idempotencyKey), userToken, body);
+        String orderNo = first.get("orderNo").asText();
+        assertThat(orderNo).startsWith("FM");
+        assertThat(first.get("status").asText()).isEqualTo("CREATING");
+        assertThat(first.hasNonNull("id")).isFalse();
+
+        JsonNode second = okData(post("/api/orders").header("Idempotency-Key", idempotencyKey), userToken, body);
+        assertThat(second.get("orderNo").asText()).isEqualTo(orderNo);
+
+        JsonNode order = awaitOrderCreated(userToken, orderNo);
+        long orderId = order.get("id").asLong();
+        assertThat(order.get("status").asText()).isEqualTo("PENDING_PAYMENT");
+        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("20.00");
+        assertThat(order.get("items")).hasSize(1);
+        assertThat(order.get("items").get(0).get("quantity").asInt()).isEqualTo(2);
+        assertThat(stockOf(productId)).isEqualTo(3);
+
+        JsonNode replay = okData(post("/api/orders").header("Idempotency-Key", idempotencyKey), userToken, body);
+        assertThat(replay.get("id").asLong()).isEqualTo(orderId);
+        assertThat(replay.get("orderNo").asText()).isEqualTo(orderNo);
+        assertThat(replay.get("status").asText()).isEqualTo("PENDING_PAYMENT");
+        assertThat(stockOf(productId)).isEqualTo(3);
+        assertThat(okData(get("/api/orders?page=1&size=10"), userToken, null).get("total").asLong()).isEqualTo(1);
+        assertThat(okData(get("/api/orders/submissions/" + orderNo), userToken, null).get("id").asLong())
+                .isEqualTo(orderId);
+
+        expectError(get("/api/orders/submissions/" + orderNo), otherToken, 404, 40400, "订单不存在");
+        expectError(get("/api/orders/submissions/FM-NOT-EXISTS"), userToken, 404, 40400, "订单不存在");
+        expectError(post("/api/orders").header("Idempotency-Key", "bad key!"), userToken, 400, 40000,
+                "幂等键格式不正确（最多 64 位字母、数字、下划线或连字符）", body);
+
+        okData(post("/api/orders/" + orderId + "/cancel"), userToken, null);
+        assertThat(stockOf(productId)).isEqualTo(5);
     }
 
     private JsonNode awaitOrderStatus(String userToken, long orderId, String expectedStatus, long timeoutMillis)

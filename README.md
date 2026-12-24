@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M4 最小前端已完成**，下一步进入 **M5 高并发加固**。完整计划见 [docs/decisions.md](docs/decisions.md)。
+> 当前阶段：**M5 高并发加固已完成**（本机 k6 基线已压测），下一步进入 **M6 云服务器复测与收尾**。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测脚本与结果见 [bench/README.md](bench/README.md)。
 
 ## 首期 MVP 范围
 
@@ -27,8 +27,10 @@
 | 后端 | Java 21、Spring Boot 3.5.16、Maven 多模块 |
 | 数据库 | MySQL 8.0 + Flyway |
 | 持久层 | MyBatis-Plus 3.5.19 |
-| 缓存 / 库存 | Redis 7 + Lua 原子预扣，数据库条件更新兜底 |
-| 消息队列 | RabbitMQ（异步下单、30 分钟超时取消、库存回补） |
+| 缓存 / 库存 | Redis 7 商品/分类缓存 + Lua 原子预扣库存，数据库条件更新兜底 |
+| 消息队列 | RabbitMQ（异步下单削峰、30 分钟超时取消、库存回补） |
+| 限流 / 幂等 | Redis + Lua 固定窗口限流；`Idempotency-Key` 下单幂等 |
+| 监控 | Spring Boot Actuator + Micrometer + Prometheus |
 | 鉴权 | Spring Security 6 + JWT + Redis |
 | 前端 | Vue 3 + Vite + TypeScript + Element Plus + Vue Router + Pinia + Axios |
 
@@ -41,6 +43,7 @@ flashmall/
 │   └── flashmall-app/           # Spring Boot 启动与业务模块（按包分模块）
 ├── frontend/                    # Vue 3 + Vite + TypeScript
 ├── deploy/                      # Docker Compose 基础设施（MySQL/Redis/RabbitMQ）
+├── bench/                       # k6 压测脚本与本机基线结果
 ├── docs/                        # 决策记录与架构说明
 └── README.md
 ```
@@ -87,10 +90,19 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 | `ADMIN_PASSWORD` | `admin123` | 初始管理员密码，部署时必须覆盖 |
 | `ADMIN_NICKNAME` | `管理员` | 初始管理员昵称 |
 | `ORDER_PAYMENT_TIMEOUT` | `30m` | 待支付订单超时自动取消时长（RabbitMQ 延迟消息） |
+| `ORDER_IDEMPOTENCY_TTL` | `24h` | `Idempotency-Key` 幂等记录保存时长 |
+| `ORDER_SUBMISSION_TTL` | `30m` | 异步下单受理状态（`QUEUED/CREATED/FAILED`）保存时长 |
+| `ORDER_CREATE_CONCURRENCY` | `4` | 异步下单 RabbitMQ 消费者并发数 |
+| `CACHE_PRODUCT_DETAIL_TTL` | `10m` | 商品详情缓存 TTL（列表 5m、分类 10m，变量 `CACHE_PRODUCT_LIST_TTL`、`CACHE_CATEGORY_TTL`） |
+| `CACHE_NULL_TTL` | `10s` | 不存在/下架商品空值缓存 TTL；`CACHE_TTL_JITTER` 默认 30s 随机抖动 |
+| `RATE_LIMIT_ENABLED` | `true` | 是否启用 Redis 固定窗口限流 |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | `60` | 登录/注册/刷新令牌每 IP 每窗口（默认 1 分钟）上限 |
+| `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口（默认 1 分钟）上限 |
+| `RATE_LIMIT_WINDOW` | `1m` | 限流固定窗口时长 |
 
 Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价）。
 
-### 接口一览（M3 已完成）
+### 接口一览（M3–M5）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -110,7 +122,8 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
 | POST / PUT / DELETE | `/api/admin/categories`、`/api/admin/categories/{id}` | 管理员 | 新增 / 编辑 / 删除分类（分类下有商品时禁止删除） |
 | GET / POST / DELETE | `/api/cart`、`/api/cart/items` | 登录 | 查看购物车 / 清空购物车 |
 | POST / PUT / DELETE | `/api/cart/items`、`/api/cart/items/{productId}` | 登录 | 加入购物车 / 修改数量 / 移除商品 |
-| POST | `/api/orders` | 登录 | 下单（`items` + 收货人姓名/电话/地址），校验在售与库存并扣减库存 |
+| POST | `/api/orders` | 登录 | 异步下单受理（`items` + 收货人姓名/电话/地址，可选 `Idempotency-Key` 请求头）；校验在售并用 Redis Lua 预扣库存后投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }`；同一 Key 重复提交返回同一受理/订单结果 |
+| GET | `/api/orders/submissions/{orderNo}` | 登录（仅本人） | 查询异步下单结果；创建完成后返回 `{ id, orderNo, status }`，失败返回业务错误（如库存不足） |
 | GET | `/api/orders?page=&size=&status=` | 登录 | 我的订单分页（含明细与是否已评价） |
 | GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情 |
 | POST | `/api/orders/{id}/pay` | 登录（仅本人） | 模拟支付，生成 `MOCK` 支付流水；重复支付返回同一流水 |
@@ -121,6 +134,8 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
 | GET | `/api/admin/orders?page=&size=&status=&keyword=` | 管理员 | 后台订单分页（关键字匹配订单号） |
 | GET / POST | `/api/admin/orders/{id}`、`/api/admin/orders/{id}/ship` | 管理员 | 后台订单详情 / 发货（仅已支付订单） |
 | GET | `/api/admin/reviews?page=&size=&productId=&rating=&keyword=` | 管理员 | 后台评价分页（可按商品、评分、内容关键字筛选） |
+| GET | `/actuator/prometheus` | 公开 | Prometheus 指标（自定义 `flashmall_*` 指标 + JVM/HTTP/Redis/RabbitMQ 指标） |
+| GET | `/actuator/metrics`、`/actuator/health` | 公开 | Micrometer 指标查询与健康检查 |
 
 首期建模：每个商品单规格（一个价格、一个库存）；商品图片存 URL 字段，后续可替换为阿里云 OSS；商品新建后默认下架，需要上架后才会出现在公开接口。
 
@@ -132,13 +147,16 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
         ├── 用户取消 / 30 分钟超时未支付（RabbitMQ TTL + 死信队列）──▶ 已取消 CANCELLED
 ```
 
-- 下单时按数据库条件更新 `stock >= quantity` 扣减库存，任何一项不足整单回滚，防止超卖。
-- 取消时用状态条件更新 `PENDING_PAYMENT -> CANCELLED` 抢占唯一一次取消权，只有成功者回补库存，因此重复取消或超时消息重复投递都不会重复回补。
+- **异步下单（M5）**：`POST /api/orders` 先校验商品存在/在售并按服务端当前价生成快照，随后用 Redis + Lua 按 `productId` 升序一次性预扣全部商品库存（任一不足则整单失败，无部分预扣），再投递持久化消息到 `flashmall.order.create.queue` 并立即返回 `CREATING`；消费者以事务落库、插入订单明细并清理购物车。
+- **防超卖兜底**：消费者落库时仍执行数据库条件更新 `UPDATE inventory SET stock = stock - ? WHERE product_id = ? AND stock >= ?`，任一失败整单回滚；落库/消费失败会补偿 Redis 预扣并标记下单失败（释放幂等键），数据库条件更新是最终防超卖底线。
+- **取消与回补**：取消时用状态条件更新 `PENDING_PAYMENT -> CANCELLED` 抢占唯一一次取消权，事务内回补 MySQL 库存，提交后（after-commit）再回补 Redis 库存；重复取消、重复超时消息都不会重复回补。
+- **下单幂等**：支持 `Idempotency-Key` 请求头（≤64 位字母/数字/下划线/连字符）；首次提交用 Redis `SET NX EX` 占锁并绑定 `orderNo`，处理中重复提交返回同一 `orderNo`，完成后重复提交直接返回原订单；失败会释放幂等键允许重试。
+- **读缓存**：商品详情、商品列表、分类列表采用 Cache-Aside；商品缓存使用全局版本键一次性失效，缓存中不存库存（库存每次从 Redis 库存计数读取）；带 TTL 随机抖动、空值短缓存、JVM 内分段锁防击穿；Redis 读异常时降级数据库。后台商品/分类/库存变更同步失效缓存或库存键。
+- **限流**：认证接口按客户端 IP、下单接口按登录用户做 Redis 固定窗口限流，默认 60 次/分钟，超限返回 `429`（`code=42900`）与 `Retry-After`；Redis 异常时限流 fail-open。
+- **可观测性**：`/actuator/prometheus` 暴露 HTTP/JVM/Redis/RabbitMQ 指标与自定义指标 `flashmall.cache.requests`、`flashmall.stock.reserve`、`flashmall.orders.submitted`、`flashmall.orders.created`（Prometheus 中为 `flashmall_orders_total`）、`flashmall.ratelimit.rejected` 等。
 - 已支付订单首期不支持取消 / 退款；取消仅限待支付订单。
 - 支付流水、订单商品名称与价格均为下单/支付时快照，后续商品改价不影响历史订单。
 - 评价仅已完成订单可提交，`order_item_id` 唯一约束保证每个订单商品只能评价一次。
-
-> 当前 M3 的库存扣减直接用 MySQL 条件更新与事务保证正确性；Redis 缓存、Lua 原子预扣、异步下单与幂等加固在 M5 高并发阶段接入。
 
 ### 3. 前端
 
@@ -166,7 +184,7 @@ M4 前端包含：
   - `/admin/categories`：分类新增 / 编辑 / 删除（分类下有商品时展示后端 409 提示）
   - `/admin/reviews`：按商品、评分、关键字筛选查看评价
 
-本地管理员账号：`admin / admin123`（启动后端时由 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 控制），管理员登录后自动进入 `/admin/orders`。商品图片为空或加载失败时统一显示暖色占位图。M4 未新增后端接口，全部复用 M3 已完成的 API。
+本地管理员账号：`admin / admin123`（启动后端时由 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 控制），管理员登录后自动进入 `/admin/orders`。商品图片为空或加载失败时统一显示暖色占位图。结算提交订单会自动附带 `Idempotency-Key` 并轮询异步创建结果，创建完成后跳转订单详情。
 
 ## 验证
 
@@ -179,4 +197,10 @@ cd frontend && pnpm build
 
 # Compose 配置校验
 cd deploy && docker compose config
+
+# k6 压测（Docker 版 k6，详见 bench/README.md）
+docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=10000 /scripts/product-read.js
+docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scripts/order-submit.js
 ```
+
+当前自动化测试：后端 `mvn -B -ntp clean test` 共 11 个测试（权限/目录、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、限流、Prometheus 抓取），全部通过。

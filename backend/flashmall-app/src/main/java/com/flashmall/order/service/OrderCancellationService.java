@@ -10,6 +10,7 @@ import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
 import com.flashmall.order.vo.OrderView;
 import com.flashmall.product.mapper.InventoryMapper;
+import com.flashmall.product.service.StockService;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -25,13 +26,16 @@ public class OrderCancellationService {
     private final OrderItemMapper orderItemMapper;
     private final InventoryMapper inventoryMapper;
     private final OrderQueryService orderQueryService;
+    private final StockService stockService;
 
     public OrderCancellationService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                                    InventoryMapper inventoryMapper, OrderQueryService orderQueryService) {
+                                    InventoryMapper inventoryMapper, OrderQueryService orderQueryService,
+                                    StockService stockService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.inventoryMapper = inventoryMapper;
         this.orderQueryService = orderQueryService;
+        this.stockService = stockService;
     }
 
     @Transactional
@@ -80,6 +84,7 @@ public class OrderCancellationService {
             if (restored == 0) {
                 throw new IllegalStateException("Inventory missing while cancelling order " + orderId);
             }
+            stockService.increaseAfterCommit(item.getProductId(), item.getQuantity());
         }
         return true;
     }

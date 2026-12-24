@@ -102,6 +102,12 @@ export interface OrderView {
   items: OrderItemView[]
 }
 
+export interface CreateOrderResponse {
+  id?: number
+  orderNo: string
+  status: string
+}
+
 export interface PaymentView {
   id: number
   paymentNo: string

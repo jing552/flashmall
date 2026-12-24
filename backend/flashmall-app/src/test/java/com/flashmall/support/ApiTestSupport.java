@@ -1,6 +1,7 @@
 package com.flashmall.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -59,6 +60,29 @@ public abstract class ApiTestSupport {
     protected JsonNode okData(MockHttpServletRequestBuilder request, String token, Object body)
             throws Exception {
         return expectOk(request, token, body, 200).get("data");
+    }
+
+    /**
+     * Submits an order asynchronously with a fresh Idempotency-Key and waits until the MQ consumer
+     * has persisted it, returning the full OrderView.
+     */
+    protected JsonNode createOrderAndAwait(String token, Object body) throws Exception {
+        MockHttpServletRequestBuilder request = post("/api/orders")
+                .header("Idempotency-Key", "test-" + UUID.randomUUID());
+        JsonNode accepted = okData(request, token, body);
+        return awaitOrderCreated(token, accepted.get("orderNo").asText());
+    }
+
+    protected JsonNode awaitOrderCreated(String token, String orderNo) throws Exception {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+        while (System.nanoTime() < deadline) {
+            JsonNode submission = okData(get("/api/orders/submissions/" + orderNo), token, null);
+            if (submission.hasNonNull("id")) {
+                return okData(get("/api/orders/" + submission.get("id").asLong()), token, null);
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Order was not persisted by MQ consumer in time: " + orderNo);
     }
 
     protected void expectError(MockHttpServletRequestBuilder request, String token, int expectedStatus,

@@ -17,6 +17,9 @@ public class RabbitOrderConfig {
     public static final String TIMEOUT_EXCHANGE = "flashmall.order.timeout.exchange";
     public static final String TIMEOUT_QUEUE = "flashmall.order.timeout.queue";
     public static final String TIMEOUT_ROUTING_KEY = "order.timeout";
+    public static final String CREATE_EXCHANGE = "flashmall.order.create.exchange";
+    public static final String CREATE_QUEUE = "flashmall.order.create.queue";
+    public static final String CREATE_ROUTING_KEY = "order.create";
 
     @Bean
     public Declarables orderTimeoutDeclarables() {
@@ -34,5 +37,15 @@ public class RabbitOrderConfig {
                 timeoutQueue,
                 BindingBuilder.bind(delayQueue).to(delayExchange).with(DELAY_ROUTING_KEY),
                 BindingBuilder.bind(timeoutQueue).to(timeoutExchange).with(TIMEOUT_ROUTING_KEY));
+    }
+
+    @Bean
+    public Declarables orderCreateDeclarables() {
+        DirectExchange createExchange = new DirectExchange(CREATE_EXCHANGE, true, false);
+        Queue createQueue = QueueBuilder.durable(CREATE_QUEUE).build();
+        return new Declarables(
+                createExchange,
+                createQueue,
+                BindingBuilder.bind(createQueue).to(createExchange).with(CREATE_ROUTING_KEY));
     }
 }

@@ -1,0 +1,252 @@
+package com.flashmall.order.service;
+
+import com.flashmall.common.exception.BusinessException;
+import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.order.dto.CreateOrderRequest;
+import com.flashmall.order.dto.OrderItemRequest;
+import com.flashmall.order.mq.OrderCreateItem;
+import com.flashmall.order.mq.OrderCreateMessage;
+import com.flashmall.order.mq.OrderCreatePublisher;
+import com.flashmall.order.service.OrderSubmissionTracker.CreateOrderState;
+import com.flashmall.order.service.OrderSubmissionTracker.IdempotencyAcquisition;
+import com.flashmall.order.service.OrderSubmissionTracker.IdempotencyState;
+import com.flashmall.order.vo.CreateOrderResponse;
+import com.flashmall.order.vo.OrderView;
+import com.flashmall.product.entity.Product;
+import com.flashmall.product.enums.ProductStatus;
+import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.product.service.StockService;
+import com.flashmall.product.service.StockService.ReserveOutcome;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * Fast order submission path: validate against product snapshots, reserve stock atomically in
+ * Redis, publish a create-order message to RabbitMQ and return immediately. Persistence happens in
+ * {@link OrderPersistenceService} via {@code OrderCreateConsumer}.
+ */
+@Service
+public class OrderSubmissionService {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderSubmissionService.class);
+    private static final DateTimeFormatter NO_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+    private static final BigDecimal ZERO_AMOUNT = new BigDecimal("0.00");
+    private static final String STATUS_CREATING = "CREATING";
+
+    private final ProductMapper productMapper;
+    private final OrderQueryService orderQueryService;
+    private final StockService stockService;
+    private final OrderSubmissionTracker submissionTracker;
+    private final OrderCreatePublisher orderCreatePublisher;
+    private final MeterRegistry meterRegistry;
+
+    public OrderSubmissionService(ProductMapper productMapper, OrderQueryService orderQueryService,
+                                  StockService stockService, OrderSubmissionTracker submissionTracker,
+                                  OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry) {
+        this.productMapper = productMapper;
+        this.orderQueryService = orderQueryService;
+        this.stockService = stockService;
+        this.submissionTracker = submissionTracker;
+        this.orderCreatePublisher = orderCreatePublisher;
+        this.meterRegistry = meterRegistry;
+    }
+
+    public CreateOrderResponse submit(Long userId, CreateOrderRequest request, String rawIdempotencyKey) {
+        String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
+        TreeMap<Long, Integer> quantities = collectQuantities(request.items());
+        String orderNo = generateNo("FM");
+        String token = UUID.randomUUID().toString();
+
+        if (idempotencyKey != null) {
+            IdempotencyAcquisition acquisition;
+            try {
+                acquisition = submissionTracker.acquire(userId, idempotencyKey, token, orderNo);
+            } catch (RuntimeException ex) {
+                log.error("Failed to acquire idempotency key: {}", ex.getMessage());
+                throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "下单服务暂时不可用，请稍后重试");
+            }
+            if (!acquisition.acquired()) {
+                if (acquisition.state() == IdempotencyState.DONE) {
+                    return replayPersistedOrder(userId, acquisition.orderId());
+                }
+                return resolveExistingSubmission(userId, acquisition.orderNo(), false);
+            }
+        }
+
+        try {
+            OrderSnapshot snapshot = buildSnapshot(quantities);
+            submissionTracker.initSubmission(orderNo, userId);
+            ReserveOutcome outcome = stockService.reserve(quantities);
+            if (outcome.status() == ReserveOutcome.Status.INSUFFICIENT) {
+                String productName = snapshot.productNames()
+                        .getOrDefault(outcome.failedProductId(), String.valueOf(outcome.failedProductId()));
+                throw new BusinessException(ErrorCode.CONFLICT, "商品库存不足: " + productName);
+            }
+            if (outcome.status() == ReserveOutcome.Status.UNAVAILABLE) {
+                throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "库存服务暂时不可用，请稍后重试");
+            }
+            OrderCreateMessage message = new OrderCreateMessage(
+                    orderNo,
+                    userId,
+                    snapshot.items(),
+                    snapshot.totalAmount(),
+                    request.receiverName().trim(),
+                    request.receiverPhone().trim(),
+                    request.receiverAddress().trim(),
+                    LocalDateTime.now(),
+                    idempotencyKey,
+                    idempotencyKey == null ? null : token);
+            try {
+                orderCreatePublisher.publish(message);
+            } catch (RuntimeException ex) {
+                stockService.compensate(quantities);
+                log.error("Failed to publish order create message, orderNo={}: {}", orderNo, ex.getMessage());
+                throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "下单服务繁忙，请稍后重试");
+            }
+            recordSubmitted("accepted");
+            return new CreateOrderResponse(null, orderNo, STATUS_CREATING);
+        } catch (RuntimeException ex) {
+            safeDeleteState(orderNo);
+            if (idempotencyKey != null) {
+                submissionTracker.releaseIdempotency(userId, idempotencyKey, token, orderNo);
+            }
+            recordSubmitted("rejected");
+            if (ex instanceof BusinessException) {
+                throw ex;
+            }
+            log.error("Order submission failed unexpectedly, orderNo={}", orderNo, ex);
+            throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "下单服务暂时不可用，请稍后重试");
+        }
+    }
+
+    public CreateOrderResponse getSubmission(Long userId, String orderNo) {
+        return resolveExistingSubmission(userId, orderNo, true);
+    }
+
+    private CreateOrderResponse resolveExistingSubmission(Long userId, String orderNo, boolean strict) {
+        CreateOrderState state;
+        try {
+            state = orderNo == null ? null : submissionTracker.getState(orderNo);
+        } catch (RuntimeException ex) {
+            log.error("Failed to read submission state for {}: {}", orderNo, ex.getMessage());
+            throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "订单状态查询失败，请稍后重试");
+        }
+        if (state == null || !userId.equals(state.userId())) {
+            if (strict) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "订单不存在");
+            }
+            return new CreateOrderResponse(null, orderNo, STATUS_CREATING);
+        }
+        if (OrderSubmissionTracker.STATUS_CREATED.equals(state.status())) {
+            return replayPersistedOrder(userId, state.orderId());
+        }
+        if (OrderSubmissionTracker.STATUS_FAILED.equals(state.status())) {
+            String message = state.message() == null || state.message().isBlank()
+                    ? "下单失败，请稍后重试"
+                    : state.message();
+            throw new BusinessException(ErrorCode.CONFLICT, message);
+        }
+        return new CreateOrderResponse(null, orderNo, STATUS_CREATING);
+    }
+
+    private CreateOrderResponse replayPersistedOrder(Long userId, Long orderId) {
+        OrderView view = orderQueryService.getOwnedView(userId, orderId);
+        return new CreateOrderResponse(view.id(), view.orderNo(), view.status());
+    }
+
+    private OrderSnapshot buildSnapshot(TreeMap<Long, Integer> quantities) {
+        Map<Long, Product> products = productMapper.selectByIds(quantities.keySet()).stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+        List<OrderCreateItem> items = new ArrayList<>();
+        Map<Long, String> productNames = new HashMap<>();
+        BigDecimal totalAmount = ZERO_AMOUNT;
+        for (Map.Entry<Long, Integer> entry : quantities.entrySet()) {
+            Long productId = entry.getKey();
+            int quantity = entry.getValue();
+            Product product = products.get(productId);
+            if (product == null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "商品不存在: " + productId);
+            }
+            if (!ProductStatus.ON_SALE.name().equals(product.getStatus())) {
+                throw new BusinessException(ErrorCode.CONFLICT, "商品已下架: " + product.getName());
+            }
+            BigDecimal subtotal = product.getPrice()
+                    .multiply(BigDecimal.valueOf(quantity))
+                    .setScale(2, RoundingMode.HALF_UP);
+            totalAmount = totalAmount.add(subtotal);
+            items.add(new OrderCreateItem(
+                    productId,
+                    product.getName(),
+                    product.getImageUrl() == null ? "" : product.getImageUrl(),
+                    product.getPrice(),
+                    quantity,
+                    subtotal));
+            productNames.put(productId, product.getName());
+        }
+        return new OrderSnapshot(items, productNames, totalAmount);
+    }
+
+    private static TreeMap<Long, Integer> collectQuantities(List<OrderItemRequest> items) {
+        TreeMap<Long, Integer> quantities = new TreeMap<>();
+        for (OrderItemRequest item : items) {
+            if (quantities.putIfAbsent(item.productId(), item.quantity()) != null) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "下单商品不能重复");
+            }
+        }
+        return quantities;
+    }
+
+    private static String normalizeIdempotencyKey(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String key = raw.trim();
+        if (key.isEmpty()) {
+            return null;
+        }
+        if (key.length() > 64 || !key.matches("[A-Za-z0-9_-]+")) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "幂等键格式不正确（最多 64 位字母、数字、下划线或连字符）");
+        }
+        return key;
+    }
+
+    private void safeDeleteState(String orderNo) {
+        try {
+            submissionTracker.deleteState(orderNo);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to clean up submission state, orderNo={}: {}", orderNo, ex.getMessage());
+        }
+    }
+
+    private void recordSubmitted(String result) {
+        try {
+            meterRegistry.counter("flashmall.orders.submitted", "result", result).increment();
+        } catch (RuntimeException ignored) {
+            // metrics must never affect submission outcome
+        }
+    }
+
+    private static String generateNo(String prefix) {
+        return prefix + LocalDateTime.now().format(NO_FORMATTER)
+                + String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
+    }
+
+    private record OrderSnapshot(List<OrderCreateItem> items, Map<Long, String> productNames,
+                                 BigDecimal totalAmount) {
+    }
+}

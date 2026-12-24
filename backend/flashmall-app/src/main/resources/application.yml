@@ -45,7 +45,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
+  metrics:
+    tags:
+      application: flashmall
 
 flashmall:
   jwt:
@@ -56,5 +59,19 @@ flashmall:
     username: ${ADMIN_USERNAME:admin}
     password: ${ADMIN_PASSWORD:admin123}
     nickname: ${ADMIN_NICKNAME:管理员}
+  cache:
+    product-detail-ttl: ${CACHE_PRODUCT_DETAIL_TTL:10m}
+    product-list-ttl: ${CACHE_PRODUCT_LIST_TTL:5m}
+    category-ttl: ${CACHE_CATEGORY_TTL:10m}
+    null-ttl: ${CACHE_NULL_TTL:10s}
+    jitter: ${CACHE_TTL_JITTER:30s}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:60}
+    order-per-minute: ${RATE_LIMIT_ORDER_PER_MINUTE:60}
+    window: ${RATE_LIMIT_WINDOW:1m}
   order:
     payment-timeout: ${ORDER_PAYMENT_TIMEOUT:30m}
+    idempotency-ttl: ${ORDER_IDEMPOTENCY_TTL:24h}
+    submission-ttl: ${ORDER_SUBMISSION_TTL:30m}
+    create-concurrency: ${ORDER_CREATE_CONCURRENCY:4}

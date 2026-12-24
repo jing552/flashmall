@@ -3,6 +3,9 @@ package com.flashmall.product.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
@@ -22,6 +25,7 @@ import com.flashmall.product.vo.ProductView;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -30,17 +34,31 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ProductService {
 
+    private static final int LOAD_LOCK_STRIPES = 64;
+    private static final String DETAIL_NOT_FOUND_MESSAGE = "商品不存在或已下架";
+
     private final ProductMapper productMapper;
     private final CategoryMapper categoryMapper;
     private final InventoryMapper inventoryMapper;
     private final CategoryService categoryService;
+    private final ProductCacheService cacheService;
+    private final StockService stockService;
+    private final ObjectMapper objectMapper;
+    private final ReentrantLock[] loadLocks = new ReentrantLock[LOAD_LOCK_STRIPES];
 
     public ProductService(ProductMapper productMapper, CategoryMapper categoryMapper,
-                          InventoryMapper inventoryMapper, CategoryService categoryService) {
+                          InventoryMapper inventoryMapper, CategoryService categoryService,
+                          ProductCacheService cacheService, StockService stockService, ObjectMapper objectMapper) {
         this.productMapper = productMapper;
         this.categoryMapper = categoryMapper;
         this.inventoryMapper = inventoryMapper;
         this.categoryService = categoryService;
+        this.cacheService = cacheService;
+        this.stockService = stockService;
+        this.objectMapper = objectMapper;
+        for (int i = 0; i < LOAD_LOCK_STRIPES; i++) {
+            loadLocks[i] = new ReentrantLock();
+        }
     }
 
     @Transactional
@@ -60,6 +78,8 @@ public class ProductService {
         inventory.setStock(request.stock());
         inventoryMapper.insert(inventory);
 
+        stockService.setStockAfterCommit(product.getId(), request.stock());
+        cacheService.bumpProductVersion();
         return adminGet(product.getId());
     }
 
@@ -73,6 +93,7 @@ public class ProductService {
         product.setImageUrl(normalize(request.imageUrl()));
         product.setPrice(request.price());
         productMapper.updateById(product);
+        cacheService.bumpProductVersion();
         return adminGet(id);
     }
 
@@ -81,6 +102,7 @@ public class ProductService {
         Product product = requireProduct(id);
         product.setStatus(ProductStatus.parse(request.status()).name());
         productMapper.updateById(product);
+        cacheService.bumpProductVersion();
         return adminGet(id);
     }
 
@@ -100,21 +122,68 @@ public class ProductService {
     }
 
     public PageResult<ProductView> publicPage(long page, long size, Long categoryId, String keyword) {
-        LambdaQueryWrapper<Product> query = Wrappers.<Product>lambdaQuery()
-                .eq(Product::getStatus, ProductStatus.ON_SALE.name())
-                .eq(categoryId != null, Product::getCategoryId, categoryId)
-                .like(keyword != null && !keyword.isBlank(), Product::getName, keyword == null ? "" : keyword.trim())
-                .orderByDesc(Product::getId);
-        Page<Product> result = productMapper.selectPage(new Page<>(page, size), query);
-        return new PageResult<>(toViews(result.getRecords()), result.getTotal(), page, size);
+        String normalizedKeyword = keyword == null ? "" : keyword.trim();
+        long version = cacheService.currentVersion();
+        String cacheKey = cacheService.listKey(version, page, size, categoryId, normalizedKeyword);
+        JavaType pageType = objectMapper.getTypeFactory().constructParametricType(PageResult.class, ProductView.class);
+
+        PageResult<ProductView> cached = readPageCache("product-list", cacheKey, pageType);
+        if (cached != null) {
+            return mergeStocks(cached);
+        }
+
+        String lockedKey = "list:" + cacheKey;
+        ReentrantLock lock = lockFor(lockedKey);
+        lock.lock();
+        try {
+            cached = readPageCache("product-list", cacheKey, pageType);
+            if (cached != null) {
+                return mergeStocks(cached);
+            }
+            LambdaQueryWrapper<Product> query = Wrappers.<Product>lambdaQuery()
+                    .eq(Product::getStatus, ProductStatus.ON_SALE.name())
+                    .eq(categoryId != null, Product::getCategoryId, categoryId)
+                    .like(!normalizedKeyword.isEmpty(), Product::getName, normalizedKeyword)
+                    .orderByDesc(Product::getId);
+            Page<Product> result = productMapper.selectPage(new Page<>(page, size), query);
+            List<ProductView> baseRecords = toViews(result.getRecords()).stream()
+                    .map(view -> withStock(view, 0))
+                    .toList();
+            PageResult<ProductView> base = new PageResult<>(baseRecords, result.getTotal(), page, size);
+            writeCache("product-list", cacheKey, base, cacheService.listTtl());
+            return mergeStocks(base);
+        } finally {
+            lock.unlock();
+        }
     }
 
     public ProductView publicGet(Long id) {
-        Product product = productMapper.selectById(id);
-        if (product == null || !ProductStatus.ON_SALE.name().equals(product.getStatus())) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "商品不存在或已下架");
+        long version = cacheService.currentVersion();
+        String cacheKey = cacheService.detailKey(version, id);
+        ProductView cached = readDetailCache("product-detail", cacheKey, id);
+        if (cached != null) {
+            return withStock(cached, stockService.currentStock(id));
         }
-        return toView(product);
+
+        String lockedKey = "detail:" + id;
+        ReentrantLock lock = lockFor(lockedKey);
+        lock.lock();
+        try {
+            cached = readDetailCache("product-detail", cacheKey, id);
+            if (cached != null) {
+                return withStock(cached, stockService.currentStock(id));
+            }
+            Product product = productMapper.selectById(id);
+            if (product == null || !ProductStatus.ON_SALE.name().equals(product.getStatus())) {
+                cacheService.putNull(cacheKey);
+                throw new BusinessException(ErrorCode.NOT_FOUND, DETAIL_NOT_FOUND_MESSAGE);
+            }
+            ProductView base = withStock(toView(product), 0);
+            writeCache("product-detail", cacheKey, base, cacheService.detailTtl());
+            return withStock(base, stockService.currentStock(id));
+        } finally {
+            lock.unlock();
+        }
     }
 
     public InventoryView getInventory(Long productId) {
@@ -135,8 +204,78 @@ public class ProductService {
         if (updated == 0) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "库存记录不存在");
         }
+        stockService.setStockAfterCommit(productId, request.stock());
         Inventory inventory = inventoryMapper.selectById(productId);
         return new InventoryView(productId, inventory.getStock());
+    }
+
+    private ProductView readDetailCache(String cacheName, String cacheKey, Long productId) {
+        String raw = cacheService.getRaw(cacheName, cacheKey);
+        if (raw == null) {
+            return null;
+        }
+        if (ProductCacheService.NULL_MARKER.equals(raw)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, DETAIL_NOT_FOUND_MESSAGE);
+        }
+        try {
+            return objectMapper.readValue(raw, ProductView.class);
+        } catch (JsonProcessingException ex) {
+            cacheService.delete(cacheKey);
+            return null;
+        }
+    }
+
+    private PageResult<ProductView> readPageCache(String cacheName, String cacheKey, JavaType pageType) {
+        String raw = cacheService.getRaw(cacheName, cacheKey);
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(raw, pageType);
+        } catch (JsonProcessingException ex) {
+            cacheService.delete(cacheKey);
+            return null;
+        }
+    }
+
+    private void writeCache(String cacheName, String cacheKey, Object value, java.time.Duration ttl) {
+        try {
+            cacheService.putRaw(cacheKey, objectMapper.writeValueAsString(value), ttl);
+        } catch (JsonProcessingException ex) {
+            org.slf4j.LoggerFactory.getLogger(ProductService.class)
+                    .warn("Failed to serialise {} cache entry {}: {}", cacheName, cacheKey, ex.getMessage());
+        }
+    }
+
+    private PageResult<ProductView> mergeStocks(PageResult<ProductView> page) {
+        if (page.records().isEmpty()) {
+            return page;
+        }
+        List<Long> ids = page.records().stream().map(ProductView::id).toList();
+        Map<Long, Integer> stocks = stockService.currentStocks(ids);
+        List<ProductView> merged = page.records().stream()
+                .map(view -> withStock(view, stocks.getOrDefault(view.id(), 0)))
+                .toList();
+        return new PageResult<>(merged, page.total(), page.page(), page.size());
+    }
+
+    private ReentrantLock lockFor(String key) {
+        return loadLocks[(key.hashCode() & Integer.MAX_VALUE) % LOAD_LOCK_STRIPES];
+    }
+
+    private static ProductView withStock(ProductView view, int stock) {
+        return new ProductView(
+                view.id(),
+                view.categoryId(),
+                view.categoryName(),
+                view.name(),
+                view.description(),
+                view.imageUrl(),
+                view.price(),
+                stock,
+                view.status(),
+                view.createdAt(),
+                view.updatedAt());
     }
 
     private Product requireProduct(Long id) {

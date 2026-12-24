@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { getProductApi } from '../api/catalog'
 import { ApiError, getErrorMessage } from '../api/http'
-import { createOrderApi } from '../api/order'
+import { createOrderApi, getOrderSubmissionApi } from '../api/order'
 import ProductImage from '../components/ProductImage.vue'
 import { useCartStore } from '../stores/cart'
 import { formatMoney } from '../utils/format'
@@ -168,6 +168,35 @@ onMounted(() => {
   void load()
 })
 
+let pendingIdempotencyKey = ''
+
+function ensureIdempotencyKey(): string {
+  if (!pendingIdempotencyKey) {
+    pendingIdempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `k-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+  }
+  return pendingIdempotencyKey
+}
+
+async function waitForOrderCreation(orderNo: string): Promise<number | null> {
+  const deadline = Date.now() + 12000
+  while (Date.now() < deadline) {
+    try {
+      const submission = await getOrderSubmissionApi(orderNo)
+      if (typeof submission.id === 'number') return submission.id
+    } catch (error) {
+      if (error instanceof ApiError && error.status > 0 && error.status < 500) {
+        throw error
+      }
+      // 网络抖动或 5xx 时继续轮询，直到超时
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  return null
+}
+
 async function submitOrder() {
   if (submitting.value || !canSubmit.value) return
   form.receiverName = form.receiverName.trim()
@@ -177,19 +206,40 @@ async function submitOrder() {
   if (!valid) return
   submitting.value = true
   try {
-    const order = await createOrderApi({
-      items: lines.value.map((line) => ({ productId: line.productId, quantity: line.quantity })),
-      receiverName: form.receiverName,
-      receiverPhone: form.receiverPhone,
-      receiverAddress: form.receiverAddress,
-    })
+    const submission = await createOrderApi(
+      {
+        items: lines.value.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+        receiverName: form.receiverName,
+        receiverPhone: form.receiverPhone,
+        receiverAddress: form.receiverAddress,
+      },
+      ensureIdempotencyKey(),
+    )
+    let orderId = typeof submission.id === 'number' ? submission.id : null
+    if (orderId === null) {
+      orderId = await waitForOrderCreation(submission.orderNo)
+    }
+    if (orderId === null) {
+      pendingIdempotencyKey = ''
+      ElMessage.warning({ message: '订单仍在处理中，请稍后在「我的订单」中查看', duration: 4500 })
+      cart.fetchCart().catch(() => undefined)
+      await router.replace({ name: 'orders' })
+      return
+    }
+    pendingIdempotencyKey = ''
     ElMessage.success({ message: '下单成功，请在 30 分钟内完成支付', duration: 3500 })
     cart.fetchCart().catch(() => undefined)
-    await router.replace({ name: 'order-detail', params: { id: String(order.id) } })
+    await router.replace({ name: 'order-detail', params: { id: String(orderId) } })
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '提交订单失败，请稍后重试'))
-    if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
-      await load(true)
+    if (error instanceof ApiError) {
+      if (error.status >= 400 && error.status < 500) {
+        pendingIdempotencyKey = ''
+      }
+      if (error.status === 409 || error.status === 404) {
+        pendingIdempotencyKey = ''
+        await load(true)
+      }
     }
   } finally {
     submitting.value = false

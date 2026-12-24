@@ -1,13 +1,17 @@
 package com.flashmall;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.flashmall.order.mq.OrderCreatePublisher;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
 import com.flashmall.support.ApiTestSupport;
 import java.math.BigDecimal;
@@ -15,9 +19,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -29,11 +36,18 @@ import org.testcontainers.utility.DockerImageName;
 
 @SpringBootTest(properties = "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration")
 @AutoConfigureMockMvc
+@AutoConfigureObservability
 @Testcontainers
 class CoreApiIntegrationTest extends ApiTestSupport {
 
     @MockitoBean
     private OrderTimeoutPublisher orderTimeoutPublisher;
+
+    @MockitoBean
+    private OrderCreatePublisher orderCreatePublisher;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
 
     @Container
     @ServiceConnection
@@ -161,6 +175,13 @@ class CoreApiIntegrationTest extends ApiTestSupport {
 
         JsonNode publicDetail = expectOk(get("/api/products/" + productId), null, null, 200).get("data");
         assertThat(publicDetail.get("stock").asInt()).isEqualTo(50);
+        assertThat(redisTemplate.keys("flashmall:cache:product:*:detail:" + productId)).isNotEmpty();
+        JsonNode publicDetailCached = expectOk(get("/api/products/" + productId), null, null, 200).get("data");
+        assertThat(publicDetailCached.get("name").asText()).isEqualTo("机械键盘");
+        JsonNode publicPageCached = expectOk(get("/api/products?categoryId=" + categoryId + "&keyword=键盘"),
+                null, null, 200).get("data");
+        assertThat(publicPageCached.get("records").get(0).get("stock").asInt()).isEqualTo(50);
+        assertThat(redisTemplate.keys("flashmall:cache:product:*:list:*")).isNotEmpty();
 
         JsonNode inventory = expectOk(get("/api/admin/products/" + productId + "/inventory"), adminToken, null, 200)
                 .get("data");
@@ -168,12 +189,18 @@ class CoreApiIntegrationTest extends ApiTestSupport {
         JsonNode updatedInventory = expectOk(put("/api/admin/products/" + productId + "/inventory"), adminToken,
                 Map.of("stock", 35), 200).get("data");
         assertThat(updatedInventory.get("stock").asInt()).isEqualTo(35);
+        assertThat(expectOk(get("/api/products/" + productId), null, null, 200).get("data").get("stock").asInt())
+                .isEqualTo(35);
 
         JsonNode updated = expectOk(put("/api/admin/products/" + productId), adminToken,
                 productUpdateBody(categoryId, "机械键盘 Pro", "87 键热插拔", "https://example.com/keyboard-pro.jpg",
                         "229.00"), 200).get("data");
         assertThat(updated.get("name").asText()).isEqualTo("机械键盘 Pro");
         assertThat(updated.get("price").decimalValue()).isEqualByComparingTo("229.00");
+        JsonNode publicAfterUpdate = expectOk(get("/api/products/" + productId), null, null, 200).get("data");
+        assertThat(publicAfterUpdate.get("name").asText()).isEqualTo("机械键盘 Pro");
+        assertThat(publicAfterUpdate.get("price").decimalValue()).isEqualByComparingTo("229.00");
+        assertThat(publicAfterUpdate.get("stock").asInt()).isEqualTo(35);
 
         JsonNode adminPage = expectOk(get("/api/admin/products?page=1&size=10&categoryId=" + categoryId
                 + "&status=ON_SALE&keyword=Pro"), adminToken, null, 200).get("data");
@@ -194,6 +221,10 @@ class CoreApiIntegrationTest extends ApiTestSupport {
         expectOk(delete("/api/admin/categories/" + emptyCategory.get("id").asLong()), adminToken, null, 200);
         expectError(post("/api/admin/products"), adminToken, 404, 40400, "分类不存在",
                 productBody(emptyCategory.get("id").asLong(), "无分类商品", "", "", "10.00", 1));
+
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("flashmall_cache_requests_total")));
     }
 
     private Map<String, Object> productBody(long categoryId, String name, String description, String imageUrl,
