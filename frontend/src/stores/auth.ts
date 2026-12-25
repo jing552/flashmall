@@ -58,6 +58,18 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  function syncFromStorage(): void {
+    const token = getAccessToken()
+    const storedUser = getStoredUser()
+    if (!token || !storedUser) {
+      accessToken.value = null
+      user.value = null
+      return
+    }
+    accessToken.value = token
+    user.value = storedUser
+  }
+
   async function logout(): Promise<void> {
     const refreshToken = getRefreshToken()
     if (getAccessToken()) {
@@ -82,6 +94,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     register,
     restoreProfile,
+    syncFromStorage,
     logout,
     clearAuth,
   }

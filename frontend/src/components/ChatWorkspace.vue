@@ -9,7 +9,7 @@ import {
   markConversationReadApi,
   sendMessageApi,
 } from '../api/chat'
-import { getErrorMessage } from '../api/http'
+import { ApiError, getErrorMessage } from '../api/http'
 import ProductImage from './ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useChatStore } from '../stores/chat'
@@ -187,6 +187,14 @@ async function sendMessage() {
   const content = draft.value.trim()
   const conversationId = activeId.value
   if (!conversationId || sending.value) return
+  if (props.mode === 'buyer' && !auth.isBuyer) {
+    ElMessage.warning('当前登录账号不是买家账号，请使用买家账号登录后再发送消息')
+    return
+  }
+  if (props.mode === 'seller' && !auth.canAccessSeller) {
+    ElMessage.warning('当前登录账号无权以卖家身份发送消息，请使用卖家账号登录')
+    return
+  }
   if (!content) {
     ElMessage.warning('请输入消息内容')
     return
@@ -212,7 +220,15 @@ async function sendMessage() {
     await scrollToBottom()
     syncUnreadStore()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '消息发送失败，请稍后重试'))
+    if (error instanceof ApiError && error.status === 403) {
+      ElMessage.error(
+        props.mode === 'buyer'
+          ? '当前登录账号没有买家聊天权限：同一浏览器多标签登录卖家/管理员会覆盖买家登录态，请改用无痕窗口或另一个浏览器同时测试双方'
+          : '当前登录账号没有卖家聊天权限，请使用卖家或管理员账号登录',
+      )
+    } else {
+      ElMessage.error(getErrorMessage(error, '消息发送失败，请稍后重试'))
+    }
   } finally {
     sending.value = false
   }
