@@ -7,7 +7,8 @@
 ## 在线演示
 
 - 前端商城 + 后端 API：<http://47.115.218.199>（4C8G 阿里云服务器，nginx 80 端口提供静态前端并反向代理 `/api`、`/actuator`；HTTP 演示地址，后续可绑定域名并配置 HTTPS）
-- 已初始化 5 个分类、12 个演示商品；管理员密码保存在云端 `/opt/flashmall/flashmall.env`（不提交到仓库，部署后请按需修改）
+- 已初始化 5 个分类、12 个演示商品，并配置 12 张本地静态商品图 `/demo-products/*.jpg`（位于 `frontend/public/demo-products/`，来源与映射见 [docs/demo-images.md](docs/demo-images.md)）；管理员密码保存在云端 `/opt/flashmall/flashmall.env`（不提交到仓库，部署后请按需修改）
+- 本地 MySQL 中的 5 个开发测试商品也已映射对应图片，本地与云端共用同一套静态图片资源
 - 压测基线、限制与后续优化见 [bench/README.md](bench/README.md)；云端实际部署记录见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)
 
 ## 用户中心（M7 扩展）

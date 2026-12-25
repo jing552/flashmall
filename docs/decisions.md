@@ -260,6 +260,13 @@
   - 本地浏览器联调：`/login/seller` 卖家入口页面与标签页渲染正常；用卖家账号登录自动进入 `/seller/products`，仅看到归属自己的 5 个商品；卖家评价页正确加载本店评价；平台管理员从卖家入口登录进入 `/admin/dashboard`，在 `/admin/sellers` 成功新建第二个卖家「潮流数码二店」；卖家账号从买家入口登录被拒绝并自动清理登录态跳转 `/login/seller`；买家从商品详情「联系卖家」进入 `/messages?conversationId=2`；买家发送消息后卖家页面通过 STOMP 实时收到并自动已读；卖家在页面回复后买家经 REST/STOMP 均可见；使用 API 以买家身份再发消息，卖家页面无刷新实时收到；以卖家身份经 API 回复，买家页面无刷新实时收到；两端均显示「实时连接中」。
   - 云端部署：升级 jar + dist，Flyway V6 执行成功；nginx `/ws` 配置校验通过；默认卖家 `seller` 创建并归属 12 个演示商品；云端验证卖家登录角色为 `SELLER`、卖家商品 12 件（闪电优选店）、卖家访问管理员看板/买家聊天接口 403、管理员卖家列表显示 `seller/闪电优选店/12`、公开商品返回 `闪电优选店`；Node STOMP 客户端经云端 `ws://47.115.218.199/ws` 使用卖家 JWT 连接并订阅 `/user/queue/chat` 成功。
 
+## 2026-12-25：演示商品本地图片
+
+- 从 Pexels 免费图库收集 12 张对应品类的商品图，按 900×675（4:3）裁剪压缩后放到 `frontend/public/demo-products/`，构建时随 `frontend/dist/demo-products/` 部署，商品 `image_url` 使用相对路径 `/demo-products/xxx.jpg`，商品列表、热销推荐、详情页、购物车/订单/Favorites 等所有 `ProductImage` 场景统一展示，不依赖运行时外网图片 CDN。
+- 12 张图片与云端 12 个演示商品一一对应：机械键盘、无线降噪耳机、便携充电宝、北欧风台灯、纯棉四件套、桌面收纳套装、简约双肩包、轻量运动跑鞋、精品挂耳咖啡、高山乌龙茶、精装手账本、《设计中的设计》；完整来源清单见 `docs/demo-images.md`。
+- 本地 5 个开发测试商品映射：机械键盘 Pro → keyboard、RealTest dec6e09c → headphones、M4 联调测试商品 → power-bank、RealTest 3d81f55a → running-shoes、RealTest 3c751775 → backpack。
+- 更新数据库 `products.image_url` 后同步递增 Redis 商品缓存版本（本地与云端执行 `INCR flashmall:cache:product:version`），公开列表/详情缓存即时生效；本地 Vite 与云端 nginx 均返回 `200 image/jpeg`，本地首页热销推荐与云端商品接口均已验证显示本地图片 URL。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
