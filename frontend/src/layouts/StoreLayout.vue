@@ -249,54 +249,74 @@ function handleUserCommand(command: string | number | object) {
         </router-link>
 
         <form class="store-search" role="search" @submit.prevent="submitSearch">
-          <el-input
-            v-model="searchText"
-            placeholder="搜索商品名称，例如：键盘"
-            clearable
-            @focus="openSearchPanel"
-            @blur="closeSearchPanelSoon"
-            @clear="handleClear"
-          >
-            <template #append>
-              <el-button native-type="submit" type="primary">搜索</el-button>
-            </template>
-          </el-input>
+          <div class="store-search-field" @click="openSearchPanel">
+            <el-input
+              v-model="searchText"
+              placeholder="搜索商品名称，例如：键盘"
+              clearable
+              @focus="openSearchPanel"
+              @blur="closeSearchPanelSoon"
+              @keydown.esc="searchFocused = false"
+              @clear="handleClear"
+            >
+              <template #append>
+                <el-button native-type="submit" type="primary">搜索</el-button>
+              </template>
+            </el-input>
+          </div>
           <transition name="search-panel-fade">
             <div v-if="searchFocused" class="search-suggest-panel" @mousedown.prevent>
               <div class="search-suggest-group">
-                <span class="search-suggest-label">热门搜索</span>
-                <div class="search-suggest-chips">
-                  <button
-                    v-for="term in HOT_KEYWORDS"
-                    :key="term"
-                    type="button"
-                    class="search-suggest-chip"
-                    :class="{ active: searchText.trim() === term }"
-                    @click="searchByKeyword(term)"
-                  >
-                    {{ term }}
-                  </button>
-                </div>
-              </div>
-              <div v-if="searchHistory.length > 0" class="search-suggest-group history-group">
                 <div class="search-suggest-head">
-                  <span class="search-suggest-label">最近搜索</span>
-                  <button type="button" class="search-suggest-clear" @click="handleClearHistory">
-                    清空
+                  <span class="search-suggest-title">最近搜索</span>
+                  <button
+                    v-if="searchHistory.length > 0"
+                    type="button"
+                    class="search-suggest-clear"
+                    @click="handleClearHistory"
+                  >
+                    清空历史
                   </button>
                 </div>
-                <div class="search-suggest-chips">
+                <div v-if="searchHistory.length > 0" class="search-history-chips">
                   <button
                     v-for="term in searchHistory"
                     :key="term"
                     type="button"
-                    class="search-suggest-chip"
+                    class="search-history-chip"
                     :class="{ active: searchText.trim() === term }"
                     @click="searchByKeyword(term)"
                   >
                     {{ term }}
                   </button>
                 </div>
+                <p v-else class="search-suggest-empty">暂无搜索记录，看看大家都在搜什么</p>
+              </div>
+
+              <div class="search-suggest-group hot-search-group">
+                <div class="search-suggest-head">
+                  <span class="search-suggest-title">热搜榜</span>
+                  <span class="search-suggest-sub">大家都在搜</span>
+                </div>
+                <div class="hot-search-list">
+                  <button
+                    v-for="(term, index) in HOT_KEYWORDS"
+                    :key="term"
+                    type="button"
+                    class="hot-search-item"
+                    :class="{ top: index < 3, active: searchText.trim() === term }"
+                    @click="searchByKeyword(term)"
+                  >
+                    <span class="hot-search-rank">{{ index + 1 }}</span>
+                    <span class="hot-search-term">{{ term }}</span>
+                    <span v-if="index < 3" class="hot-search-badge">热</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="search-suggest-foot">
+                <span>按 Enter 直接搜索</span>
+                <span>最多保留 8 条历史</span>
               </div>
             </div>
           </transition>

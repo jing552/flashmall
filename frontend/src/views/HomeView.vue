@@ -30,7 +30,6 @@ interface TopicEntry {
   emoji: string
   categoryName: string
   keyword: string
-  image?: string
   tone: string
 }
 
@@ -85,45 +84,6 @@ const BANNERS: BannerSlide[] = [
     accent: '📖',
     tone: 'tone-brown',
     theme: 'banner-coffee',
-  },
-]
-
-const TOPICS: TopicEntry[] = [
-  {
-    title: '数码焕新',
-    subtitle: '键盘 · 耳机 · 桌面装备',
-    emoji: '🎧',
-    categoryName: '数码',
-    keyword: '耳机',
-    image: '/demo-products/headphones.jpg',
-    tone: 'tone-orange',
-  },
-  {
-    title: '居家好物',
-    subtitle: '台灯 · 床品 · 香氛',
-    emoji: '🏠',
-    categoryName: '家居生活',
-    keyword: '台灯',
-    image: '/demo-products/table-lamp.jpg',
-    tone: 'tone-green',
-  },
-  {
-    title: '穿搭出行',
-    subtitle: '跑鞋 · 双肩包 · 托特包',
-    emoji: '👟',
-    categoryName: '服饰鞋包',
-    keyword: '跑鞋',
-    image: '/demo-products/backpack.jpg',
-    tone: 'tone-blue',
-  },
-  {
-    title: '咖啡茶饮',
-    subtitle: '挂耳咖啡 · 乌龙茶 · 手账',
-    emoji: '☕',
-    categoryName: '食品饮料',
-    keyword: '咖啡',
-    image: '/demo-products/drip-coffee.jpg',
-    tone: 'tone-brown',
   },
 ]
 
@@ -541,38 +501,6 @@ async function quickAdd(product: Product) {
       </div>
     </section>
 
-    <section v-if="isDefaultLanding" class="scene-section" aria-label="按场景逛">
-      <div class="section-head scene-head">
-        <div>
-          <h2>按场景逛</h2>
-          <p>从喜欢的生活方式出发，快速发现心仪好物</p>
-        </div>
-      </div>
-      <div class="scene-grid">
-        <button
-          v-for="topic in TOPICS"
-          :key="topic.title"
-          type="button"
-          class="scene-card"
-          :class="topic.tone"
-          @click="goTopic(topic)"
-        >
-          <div class="scene-media">
-            <ProductImage :src="topic.image" :alt="topic.title" />
-          </div>
-          <span class="scene-overlay"></span>
-          <span class="scene-content">
-            <span class="scene-emoji">{{ topic.emoji }}</span>
-            <span class="scene-text">
-              <strong>{{ topic.title }}</strong>
-              <small>{{ topic.subtitle }}</small>
-            </span>
-            <span class="scene-arrow">→</span>
-          </span>
-        </button>
-      </div>
-    </section>
-
     <section v-if="showHotSection" class="hot-section">
       <div class="section-head">
         <div>
@@ -969,133 +897,6 @@ async function quickAdd(product: Product) {
   color: #d93a12;
 }
 
-/* ---------- 按场景逛 ---------- */
-.scene-section {
-  margin-bottom: 24px;
-}
-
-.scene-head {
-  margin-bottom: 12px;
-}
-
-.scene-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.scene-card {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  width: 100%;
-  height: 150px;
-  padding: 0;
-  overflow: hidden;
-  border: none;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #ff7a2f, #d93a12);
-  text-align: left;
-  cursor: pointer;
-  box-shadow: 0 8px 22px rgba(120, 70, 40, 0.12);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.scene-card.tone-green {
-  background: linear-gradient(135deg, #3f9a84, #235f51);
-}
-
-.scene-card.tone-blue {
-  background: linear-gradient(135deg, #5578d8, #334e9e);
-}
-
-.scene-card.tone-brown {
-  background: linear-gradient(135deg, #b07a4e, #6f4226);
-}
-
-.scene-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 14px 30px rgba(120, 70, 40, 0.2);
-}
-
-.scene-media {
-  position: absolute;
-  inset: 0;
-}
-
-.scene-media :deep(.fm-image img) {
-  transition: transform 0.4s ease;
-}
-
-.scene-card:hover .scene-media :deep(.fm-image img) {
-  transform: scale(1.06);
-}
-
-.scene-overlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(28, 18, 12, 0.02) 25%, rgba(28, 18, 12, 0.82) 100%);
-}
-
-.scene-content {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 14px;
-  color: #fff;
-}
-
-.scene-emoji {
-  display: grid;
-  place-items: center;
-  flex: 0 0 38px;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.2);
-  font-size: 20px;
-  line-height: 1;
-  backdrop-filter: blur(4px);
-}
-
-.scene-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-
-.scene-text strong {
-  font-size: 16px;
-  line-height: 1.3;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-}
-
-.scene-text small {
-  overflow: hidden;
-  color: rgba(255, 255, 255, 0.82);
-  font-size: 12px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.scene-arrow {
-  flex: 0 0 auto;
-  color: rgba(255, 255, 255, 0.78);
-  font-weight: 700;
-  font-size: 18px;
-  transition: transform 0.18s ease, color 0.18s ease;
-}
-
-.scene-card:hover .scene-arrow {
-  color: #fff;
-  transform: translateX(3px);
-}
-
 /* ---------- 区块标题 ---------- */
 .section-head {
   display: flex;
@@ -1431,10 +1232,6 @@ async function quickAdd(product: Product) {
   .product-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-
-  .scene-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 820px) {
@@ -1502,13 +1299,8 @@ async function quickAdd(product: Product) {
 
 @media (max-width: 520px) {
   .product-grid,
-  .scene-grid,
   .hot-grid {
     grid-template-columns: 1fr;
-  }
-
-  .scene-card {
-    height: 136px;
   }
 
   .product-thumb {
