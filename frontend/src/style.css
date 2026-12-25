@@ -466,8 +466,8 @@ img {
 .hot-search-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 7px;
+  gap: 5px;
+  padding: 6px 6px;
   border: none;
   border-radius: 9px;
   background: transparent;
@@ -515,13 +515,14 @@ img {
 
 .hot-search-badge {
   flex: 0 0 auto;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 5px;
   background: #fff0e8;
   color: #f4511e;
   font-size: 10px;
   font-weight: 700;
 }
+
 
 .search-suggest-foot {
   display: flex;

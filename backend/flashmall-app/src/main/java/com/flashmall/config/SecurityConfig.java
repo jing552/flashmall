@@ -47,9 +47,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/health", "/actuator/health", "/actuator/health/**",
                                 "/actuator/info", "/actuator/metrics", "/actuator/metrics/**",
                                 "/actuator/prometheus").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh",
+                                "/api/search/records").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/categories/**", "/api/products", "/api/products/**",
-                                "/api/site-contents", "/api/site-contents/**").permitAll()
+                                "/api/site-contents", "/api/site-contents/**", "/api/search/hot").permitAll()
                         .requestMatchers("/ws", "/ws/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/seller/**").hasAnyRole("SELLER", "ADMIN")

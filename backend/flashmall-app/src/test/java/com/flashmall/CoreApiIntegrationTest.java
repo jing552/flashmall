@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.flashmall.order.mq.OrderCreatePublisher;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
+import com.flashmall.search.service.HotSearchService;
 import com.flashmall.support.ApiTestSupport;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -122,6 +123,36 @@ class CoreApiIntegrationTest extends ApiTestSupport {
         expectError(get("/api/auth/me"), newAccessToken, 401, 40100, "未登录或登录已过期");
         expectError(post("/api/auth/refresh"), null, 401, 40100, "刷新令牌无效或已过期",
                 Map.of("refreshToken", newRefreshToken));
+    }
+
+    @Test
+    void hotSearchMergesRedisRankingWithFallback() throws Exception {
+        redisTemplate.delete(HotSearchService.HOT_SEARCH_KEY);
+        JsonNode initial = okData(get("/api/search/hot?limit=8"), null, null);
+        assertThat(initial).hasSize(8);
+        assertThat(initial.get(0).asText()).isEqualTo("机械键盘");
+        assertThat(initial.get(0).isTextual()).isTrue();
+
+        expectError(post("/api/search/records"), null, 400, 40000, "请输入搜索关键词",
+                Map.of("keyword", "   "));
+        expectError(post("/api/search/records"), null, 400, 40000, "搜索关键词不能超过 50 个字符，请精简一下",
+                Map.of("keyword", "a".repeat(51)));
+        for (int i = 0; i < 3; i++) {
+            expectOk(post("/api/search/records"), null, Map.of("keyword", " 咖啡 "), 200);
+        }
+        expectOk(post("/api/search/records"), null, Map.of("keyword", "鼠标"), 200);
+        expectOk(post("/api/search/records"), null, Map.of("keyword", "鼠标"), 200);
+        expectOk(post("/api/search/records"), null, Map.of("keyword", "新品测试词"), 200);
+
+        JsonNode ranking = okData(get("/api/search/hot?limit=5"), null, null);
+        assertThat(ranking).hasSize(5);
+        assertThat(ranking.get(0).asText()).isEqualTo("咖啡");
+        assertThat(ranking.get(1).asText()).isEqualTo("鼠标");
+        assertThat(ranking.get(2).asText()).isEqualTo("新品测试词");
+        assertThat(ranking.get(3).asText()).isEqualTo("机械键盘");
+        assertThat(ranking.get(0).isObject()).isFalse();
+        expectError(get("/api/search/hot?limit=0"), null, 400, 40000, "数量不能小于 1");
+        expectError(get("/api/search/hot?limit=21"), null, 400, 40000, "数量不能超过 20");
     }
 
     @Test

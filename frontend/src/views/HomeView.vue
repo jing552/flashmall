@@ -471,36 +471,6 @@ async function quickAdd(product: Product) {
       </el-carousel>
     </section>
 
-    <section class="category-bar fm-card">
-      <span class="category-label">商品分类</span>
-      <div v-if="categoriesLoading" class="category-loading">分类加载中...</div>
-      <div v-else-if="categoriesError" class="category-error">
-        {{ categoriesError }}
-        <el-button link type="primary" @click="loadCategories">重试</el-button>
-      </div>
-      <div v-else class="category-list">
-        <button
-          type="button"
-          class="category-chip"
-          :class="{ active: activeCategoryId === null }"
-          @click="selectCategory(null)"
-        >
-          全部
-        </button>
-        <button
-          v-for="category in categories"
-          :key="category.id"
-          type="button"
-          class="category-chip"
-          :class="{ active: activeCategoryId === category.id }"
-          @click="selectCategory(category.id)"
-        >
-          {{ category.name }}
-        </button>
-        <span v-if="categories.length === 0" class="muted">暂无分类</span>
-      </div>
-    </section>
-
     <section v-if="showHotSection" class="hot-section">
       <div class="section-head">
         <div>
@@ -543,6 +513,36 @@ async function quickAdd(product: Product) {
             </div>
           </div>
         </article>
+      </div>
+    </section>
+
+    <section class="category-bar fm-card">
+      <span class="category-label">商品分类</span>
+      <div v-if="categoriesLoading" class="category-loading">分类加载中...</div>
+      <div v-else-if="categoriesError" class="category-error">
+        {{ categoriesError }}
+        <el-button link type="primary" @click="loadCategories">重试</el-button>
+      </div>
+      <div v-else class="category-list">
+        <button
+          type="button"
+          class="category-chip"
+          :class="{ active: activeCategoryId === null }"
+          @click="selectCategory(null)"
+        >
+          全部
+        </button>
+        <button
+          v-for="category in categories"
+          :key="category.id"
+          type="button"
+          class="category-chip"
+          :class="{ active: activeCategoryId === category.id }"
+          @click="selectCategory(category.id)"
+        >
+          {{ category.name }}
+        </button>
+        <span v-if="categories.length === 0" class="muted">暂无分类</span>
       </div>
     </section>
 
@@ -920,7 +920,7 @@ async function quickAdd(product: Product) {
 
 /* ---------- 热销榜 ---------- */
 .hot-section {
-  margin-bottom: 26px;
+  margin-bottom: 20px;
 }
 
 .hot-grid {

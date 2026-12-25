@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listCategoriesApi } from '../api/catalog'
 import { listPublicSiteContentsApi } from '../api/content'
+import { listHotSearchApi, recordSearchApi } from '../api/search'
 import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
@@ -30,6 +31,7 @@ const categories = ref<Category[]>([])
 const searchText = ref('')
 const searchFocused = ref(false)
 const searchHistory = ref<string[]>(readSearchHistory())
+const hotSearchKeywords = ref<string[]>([...HOT_KEYWORDS])
 const announcements = ref<SiteContent[]>([])
 const announcementDialogVisible = ref(false)
 const popup = ref<SiteContent | null>(null)
@@ -109,6 +111,7 @@ onMounted(async () => {
   refreshHeaderBadges()
   unreadTimer = window.setInterval(refreshHeaderBadges, 15000)
   void loadSiteContents()
+  void loadHotSearch()
   try {
     categories.value = await listCategoriesApi()
   } catch {
@@ -142,6 +145,23 @@ watch(
   () => refreshHeaderBadges(),
 )
 
+async function loadHotSearch() {
+  try {
+    const result = await listHotSearchApi(8)
+    if (result.length > 0) {
+      hotSearchKeywords.value = result
+    }
+  } catch {
+    // 热搜接口不可用时保留静态兜底词
+  }
+}
+
+function recordSearch(term: string) {
+  const keyword = term.trim()
+  if (!keyword) return
+  void recordSearchApi(keyword).catch(() => undefined)
+}
+
 function openSearchPanel() {
   if (searchBlurTimer !== undefined) {
     window.clearTimeout(searchBlurTimer)
@@ -149,6 +169,7 @@ function openSearchPanel() {
   }
   searchHistory.value = readSearchHistory()
   searchFocused.value = true
+  void loadHotSearch()
 }
 
 function closeSearchPanelSoon() {
@@ -163,6 +184,7 @@ function submitSearch() {
   const keyword = searchText.value.trim()
   if (keyword) {
     searchHistory.value = rememberSearchHistory(keyword)
+    recordSearch(keyword)
   }
   searchFocused.value = false
   router.push({ name: 'home', query: keyword ? { keyword } : {} })
@@ -171,6 +193,7 @@ function submitSearch() {
 function searchByKeyword(term: string) {
   searchText.value = term
   searchHistory.value = rememberSearchHistory(term)
+  recordSearch(term)
   searchFocused.value = false
   router.push({ name: 'home', query: { keyword: term } })
 }
@@ -300,15 +323,15 @@ function handleUserCommand(command: string | number | object) {
                 </div>
                 <div class="hot-search-list">
                   <button
-                    v-for="(term, index) in HOT_KEYWORDS"
-                    :key="term"
+                    v-for="(keyword, index) in hotSearchKeywords"
+                    :key="keyword"
                     type="button"
                     class="hot-search-item"
-                    :class="{ top: index < 3, active: searchText.trim() === term }"
-                    @click="searchByKeyword(term)"
+                    :class="{ top: index < 3, active: searchText.trim() === keyword }"
+                    @click="searchByKeyword(keyword)"
                   >
                     <span class="hot-search-rank">{{ index + 1 }}</span>
-                    <span class="hot-search-term">{{ term }}</span>
+                    <span class="hot-search-term">{{ keyword }}</span>
                     <span v-if="index < 3" class="hot-search-badge">热</span>
                   </button>
                 </div>
