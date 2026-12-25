@@ -365,6 +365,14 @@ function handleUserCommand(command: string | number | object) {
             </template>
           </el-dropdown>
 
+          <router-link
+            :to="{ name: 'sales-ranking' }"
+            class="store-nav-link"
+            :class="{ active: route.name === 'sales-ranking' }"
+          >
+            销量榜
+          </router-link>
+
           <template v-if="!auth.isLoggedIn || auth.isBuyer">
             <router-link
               :to="{ name: 'orders' }"

@@ -477,7 +477,7 @@ async function quickAdd(product: Product) {
           <h2>热销榜</h2>
           <p>近期人气好物 · 按累计销量精选</p>
         </div>
-        <el-button text type="primary" @click="updateQuery({ sort: 'sales_desc', page: 1 })">
+        <el-button text type="primary" @click="router.push({ name: 'sales-ranking' })">
           查看销量榜 →
         </el-button>
       </div>
