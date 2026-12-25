@@ -260,10 +260,54 @@ function handleUserCommand(command: string | number | object) {
   <div class="store-layout">
     <header class="store-header">
       <div class="store-header-inner">
-        <router-link :to="{ name: 'home' }" class="store-brand">
-          <span class="brand-bolt">⚡</span>
-          <span class="brand-name">FlashMall</span>
-        </router-link>
+        <div class="store-header-left">
+          <router-link :to="{ name: 'home' }" class="store-brand">
+            <span class="brand-bolt">⚡</span>
+            <span class="brand-name">FlashMall</span>
+          </router-link>
+
+          <nav class="store-nav-main" aria-label="商城导航">
+            <router-link
+              :to="{ name: 'home' }"
+              class="store-nav-link"
+              :class="{ active: route.name === 'home' }"
+            >
+              首页
+            </router-link>
+
+            <router-link
+              :to="{ name: 'categories' }"
+              class="store-nav-link"
+              :class="{ active: route.name === 'categories' }"
+            >
+              商品分类
+            </router-link>
+
+            <router-link
+              :to="{ name: 'sales-ranking' }"
+              class="store-nav-link"
+              :class="{ active: route.name === 'sales-ranking' }"
+            >
+              销量榜
+            </router-link>
+
+            <router-link
+              :to="{ name: 'seckill' }"
+              class="store-nav-link"
+              :class="{ active: route.name === 'seckill' }"
+            >
+              秒杀
+            </router-link>
+
+            <router-link
+              :to="{ name: 'campaign-year-end' }"
+              class="store-nav-link store-campaign-link"
+              :class="{ active: route.name === 'campaign-year-end' }"
+            >
+              领券中心
+            </router-link>
+          </nav>
+        </div>
 
         <form class="store-search" role="search" @submit.prevent="submitSearch">
           <div class="store-search-field" @click="openSearchPanel">
@@ -338,51 +382,11 @@ function handleUserCommand(command: string | number | object) {
           </transition>
         </form>
 
-        <nav class="store-nav">
-          <router-link
-            :to="{ name: 'home' }"
-            class="store-nav-link"
-            :class="{ active: route.name === 'home' }"
-          >
-            首页
-          </router-link>
-
-          <router-link
-            :to="{ name: 'categories' }"
-            class="store-nav-link"
-            :class="{ active: route.name === 'categories' }"
-          >
-            商品分类
-          </router-link>
-
-          <router-link
-            :to="{ name: 'sales-ranking' }"
-            class="store-nav-link"
-            :class="{ active: route.name === 'sales-ranking' }"
-          >
-            销量榜
-          </router-link>
-
-          <router-link
-            :to="{ name: 'seckill' }"
-            class="store-nav-link"
-            :class="{ active: route.name === 'seckill' }"
-          >
-            秒杀
-          </router-link>
-
-          <router-link
-            :to="{ name: 'campaign-year-end' }"
-            class="store-nav-link store-campaign-link"
-            :class="{ active: route.name === 'campaign-year-end' }"
-          >
-            领券中心
-          </router-link>
-
+        <div class="store-header-right">
           <template v-if="!auth.isLoggedIn || auth.isBuyer">
             <router-link
               :to="{ name: 'orders' }"
-              class="store-nav-link"
+              class="store-nav-link store-quick-link"
               :class="{ active: route.name === 'orders' || route.name === 'order-detail' }"
             >
               我的订单
@@ -390,7 +394,7 @@ function handleUserCommand(command: string | number | object) {
 
             <router-link
               :to="{ name: 'cart' }"
-              class="store-nav-link store-cart-link"
+              class="store-nav-link store-quick-link store-cart-link"
               :class="{ active: route.name === 'cart' }"
             >
               购物车
@@ -402,7 +406,7 @@ function handleUserCommand(command: string | number | object) {
             <router-link
               v-if="auth.isBuyer"
               :to="{ name: 'messages' }"
-              class="store-nav-link store-cart-link"
+              class="store-nav-link store-quick-link store-cart-link"
               :class="{ active: route.name === 'messages' }"
             >
               聊天
@@ -415,7 +419,7 @@ function handleUserCommand(command: string | number | object) {
           <router-link
             v-if="auth.isLoggedIn"
             :to="{ name: 'notifications' }"
-            class="store-nav-link store-cart-link"
+            class="store-nav-link store-quick-link store-cart-link"
             :class="{ active: isNotificationRoute }"
           >
             通知
@@ -464,7 +468,7 @@ function handleUserCommand(command: string | number | object) {
               注册
             </el-button>
           </div>
-        </nav>
+        </div>
       </div>
     </header>
 

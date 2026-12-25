@@ -280,12 +280,28 @@ img {
 }
 
 .store-header-inner {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
   width: min(1200px, calc(100% - 40px));
   min-height: 70px;
   margin: 0 auto;
+}
+
+.store-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.store-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
 }
 
 .store-brand {
@@ -319,8 +335,10 @@ img {
 
 .store-search {
   position: relative;
-  flex: 1 1 280px;
-  max-width: 380px;
+  justify-self: center;
+  width: 100%;
+  max-width: 330px;
+  margin: 0;
 }
 
 .store-search .el-input__wrapper {
@@ -546,26 +564,33 @@ img {
   transform: translateY(-4px);
 }
 
-.store-nav {
+.store-nav-main {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-left: auto;
+  gap: 2px;
 }
 
 .store-nav-link {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 7px 11px;
+  padding: 7px 9px;
   border-radius: 999px;
   color: #4a3d36;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
   transition: all 0.18s ease;
+}
+
+.store-quick-link {
+  padding: 7px 7px;
+  font-size: 13px;
+}
+
+.store-header-right .store-user {
+  margin-left: 4px;
 }
 
 .store-nav-link:hover,
@@ -1139,22 +1164,40 @@ img {
 }
 
 /* ---------- 响应式 ---------- */
-@media (max-width: 900px) {
+@media (max-width: 1140px) {
   .store-header-inner {
+    display: flex;
     flex-wrap: wrap;
     gap: 10px 12px;
     padding: 10px 0;
   }
 
+  .store-header-left {
+    display: contents;
+  }
+
+  .store-brand {
+    order: 1;
+  }
+
+  .store-header-right {
+    order: 2;
+    margin-left: auto;
+  }
+
   .store-search {
     order: 3;
+    justify-self: auto;
     flex: 1 1 100%;
+    width: 100%;
     max-width: none;
   }
 
-  .store-nav {
-    order: 2;
-    margin-left: auto;
+  .store-nav-main {
+    order: 4;
+    flex: 1 0 100%;
+    justify-content: space-between;
+    gap: 2px;
   }
 }
 
@@ -1257,17 +1300,19 @@ img {
     font-size: 22px;
   }
 
-  .store-nav {
-    order: 4;
-    justify-content: space-between;
+  .store-nav-main {
     gap: 2px;
     width: 100%;
-    margin-left: 0;
   }
 
   .store-nav-link {
     padding: 6px 7px;
     font-size: 13px;
+  }
+
+  .store-quick-link {
+    padding: 6px 6px;
+    font-size: 12.5px;
   }
 
   .store-user-name {
