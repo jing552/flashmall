@@ -41,18 +41,34 @@ export function listOrdersApi(params: OrderQuery): Promise<PageResult<OrderView>
   return apiRequest<PageResult<OrderView>>({ url: '/orders', method: 'get', params })
 }
 
+export function getActiveOrderCountApi(): Promise<{ count: number }> {
+  return apiRequest<{ count: number }>({ url: '/orders/active-count', method: 'get' })
+}
+
 export function getOrderApi(id: number): Promise<OrderView> {
   return apiRequest<OrderView>({ url: `/orders/${id}`, method: 'get' })
 }
 
-export function payOrderApi(id: number): Promise<PaymentView> {
-  return apiRequest<PaymentView>({ url: `/orders/${id}/pay`, method: 'post' })
+function notifyOrdersChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('flashmall:orders-changed'))
+  }
 }
 
-export function cancelOrderApi(id: number): Promise<OrderView> {
-  return apiRequest<OrderView>({ url: `/orders/${id}/cancel`, method: 'post' })
+export async function payOrderApi(id: number): Promise<PaymentView> {
+  const result = await apiRequest<PaymentView>({ url: `/orders/${id}/pay`, method: 'post' })
+  notifyOrdersChanged()
+  return result
 }
 
-export function confirmOrderApi(id: number): Promise<OrderView> {
-  return apiRequest<OrderView>({ url: `/orders/${id}/confirm`, method: 'post' })
+export async function cancelOrderApi(id: number): Promise<OrderView> {
+  const result = await apiRequest<OrderView>({ url: `/orders/${id}/cancel`, method: 'post' })
+  notifyOrdersChanged()
+  return result
+}
+
+export async function confirmOrderApi(id: number): Promise<OrderView> {
+  const result = await apiRequest<OrderView>({ url: `/orders/${id}/confirm`, method: 'post' })
+  notifyOrdersChanged()
+  return result
 }

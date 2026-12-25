@@ -32,6 +32,7 @@
 | POST | `/api/orders` | 登录 | 异步下单受理（`items` + 收货人姓名/电话/地址，可选 `Idempotency-Key` 请求头）；校验在售并用 Redis Lua 预扣库存后投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }`；同一 Key 重复提交返回同一受理/订单结果 |
 | GET | `/api/orders/submissions/{orderNo}` | 登录（仅本人） | 查询异步下单结果；创建完成后返回 `{ id, orderNo, status }`，失败返回业务错误（如库存不足） |
 | GET | `/api/orders?page=&size=&status=` | 登录 | 我的订单分页（含明细与是否已评价） |
+| GET | `/api/orders/active-count` | 登录 | 我的未处理订单数量（`PENDING_PAYMENT` / `PAID` / `SHIPPED`，用于头像菜单「我的订单」数字提示） |
 | GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情 |
 | POST | `/api/orders/{id}/pay` | 登录（仅本人） | 模拟支付，生成 `MOCK` 支付流水；重复支付返回同一流水 |
 | POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单并回补库存；重复取消幂等 |

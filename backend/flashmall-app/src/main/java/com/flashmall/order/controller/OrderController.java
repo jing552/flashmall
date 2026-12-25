@@ -8,6 +8,7 @@ import com.flashmall.order.service.OrderQueryService;
 import com.flashmall.order.service.OrderService;
 import com.flashmall.order.service.OrderSubmissionService;
 import com.flashmall.order.vo.CreateOrderResponse;
+import com.flashmall.order.vo.OrderActiveCountView;
 import com.flashmall.order.vo.OrderView;
 import com.flashmall.user.security.AuthenticatedUser;
 import jakarta.validation.Valid;
@@ -66,6 +67,12 @@ public class OrderController {
             @Max(value = 100, message = "每页数量不能超过 100") long size,
             @RequestParam(required = false) String status) {
         return ApiResponse.ok(orderQueryService.pageForUser(currentUser.id(), page, size, status));
+    }
+
+    @GetMapping("/active-count")
+    public ApiResponse<OrderActiveCountView> activeCount(
+            @AuthenticationPrincipal AuthenticatedUser currentUser) {
+        return ApiResponse.ok(new OrderActiveCountView(orderQueryService.activeCount(currentUser.id())));
     }
 
     @GetMapping("/{id}")

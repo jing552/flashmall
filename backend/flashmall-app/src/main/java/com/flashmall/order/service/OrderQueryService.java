@@ -68,6 +68,17 @@ public class OrderQueryService {
     }
 
     @Transactional(readOnly = true)
+    public long activeCount(Long userId) {
+        Long count = orderMapper.selectCount(Wrappers.<Order>lambdaQuery()
+                .eq(Order::getUserId, userId)
+                .in(Order::getStatus, List.of(
+                        OrderStatus.PENDING_PAYMENT.name(),
+                        OrderStatus.PAID.name(),
+                        OrderStatus.SHIPPED.name())));
+        return count == null ? 0L : count;
+    }
+
+    @Transactional(readOnly = true)
     public PageResult<OrderView> pageForUser(Long userId, long page, long size, String status) {
         OrderStatus statusFilter = parseStatus(status);
         LambdaQueryWrapper<Order> query = Wrappers.<Order>lambdaQuery()

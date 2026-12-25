@@ -159,6 +159,7 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         assertThat(firstItem.get("subtotal").decimalValue()).isEqualByComparingTo("200.00");
         assertThat(firstItem.get("reviewed").asBoolean()).isFalse();
         assertThat(order.get("items").get(1).get("productName").asText()).isEqualTo("无线鼠标");
+        assertThat(okData(get("/api/orders/active-count"), userToken, null).get("count").asLong()).isEqualTo(1);
 
         assertThat(stockOf(keyboardId)).isEqualTo(8);
         assertThat(stockOf(mouseId)).isEqualTo(4);
@@ -218,6 +219,7 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         JsonNode completed = okData(post("/api/orders/" + orderId + "/confirm"), userToken, null);
         assertThat(completed.get("status").asText()).isEqualTo("COMPLETED");
         assertThat(completed.get("completedAt").isNull()).isFalse();
+        assertThat(okData(get("/api/orders/active-count"), userToken, null).get("count").asLong()).isZero();
         assertThat(okData(post("/api/orders/" + orderId + "/confirm"), userToken, null)
                 .get("status").asText()).isEqualTo("COMPLETED");
 

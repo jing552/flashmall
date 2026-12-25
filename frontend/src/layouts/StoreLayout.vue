@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listPublicSiteContentsApi } from '../api/content'
+import { getActiveOrderCountApi } from '../api/order'
 import { listHotSearchApi, recordSearchApi } from '../api/search'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
@@ -32,6 +33,7 @@ const hotSearchKeywords = ref<string[]>([...HOT_KEYWORDS])
 const announcements = ref<SiteContent[]>([])
 const announcementDialogVisible = ref(false)
 const announcementDismissed = ref(false)
+const activeOrderCount = ref(0)
 
 let unreadTimer: number | undefined
 let searchBlurTimer: number | undefined
@@ -40,6 +42,7 @@ const hasAccountBadge = computed(() => {
   if (!auth.isLoggedIn) return false
   if (auth.isBuyer) {
     return (
+      activeOrderCount.value > 0 ||
       cart.totalQuantity > 0 ||
       chatStore.buyerUnread > 0 ||
       notificationStore.unreadCount > 0
@@ -48,15 +51,32 @@ const hasAccountBadge = computed(() => {
   return notificationStore.unreadCount > 0
 })
 
+async function refreshActiveOrderCount() {
+  if (!auth.isLoggedIn || !auth.isBuyer) {
+    activeOrderCount.value = 0
+    return
+  }
+  try {
+    const result = await getActiveOrderCountApi()
+    activeOrderCount.value = result.count ?? 0
+  } catch {
+    // 角标刷新失败不影响商城浏览
+  }
+}
+
 function refreshHeaderBadges() {
   if (!auth.isLoggedIn) {
     notificationStore.setUnread(0)
     chatStore.setBuyerUnread(0)
+    activeOrderCount.value = 0
     return
   }
   void notificationStore.fetchUnread()
   if (auth.isBuyer) {
     void chatStore.fetchBuyerUnread()
+    void refreshActiveOrderCount()
+  } else {
+    activeOrderCount.value = 0
   }
 }
 
@@ -120,9 +140,14 @@ function closeAnnouncement() {
   }
 }
 
+function handleOrdersChanged() {
+  void refreshActiveOrderCount()
+}
+
 onMounted(async () => {
   refreshHeaderBadges()
   unreadTimer = window.setInterval(refreshHeaderBadges, 15000)
+  window.addEventListener('flashmall:orders-changed', handleOrdersChanged)
   void loadSiteContents()
   void loadHotSearch()
 })
@@ -130,6 +155,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (unreadTimer !== undefined) window.clearInterval(unreadTimer)
   if (searchBlurTimer !== undefined) window.clearTimeout(searchBlurTimer)
+  window.removeEventListener('flashmall:orders-changed', handleOrdersChanged)
 })
 
 watch(
@@ -421,7 +447,14 @@ function handleUserCommand(command: string | number | object) {
                       </span>
                     </span>
                   </el-dropdown-item>
-                  <el-dropdown-item command="orders" divided>我的订单</el-dropdown-item>
+                  <el-dropdown-item command="orders" divided>
+                    <span class="store-menu-row">
+                      <span>我的订单</span>
+                      <span v-if="activeOrderCount > 0" class="store-menu-badge">
+                        {{ activeOrderCount > 99 ? '99+' : activeOrderCount }}
+                      </span>
+                    </span>
+                  </el-dropdown-item>
                   <el-dropdown-item command="cart">
                     <span class="store-menu-row">
                       <span>购物车</span>

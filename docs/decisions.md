@@ -444,6 +444,11 @@
 - **地址保存反馈**：`CheckoutView` 新地址保存结果区分 `saved/skipped/failed`；保存成功时下单提示合并告知已保存到地址簿；已有地址时展示「将新地址设为默认地址」勾选，保存时传入 `isDefault` 并同步本地地址列表默认状态。
 - **窄屏修复**：`CategoryView` 窄屏 `.category-layout` 改为 `minmax(0, 1fr)` 且 `.category-side` 加 `min-width: 0`，修复分类横向滚动列表撑开 Grid 导致页面视口宽度膨胀到 643px 的问题；Edge CDP 390px 检查其余页面均无页面级横向溢出（轮播轨道与后台横向滚动侧栏除外）。
 
+## 2026-12-25：头像菜单未处理订单数量提示
+
+- 后端 `OrderQueryService.activeCount` 使用 `orders` 条件统计当前用户 `PENDING_PAYMENT/PAID/SHIPPED` 数量，`OrderController` 新增 `GET /api/orders/active-count` 返回 `{ count }`。
+- 前端 `api/order.ts` 新增 `getActiveOrderCountApi`，支付/取消/确认收货成功后派发 `flashmall:orders-changed` 事件；`StoreLayout` 维护 `activeOrderCount`，在头部徽标刷新、路由切换、15 秒轮询与事件触发时更新，并在头像菜单「我的订单」显示数字徽标、计入头像小红点条件。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
