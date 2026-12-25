@@ -93,11 +93,13 @@ public class CartService {
         int currentQuantity = existing == null ? 0 : existing.getQuantity();
         int newQuantity = currentQuantity + request.quantity();
         if (newQuantity > MAX_QUANTITY) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "数量不能超过 " + MAX_QUANTITY);
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "购买数量过多，请减少数量后再试");
         }
         if (newQuantity > stock) {
-            throw new BusinessException(ErrorCode.CONFLICT,
-                    "库存不足，当前库存 " + stock + (currentQuantity > 0 ? "，购物车已有 " + currentQuantity : ""));
+            String message = currentQuantity > 0
+                    ? "「" + product.getName() + "」库存不足，请调整购物车中的数量后再试"
+                    : "「" + product.getName() + "」库存不足，请减少购买数量后再试";
+            throw new BusinessException(ErrorCode.CONFLICT, message);
         }
         LocalDateTime now = LocalDateTime.now();
         if (existing == null) {
@@ -110,7 +112,7 @@ public class CartService {
             try {
                 cartItemMapper.insert(item);
             } catch (DuplicateKeyException ex) {
-                throw new BusinessException(ErrorCode.CONFLICT, "购物车更新冲突，请重试");
+                throw new BusinessException(ErrorCode.CONFLICT, "购物车更新失败，请稍后重试");
             }
         } else {
             existing.setQuantity(newQuantity);
@@ -124,12 +126,13 @@ public class CartService {
     public CartView updateItem(Long userId, Long productId, int quantity) {
         CartItem item = findItem(userId, productId);
         if (item == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "购物车商品不存在");
+            throw new BusinessException(ErrorCode.NOT_FOUND, "购物车中已没有这件商品，请刷新后重试");
         }
-        requireOnSaleProduct(productId);
+        Product product = requireOnSaleProduct(productId);
         int stock = requireStock(productId);
         if (quantity > stock) {
-            throw new BusinessException(ErrorCode.CONFLICT, "库存不足，当前库存 " + stock);
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "「" + product.getName() + "」库存不足，请减少购买数量后再试");
         }
         item.setQuantity(quantity);
         item.setUpdatedAt(LocalDateTime.now());

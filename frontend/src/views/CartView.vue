@@ -178,9 +178,9 @@ function goCheckout() {
                 <span v-if="!item.onSale" class="warn-tag">商品已下架</span>
                 <span v-else-if="item.stock <= 0" class="warn-tag">商品已售罄</span>
                 <span v-else-if="!item.stockEnough || item.quantity > item.stock" class="warn-tag">
-                  库存不足（当前库存 {{ item.stock }} 件）
+                  库存不足，请减少购买数量
                 </span>
-                <span v-else class="cart-stock">库存 {{ item.stock }} 件</span>
+                <span v-else class="cart-stock">有货</span>
               </div>
             </div>
 
@@ -218,7 +218,7 @@ function goCheckout() {
         </div>
         <div class="settlement-actions">
           <span v-if="hasInvalidSelected" class="warn-text">
-            已选商品中存在下架、售罄或库存不足，请先调整
+            部分商品状态有变化，请调整后再结算
           </span>
           <el-button
             type="primary"

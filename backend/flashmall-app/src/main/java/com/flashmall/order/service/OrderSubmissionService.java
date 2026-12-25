@@ -94,8 +94,11 @@ public class OrderSubmissionService {
             ReserveOutcome outcome = stockService.reserve(quantities);
             if (outcome.status() == ReserveOutcome.Status.INSUFFICIENT) {
                 String productName = snapshot.productNames()
-                        .getOrDefault(outcome.failedProductId(), String.valueOf(outcome.failedProductId()));
-                throw new BusinessException(ErrorCode.CONFLICT, "商品库存不足: " + productName);
+                        .getOrDefault(outcome.failedProductId(), null);
+                String message = productName == null
+                        ? "部分商品库存不足，请调整购买数量后再试"
+                        : "「" + productName + "」库存不足，请调整购买数量后再试";
+                throw new BusinessException(ErrorCode.CONFLICT, message);
             }
             if (outcome.status() == ReserveOutcome.Status.UNAVAILABLE) {
                 throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "库存服务暂时不可用，请稍后重试");
@@ -180,10 +183,10 @@ public class OrderSubmissionService {
             int quantity = entry.getValue();
             Product product = products.get(productId);
             if (product == null) {
-                throw new BusinessException(ErrorCode.NOT_FOUND, "商品不存在: " + productId);
+                throw new BusinessException(ErrorCode.NOT_FOUND, "商品信息已更新，请刷新后重试");
             }
             if (!ProductStatus.ON_SALE.name().equals(product.getStatus())) {
-                throw new BusinessException(ErrorCode.CONFLICT, "商品已下架: " + product.getName());
+                throw new BusinessException(ErrorCode.CONFLICT, "「" + product.getName() + "」已下架，请选择其他商品");
             }
             BigDecimal subtotal = product.getPrice()
                     .multiply(BigDecimal.valueOf(quantity))
@@ -205,7 +208,7 @@ public class OrderSubmissionService {
         TreeMap<Long, Integer> quantities = new TreeMap<>();
         for (OrderItemRequest item : items) {
             if (quantities.putIfAbsent(item.productId(), item.quantity()) != null) {
-                throw new BusinessException(ErrorCode.BAD_REQUEST, "下单商品不能重复");
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "同一商品请合并购买数量后再下单");
             }
         }
         return quantities;

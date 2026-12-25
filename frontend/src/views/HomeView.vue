@@ -802,7 +802,7 @@ async function quickAdd(product: Product) {
               <div class="product-footer">
                 <div class="product-price-wrap">
                   <span class="product-price">{{ formatMoney(product.price) }}</span>
-                  <span v-if="product.stock > 0" class="stock-hint">库存 {{ product.stock }}</span>
+                  <span v-if="product.stock > 0" class="stock-hint">有货</span>
                   <span v-else class="stock-hint sold-out-hint">暂时缺货</span>
                 </div>
                 <el-button

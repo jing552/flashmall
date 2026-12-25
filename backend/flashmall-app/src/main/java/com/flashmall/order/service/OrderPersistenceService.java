@@ -62,7 +62,8 @@ public class OrderPersistenceService {
         for (OrderCreateItem itemMessage : message.items()) {
             int deducted = inventoryMapper.deductStock(itemMessage.productId(), itemMessage.quantity());
             if (deducted == 0) {
-                throw new BusinessException(ErrorCode.CONFLICT, "商品库存不足: " + itemMessage.productName());
+                throw new BusinessException(ErrorCode.CONFLICT,
+                        "「" + itemMessage.productName() + "」库存不足，请调整购买数量后再试");
             }
             OrderItem item = new OrderItem();
             item.setOrderId(order.getId());

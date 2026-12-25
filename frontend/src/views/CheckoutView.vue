@@ -100,7 +100,7 @@ function buildCartLine(item: {
   let invalidReason = ''
   if (!item.onSale) invalidReason = '商品已下架'
   else if (item.stock <= 0) invalidReason = '商品已售罄'
-  else if (item.quantity > item.stock || !item.stockEnough) invalidReason = `库存不足，当前库存 ${item.stock} 件`
+  else if (item.quantity > item.stock || !item.stockEnough) invalidReason = '库存不足，请减少购买数量'
   return {
     productId: item.productId,
     name: item.name,
@@ -134,7 +134,7 @@ async function load(silent = false) {
       const quantity = Math.min(parsePositiveInt(route.query.quantity, 1), 9999)
       let invalidReason = ''
       if (product.stock <= 0) invalidReason = '商品已售罄'
-      else if (quantity > product.stock) invalidReason = `库存不足，当前仅剩 ${product.stock} 件`
+      else if (quantity > product.stock) invalidReason = '库存不足，请减少购买数量'
       lines.value = [
         {
           productId: product.id,

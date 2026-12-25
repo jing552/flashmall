@@ -151,7 +151,7 @@ async function handleAddToCart(item: FavoriteView) {
               <span class="favorite-price">{{ formatMoney(item.price) }}</span>
               <span v-if="!item.onSale" class="off-text">已下架</span>
               <span v-else-if="item.stock <= 0" class="off-text">暂时缺货</span>
-              <span v-else class="stock-text">库存 {{ item.stock }} 件</span>
+              <span v-else class="stock-text">有货</span>
             </div>
             <span class="favorite-time">收藏于 {{ formatDateTime(item.createdAt) }}</span>
 

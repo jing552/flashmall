@@ -150,7 +150,7 @@ async function addToCart() {
   if (!product.value || adding.value) return
   if (!requireLogin()) return
   if (!canBuy.value) {
-    ElMessage.warning('当前商品库存不足')
+    ElMessage.warning('当前购买数量较多，请减少后再试')
     return
   }
   adding.value = true
@@ -171,7 +171,7 @@ function buyNow() {
   if (!product.value) return
   if (!requireLogin()) return
   if (!canBuy.value) {
-    ElMessage.warning('当前商品库存不足')
+    ElMessage.warning('当前购买数量较多，请减少后再试')
     return
   }
   void router.push({
@@ -242,7 +242,7 @@ async function contactSeller() {
 
           <div class="detail-price-box">
             <div class="detail-price">{{ formatMoney(product.price) }}</div>
-            <span v-if="product.stock > 0" class="stock-ok">库存 {{ product.stock }} 件</span>
+            <span v-if="product.stock > 0" class="stock-ok">有货</span>
             <span v-else class="stock-empty">暂时缺货</span>
             <span class="sales-count">已售 {{ product.salesCount ?? 0 }} 件</span>
           </div>
@@ -255,7 +255,7 @@ async function contactSeller() {
               :max="maxQuantity"
               :disabled="product.stock <= 0 || adding"
             />
-            <span class="buy-limit">单次最多购买 {{ Math.min(product.stock, 9999) || 0 }} 件</span>
+            <span class="buy-limit">数量有限，售完即止</span>
           </div>
 
           <div class="detail-actions">

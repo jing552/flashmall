@@ -117,11 +117,12 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         assertThat(cart.get("totalQuantity").asInt()).isEqualTo(3);
         assertThat(cart.get("totalAmount").decimalValue()).isEqualByComparingTo("250.00");
 
-        expectError(post("/api/cart/items"), userToken, 409, 40900, "库存不足，当前库存 10，购物车已有 2",
+        expectError(post("/api/cart/items"), userToken, 409, 40900,
+                "「机械键盘」库存不足，请调整购物车中的数量后再试",
                 Map.of("productId", keyboardId, "quantity", 9));
-        expectError(put("/api/cart/items/" + mouseId), userToken, 409, 40900, "库存不足，当前库存 5",
-                Map.of("quantity", 6));
-        expectError(put("/api/cart/items/" + mouseId), userToken, 400, 40000, "数量不能小于 1",
+        expectError(put("/api/cart/items/" + mouseId), userToken, 409, 40900,
+                "「无线鼠标」库存不足，请减少购买数量后再试", Map.of("quantity", 6));
+        expectError(put("/api/cart/items/" + mouseId), userToken, 400, 40000, "购买数量至少为 1 件",
                 Map.of("quantity", 0));
         expectError(post("/api/cart/items"), userToken, 404, 40400, "商品不存在",
                 Map.of("productId", 99999999L, "quantity", 1));
@@ -130,9 +131,10 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         cart = okData(post("/api/cart/items"), userToken, Map.of("productId", mouseId, "quantity", 1));
         assertThat(cart.get("items")).hasSize(2);
 
-        expectError(post("/api/orders"), userToken, 400, 40000, "下单商品不能重复",
+        expectError(post("/api/orders"), userToken, 400, 40000, "同一商品请合并购买数量后再下单",
                 orderBody(List.of(cartItem(keyboardId, 1), cartItem(keyboardId, 2))));
-        expectError(post("/api/orders"), userToken, 409, 40900, "商品库存不足: 机械键盘",
+        expectError(post("/api/orders"), userToken, 409, 40900,
+                "「机械键盘」库存不足，请调整购买数量后再试",
                 orderBody(List.of(cartItem(keyboardId, 100))));
         assertThat(stockOf(keyboardId)).isEqualTo(10);
 
@@ -384,7 +386,7 @@ class TradeApiIntegrationTest extends ApiTestSupport {
                         if (status == 200 && json.get("code").asInt() == 0) {
                             return "OK";
                         }
-                        if (status == 409 && "商品库存不足: 限量商品".equals(json.get("message").asText())) {
+                        if (status == 409 && "「限量商品」库存不足，请调整购买数量后再试".equals(json.get("message").asText())) {
                             return "STOCK";
                         }
                         return "UNEXPECTED:" + status + ":" + content;

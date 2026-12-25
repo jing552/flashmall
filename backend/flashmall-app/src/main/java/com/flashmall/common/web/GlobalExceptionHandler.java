@@ -55,17 +55,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException ex) {
-        return badRequest("请求体格式错误");
+        return badRequest("提交的信息有误，请检查后重试");
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingParameter(MissingServletRequestParameterException ex) {
-        return badRequest("缺少请求参数: " + ex.getParameterName());
+        return badRequest("请求信息不完整，请刷新页面后重试");
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-        return badRequest("参数类型错误: " + ex.getName());
+        return badRequest("请求信息有误，请刷新页面后重试");
     }
 
     @ExceptionHandler(Exception.class)
