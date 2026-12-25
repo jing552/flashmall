@@ -5,7 +5,6 @@ import { ElMessage } from 'element-plus'
 import { listPublicSiteContentsApi } from '../api/content'
 import { listHotSearchApi, recordSearchApi } from '../api/search'
 import { useAuthStore } from '../stores/auth'
-import { useCartStore } from '../stores/cart'
 import { useChatStore } from '../stores/chat'
 import { useNotificationStore } from '../stores/notifications'
 import { confirmDialog } from '../utils/dialog'
@@ -21,7 +20,6 @@ import type { SiteContent } from '../types'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const cart = useCartStore()
 const chatStore = useChatStore()
 const notificationStore = useNotificationStore()
 
@@ -306,39 +304,6 @@ function handleUserCommand(command: string | number | object) {
             >
               领券中心
             </router-link>
-
-            <template v-if="!auth.isLoggedIn || auth.isBuyer">
-              <router-link
-                :to="{ name: 'orders' }"
-                class="store-nav-link"
-                :class="{ active: route.name === 'orders' || route.name === 'order-detail' }"
-              >
-                我的订单
-              </router-link>
-
-              <router-link
-                :to="{ name: 'cart' }"
-                class="store-nav-link store-cart-link"
-                :class="{ active: route.name === 'cart' }"
-              >
-                购物车
-                <span v-if="cart.totalQuantity > 0" class="cart-badge">
-                  {{ cart.totalQuantity > 99 ? '99+' : cart.totalQuantity }}
-                </span>
-              </router-link>
-
-              <router-link
-                v-if="auth.isBuyer"
-                :to="{ name: 'messages' }"
-                class="store-nav-link store-cart-link"
-                :class="{ active: route.name === 'messages' }"
-              >
-                聊天
-                <span v-if="chatStore.buyerUnread > 0" class="cart-badge">
-                  {{ chatStore.buyerUnread > 99 ? '99+' : chatStore.buyerUnread }}
-                </span>
-              </router-link>
-            </template>
 
             <router-link
               v-if="auth.isLoggedIn"
