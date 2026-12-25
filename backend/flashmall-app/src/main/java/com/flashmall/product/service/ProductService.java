@@ -25,6 +25,9 @@ import com.flashmall.product.vo.ProductView;
 import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
 import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -212,6 +215,69 @@ public class ProductService {
         } finally {
             lock.unlock();
         }
+    }
+
+    public List<ProductView> recommendations(String rawKeywords, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 24));
+        List<String> keywords = parseKeywords(rawKeywords);
+        List<ProductView> baseViews = toViews(productMapper.selectList(Wrappers.<Product>lambdaQuery()
+                .eq(Product::getStatus, ProductStatus.ON_SALE.name())));
+        if (baseViews.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = baseViews.stream().map(ProductView::id).toList();
+        Map<Long, Integer> stocks = stockService.currentStocks(ids);
+        List<ProductView> views = baseViews.stream()
+                .map(view -> withStock(view, stocks.getOrDefault(view.id(), 0)))
+                .toList();
+        Map<Long, Long> scores = new HashMap<>();
+        int weight = keywords.size();
+        for (String keyword : keywords) {
+            String lower = keyword.toLowerCase(Locale.ROOT);
+            for (ProductView view : views) {
+                long match = 0;
+                if (containsIgnoreCase(view.name(), lower)) {
+                    match += 100;
+                }
+                if (containsIgnoreCase(view.description(), lower)) {
+                    match += 20;
+                }
+                if (containsIgnoreCase(view.categoryName(), lower)) {
+                    match += 60;
+                }
+                if (containsIgnoreCase(view.shopName(), lower)) {
+                    match += 30;
+                }
+                if (match > 0) {
+                    scores.merge(view.id(), match * weight, Long::sum);
+                }
+            }
+            weight--;
+        }
+        return views.stream()
+                .sorted(Comparator
+                        .comparingLong((ProductView view) -> scores.getOrDefault(view.id(), 0L)).reversed()
+                        .thenComparing(view -> view.stock() > 0 ? 0 : 1)
+                        .thenComparing(ProductView::salesCount, Comparator.reverseOrder())
+                        .thenComparing(ProductView::id, Comparator.reverseOrder()))
+                .limit(safeLimit)
+                .toList();
+    }
+
+    private static List<String> parseKeywords(String rawKeywords) {
+        if (rawKeywords == null || rawKeywords.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(rawKeywords.split(","))
+                .map(String::trim)
+                .filter(keyword -> !keyword.isEmpty() && keyword.length() <= 50)
+                .distinct()
+                .limit(10)
+                .toList();
+    }
+
+    private static boolean containsIgnoreCase(String text, String lowerKeyword) {
+        return text != null && text.toLowerCase(Locale.ROOT).contains(lowerKeyword);
     }
 
     public ProductView publicGet(Long id) {

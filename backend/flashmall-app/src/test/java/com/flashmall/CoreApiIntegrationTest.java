@@ -156,6 +156,34 @@ class CoreApiIntegrationTest extends ApiTestSupport {
     }
 
     @Test
+    void productRecommendationsPrioritizeKeywordMatches() throws Exception {
+        String adminToken = login("admin", "admin123").get("accessToken").asText();
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        long categoryId = okData(post("/api/admin/categories"), adminToken,
+                Map.of("name", "推荐分类-" + suffix, "sortOrder", 1)).get("id").asLong();
+        long matchedId = okData(post("/api/admin/products"), adminToken,
+                productBody(categoryId, "推荐好物咖啡-" + suffix, "匹配关键词", "", "39.90", 10)).get("id").asLong();
+        okData(patch("/api/admin/products/" + matchedId + "/status"), adminToken, Map.of("status", "ON_SALE"));
+        long otherId = okData(post("/api/admin/products"), adminToken,
+                productBody(categoryId, "推荐好物键盘-" + suffix, "其他商品", "", "59.90", 10)).get("id").asLong();
+        okData(patch("/api/admin/products/" + otherId + "/status"), adminToken, Map.of("status", "ON_SALE"));
+
+        JsonNode matched = okData(get("/api/products/recommendations?keywords=" + suffix + "&limit=3"),
+                null, null);
+        assertThat(matched).isNotEmpty();
+        assertThat(matched.get(0).get("id").asLong()).isIn(matchedId, otherId);
+        JsonNode coffee = okData(get("/api/products/recommendations?keywords=" + suffix + ",咖啡&limit=3"),
+                null, null);
+        assertThat(coffee.get(0).get("id").asLong()).isEqualTo(matchedId);
+
+        JsonNode fallback = okData(get("/api/products/recommendations?limit=5"), null, null);
+        assertThat(fallback.size()).isLessThanOrEqualTo(5);
+        assertThat(fallback.size()).isPositive();
+        expectError(get("/api/products/recommendations?limit=0"), null, 400, 40000, "推荐数量不能小于 1");
+        expectError(get("/api/products/recommendations?limit=25"), null, 400, 40000, "推荐数量不能超过 24");
+    }
+
+    @Test
     void adminCatalogFlowWorks() throws Exception {
         String adminToken = login("admin", "admin123").get("accessToken").asText();
         JsonNode admin = expectOk(get("/api/auth/me"), adminToken, null, 200).get("data");

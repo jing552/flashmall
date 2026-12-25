@@ -32,6 +32,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '搜索结果' },
       },
       {
+        path: 'categories',
+        name: 'categories',
+        component: () => import('../views/CategoryView.vue'),
+        meta: { title: '商品分类' },
+      },
+      {
         path: 'messages',
         name: 'messages',
         component: () => import('../views/MessagesView.vue'),
@@ -227,12 +233,13 @@ function homeForRole(role: string | undefined): string {
 }
 
 router.beforeEach(async (to) => {
-  if (
-    to.name === 'home' &&
-    typeof to.query.keyword === 'string' &&
-    to.query.keyword.trim().length > 0
-  ) {
-    return { name: 'search', query: { keyword: to.query.keyword.trim() } }
+  if (to.name === 'home') {
+    if (typeof to.query.keyword === 'string' && to.query.keyword.trim().length > 0) {
+      return { name: 'search', query: { keyword: to.query.keyword.trim() } }
+    }
+    if (typeof to.query.categoryId === 'string' && to.query.categoryId.trim().length > 0) {
+      return { name: 'categories', query: { categoryId: to.query.categoryId.trim() } }
+    }
   }
   const auth = useAuthStore()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {

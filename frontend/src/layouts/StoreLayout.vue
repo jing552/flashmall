@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listCategoriesApi } from '../api/catalog'
 import { listPublicSiteContentsApi } from '../api/content'
 import { listHotSearchApi, recordSearchApi } from '../api/search'
 import ProductImage from '../components/ProductImage.vue'
@@ -18,7 +17,7 @@ import {
   readSearchHistory,
   rememberSearchHistory,
 } from '../utils/searchHistory'
-import type { Category, SiteContent } from '../types'
+import type { SiteContent } from '../types'
 
 const route = useRoute()
 const router = useRouter()
@@ -27,7 +26,6 @@ const cart = useCartStore()
 const chatStore = useChatStore()
 const notificationStore = useNotificationStore()
 
-const categories = ref<Category[]>([])
 const searchText = ref('')
 const searchFocused = ref(false)
 const searchHistory = ref<string[]>(readSearchHistory())
@@ -112,11 +110,6 @@ onMounted(async () => {
   unreadTimer = window.setInterval(refreshHeaderBadges, 15000)
   void loadSiteContents()
   void loadHotSearch()
-  try {
-    categories.value = await listCategoriesApi()
-  } catch {
-    categories.value = []
-  }
 })
 
 onBeforeUnmount(() => {
@@ -210,11 +203,6 @@ function handleClear() {
   if (route.name === 'search') {
     router.push({ name: 'home' })
   }
-}
-
-function goCategory(command: string | number | object) {
-  const value = String(command)
-  router.push({ name: 'home', query: value ? { categoryId: value } : {} })
 }
 
 async function handleLogout() {
@@ -351,17 +339,13 @@ function handleUserCommand(command: string | number | object) {
             首页
           </router-link>
 
-          <el-dropdown trigger="click" @command="goCategory">
-            <span class="store-nav-link nav-dropdown">商品分类<span class="caret">▾</span></span>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="">全部商品</el-dropdown-item>
-                <el-dropdown-item v-for="category in categories" :key="category.id" :command="String(category.id)">
-                  {{ category.name }}
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <router-link
+            :to="{ name: 'categories' }"
+            class="store-nav-link"
+            :class="{ active: route.name === 'categories' }"
+          >
+            商品分类
+          </router-link>
 
           <router-link
             :to="{ name: 'sales-ranking' }"

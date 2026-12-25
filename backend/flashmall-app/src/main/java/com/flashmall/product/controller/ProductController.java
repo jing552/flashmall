@@ -8,6 +8,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.math.BigDecimal;
+import java.util.List;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,6 +42,15 @@ public class ProductController {
             @RequestParam(required = false) Boolean inStockOnly) {
         return ApiResponse.ok(productService.publicPage(
                 page, size, categoryId, keyword, sort, minPrice, maxPrice, inStockOnly));
+    }
+
+    @GetMapping("/recommendations")
+    public ApiResponse<List<ProductView>> recommendations(
+            @RequestParam(required = false) String keywords,
+            @RequestParam(defaultValue = "16")
+            @Min(value = 1, message = "推荐数量不能小于 1")
+            @Max(value = 24, message = "推荐数量不能超过 24") int limit) {
+        return ApiResponse.ok(productService.recommendations(keywords, limit));
     }
 
     @GetMapping("/{id}")

@@ -1,6 +1,6 @@
 # 演示商品图片说明
 
-前端静态目录 `frontend/public/demo-products/` 存放了 18 张演示商品图，构建后会复制到 `frontend/dist/demo-products/`，数据库商品的 `imageUrl` 使用相对路径（如 `/demo-products/keyboard.jpg`），本地开发（Vite）与云端 nginx 静态站均可直接访问，不依赖运行时的第三方图片请求。
+前端静态目录 `frontend/public/demo-products/` 存放了 22 张演示商品图，构建后会复制到 `frontend/dist/demo-products/`，数据库商品的 `imageUrl` 使用相对路径（如 `/demo-products/keyboard.jpg`），本地开发（Vite）与云端 nginx 静态站均可直接访问，不依赖运行时的第三方图片请求。
 
 图片来源：Pexels 免费图库（<https://www.pexels.com/license/>），已按 4:3（900×675）裁剪压缩用于演示；正式商用/上线请核对 Pexels 许可并替换为自有商品实拍图或 OSS 图片。
 
@@ -24,5 +24,9 @@
 | `candle.jpg` | 香薰蜡烛 | <https://www.pexels.com/photo/scented-candle-on-a-wooden-table-top-9765419/> |
 | `tumbler.jpg` | 不锈钢保温随行杯 | <https://www.pexels.com/photo/insulated-stainless-steel-water-bottle-beside-a-lemon-fruit-7879832/> |
 | `tote-bag.jpg` | 简约帆布托特包 | <https://www.pexels.com/photo/black-tote-bag-1214212/> |
+| `earbuds.jpg` | 真无线蓝牙耳机 | <https://www.pexels.com/photo/white-wireless-earbuds-in-charging-case-33307532/> |
+| `mug.jpg` | 陶瓷马克杯 | <https://www.pexels.com/photo/colorful-ceramic-mugs-on-wooden-board-40573791/> |
+| `yoga-mat.jpg` | 防滑瑜伽垫 | <https://www.pexels.com/photo/close-up-shot-of-rolled-yoga-mat-9325341/> |
+| `wood-lamp.jpg` | 原木桌面台灯 | <https://www.pexels.com/photo/modern-wooden-desk-lamp-in-minimalist-interior-38986380/> |
 
-本地与云端演示数据统一为 5 个分类（数码 / 家居生活 / 服饰鞋包 / 食品饮料 / 图书文创）、6 个卖家店铺与 18 个在售商品，每个商品映射到上述 18 张图片之一；新增的“潮流数码二店”（无线静音鼠标、桌面蓝牙音箱、轻智能运动手表）与“慢生活杂货铺”（香薰蜡烛、不锈钢保温随行杯、简约帆布托特包）用于丰富首页与调试。
+本地与云端演示数据统一为 5 个分类（数码 / 家居生活 / 服饰鞋包 / 食品饮料 / 图书文创）、6 个卖家店铺与 22 个在售商品，每个商品映射到上述 22 张图片之一；新增的“潮流数码二店”（无线静音鼠标、桌面蓝牙音箱、轻智能运动手表、真无线蓝牙耳机）、“慢生活杂货铺”（香薰蜡烛、不锈钢保温随行杯、简约帆布托特包、陶瓷马克杯）、“运动出行馆”（新增防滑瑜伽垫）与“居家生活馆”（新增原木桌面台灯）用于丰富首页推荐、分类页加载更多与调试。

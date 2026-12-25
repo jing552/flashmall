@@ -25,3 +25,17 @@ export function listProductsApi(params: ProductQuery): Promise<PageResult<Produc
 export function getProductApi(id: number): Promise<Product> {
   return apiRequest<Product>({ url: `/products/${id}`, method: 'get' })
 }
+
+export function listRecommendationsApi(
+  keywords: string[] = [],
+  limit = 16,
+): Promise<Product[]> {
+  return apiRequest<Product[]>({
+    url: '/products/recommendations',
+    method: 'get',
+    params: {
+      limit,
+      ...(keywords.length > 0 ? { keywords: keywords.join(',') } : {}),
+    },
+  })
+}

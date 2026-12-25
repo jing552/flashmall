@@ -1,28 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listCategoriesApi, listProductsApi } from '../api/catalog'
-import type { ProductSort } from '../api/catalog'
+import { listCategoriesApi, listProductsApi, listRecommendationsApi } from '../api/catalog'
 import { listPublicSiteContentsApi } from '../api/content'
+import { listHotSearchApi } from '../api/search'
 import { ApiError, getErrorMessage } from '../api/http'
+import ProductCard from '../components/ProductCard.vue'
 import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
 import { formatMoney } from '../utils/format'
+import { HOT_KEYWORDS, readSearchHistory } from '../utils/searchHistory'
 import type { Category, Product, SiteContent } from '../types'
 
-const PAGE_SIZE = 12
 const HOT_PAGE_SIZE = 3
-
-const SORT_OPTIONS: Array<{ value: ProductSort; label: string }> = [
-  { value: 'default', label: '综合排序' },
-  { value: 'sales_desc', label: '销量优先' },
-  { value: 'newest', label: '新品优先' },
-  { value: 'price_asc', label: '价格从低到高' },
-  { value: 'price_desc', label: '价格从高到低' },
-]
-const SORT_VALUES = new Set<string>(SORT_OPTIONS.map((item) => item.value))
+const INITIAL_RECOMMENDATIONS = 8
+const LOAD_MORE_STEP = 4
+const MAX_RECOMMENDATIONS = 16
 
 interface TopicEntry {
   title: string
@@ -92,88 +87,25 @@ const router = useRouter()
 const auth = useAuthStore()
 const cart = useCartStore()
 
-const categories = ref<Category[]>([])
-const categoriesLoading = ref(true)
-const categoriesError = ref('')
 const dynamicBanners = ref<SiteContent[]>([])
-const products = ref<Product[]>([])
-const total = ref(0)
-const loading = ref(false)
-const errorMessage = ref('')
-const addingId = ref<number | null>(null)
+const categories = ref<Category[]>([])
 const hotProducts = ref<Product[]>([])
-const priceMinInput = ref('')
-const priceMaxInput = ref('')
+const recommendations = ref<Product[]>([])
+const visibleCount = ref(INITIAL_RECOMMENDATIONS)
+const loadingRecommendations = ref(true)
+const recommendationError = ref('')
+const hasSearchHistory = ref(false)
+const addingId = ref<number | null>(null)
 
-let requestSeq = 0
-
-const activeCategoryId = computed<number | null>(() => {
-  const value = Number(route.query.categoryId)
-  return Number.isInteger(value) && value > 0 ? value : null
-})
-
-const page = computed(() => {
-  const value = Number(route.query.page)
-  return Number.isInteger(value) && value > 0 ? value : 1
-})
-
-const sort = computed<ProductSort>(() => {
-  const value = typeof route.query.sort === 'string' ? route.query.sort : ''
-  return SORT_VALUES.has(value) ? (value as ProductSort) : 'default'
-})
-
-function parsePrice(value: unknown): number | null {
-  if (typeof value !== 'string' || value.trim() === '') return null
-  const number = Number(value)
-  return Number.isFinite(number) && number >= 0 ? number : null
-}
-
-const minPrice = computed<number | null>(() => parsePrice(route.query.minPrice))
-const maxPrice = computed<number | null>(() => parsePrice(route.query.maxPrice))
-const inStockOnly = computed(
-  () => route.query.inStockOnly === '1' || route.query.inStockOnly === 'true',
-)
-
-const activeCategory = computed(
-  () => categories.value.find((category) => category.id === activeCategoryId.value) ?? null,
-)
-
-const heading = computed(() => {
-  if (activeCategory.value) return activeCategory.value.name
-  return '精选好物'
-})
-
-const hasAnyFilter = computed(
+const recommendedProducts = computed(() => recommendations.value.slice(0, visibleCount.value))
+const canLoadMore = computed(
   () =>
-    Boolean(
-      activeCategoryId.value ||
-        sort.value !== 'default' ||
-        minPrice.value !== null ||
-        maxPrice.value !== null ||
-        inStockOnly.value ||
-        page.value > 1,
-    ),
+    visibleCount.value <
+    Math.min(recommendations.value.length, MAX_RECOMMENDATIONS),
 )
-
-const hasToolbarFilter = computed(
-  () =>
-    sort.value !== 'default' ||
-    minPrice.value !== null ||
-    maxPrice.value !== null ||
-    inStockOnly.value,
+const recommendationSubtitle = computed(() =>
+  hasSearchHistory.value ? '根据你的最近搜索与热门趋势精选' : '结合热门趋势为你精选',
 )
-
-const isDefaultLanding = computed(
-  () =>
-    activeCategoryId.value === null &&
-    page.value === 1 &&
-    sort.value === 'default' &&
-    minPrice.value === null &&
-    maxPrice.value === null &&
-    !inStockOnly.value,
-)
-
-const showHotSection = computed(() => hotProducts.value.length > 0 && isDefaultLanding.value)
 
 async function loadPublicBanners() {
   try {
@@ -201,14 +133,10 @@ function openDynamicBanner(banner: SiteContent) {
 }
 
 async function loadCategories() {
-  categoriesLoading.value = true
-  categoriesError.value = ''
   try {
     categories.value = await listCategoriesApi()
-  } catch (error) {
-    categoriesError.value = getErrorMessage(error, '分类加载失败')
-  } finally {
-    categoriesLoading.value = false
+  } catch {
+    categories.value = []
   }
 }
 
@@ -226,156 +154,61 @@ async function loadHotProducts() {
   }
 }
 
-async function loadProducts() {
-  const seq = ++requestSeq
-  loading.value = true
-  errorMessage.value = ''
+async function loadRecommendations() {
+  loadingRecommendations.value = true
+  recommendationError.value = ''
   try {
-    const result = await listProductsApi({
-      page: page.value,
-      size: PAGE_SIZE,
-      ...(activeCategoryId.value ? { categoryId: activeCategoryId.value } : {}),
-      ...(sort.value !== 'default' ? { sort: sort.value } : {}),
-      ...(minPrice.value !== null ? { minPrice: minPrice.value } : {}),
-      ...(maxPrice.value !== null ? { maxPrice: maxPrice.value } : {}),
-      ...(inStockOnly.value ? { inStockOnly: true } : {}),
-    })
-    if (seq !== requestSeq) return
-    products.value = result.records
-    total.value = result.total
-  } catch (error) {
-    if (seq !== requestSeq) return
-    products.value = []
-    total.value = 0
-    errorMessage.value = getErrorMessage(error, '商品加载失败，请稍后重试')
-  } finally {
-    if (seq === requestSeq) loading.value = false
-  }
-}
-
-watch(
-  () => route.query,
-  () => {
-    if (route.name === 'home') {
-      void loadProducts()
+    const history = readSearchHistory()
+    hasSearchHistory.value = history.length > 0
+    let hotKeywords: string[] = [...HOT_KEYWORDS]
+    try {
+      const list = await listHotSearchApi(8)
+      if (list.length > 0) hotKeywords = list
+    } catch {
+      // 热搜接口不可用时使用本地静态兜底词
     }
-  },
-  { immediate: true },
-)
-
-watch(
-  [minPrice, maxPrice],
-  ([min, max]) => {
-    priceMinInput.value = min === null ? '' : String(min)
-    priceMaxInput.value = max === null ? '' : String(max)
-  },
-  { immediate: true },
-)
-
-onMounted(() => {
-  void loadCategories()
-  void loadPublicBanners()
-  void loadHotProducts()
-})
-
-interface HomeQueryPatch {
-  categoryId?: number | null
-  page?: number
-  sort?: ProductSort
-  minPrice?: number | null
-  maxPrice?: number | null
-  inStockOnly?: boolean
-}
-
-function updateQuery(patch: HomeQueryPatch) {
-  const nextCategoryId = patch.categoryId !== undefined ? patch.categoryId : activeCategoryId.value
-  const nextPage = patch.page !== undefined ? patch.page : 1
-  const nextSort = patch.sort !== undefined ? patch.sort : sort.value
-  const nextMinPrice = patch.minPrice !== undefined ? patch.minPrice : minPrice.value
-  const nextMaxPrice = patch.maxPrice !== undefined ? patch.maxPrice : maxPrice.value
-  const nextInStockOnly = patch.inStockOnly !== undefined ? patch.inStockOnly : inStockOnly.value
-  const query: Record<string, string> = {}
-  if (nextCategoryId) query.categoryId = String(nextCategoryId)
-  if (nextSort !== 'default') query.sort = nextSort
-  if (nextMinPrice !== null) query.minPrice = String(nextMinPrice)
-  if (nextMaxPrice !== null) query.maxPrice = String(nextMaxPrice)
-  if (nextInStockOnly) query.inStockOnly = '1'
-  if (nextPage > 1) query.page = String(nextPage)
-  router.push({ name: 'home', query })
-}
-
-function selectCategory(categoryId: number | null) {
-  if (categoryId === activeCategoryId.value && page.value === 1) return
-  updateQuery({ categoryId, page: 1 })
-}
-
-function handleSortChange(value: ProductSort) {
-  if (value === sort.value) return
-  updateQuery({ sort: value, page: 1 })
-}
-
-function normalizePriceInput(value: string): number | null | 'invalid' {
-  const text = value.trim()
-  if (!text) return null
-  const number = Number(text)
-  if (!Number.isFinite(number) || number < 0) return 'invalid'
-  return Math.round(number * 100) / 100
-}
-
-function applyPriceFilter() {
-  const min = normalizePriceInput(priceMinInput.value)
-  const max = normalizePriceInput(priceMaxInput.value)
-  if (min === 'invalid' || max === 'invalid') {
-    ElMessage.warning('请输入有效的非负价格')
-    return
+    const keywords = Array.from(new Set([...history, ...hotKeywords])).slice(0, 10)
+    const data = await listRecommendationsApi(keywords, MAX_RECOMMENDATIONS)
+    recommendations.value = data
+    visibleCount.value = Math.min(INITIAL_RECOMMENDATIONS, data.length)
+  } catch (error) {
+    recommendations.value = []
+    recommendationError.value = getErrorMessage(error, '推荐商品加载失败，请稍后重试')
+  } finally {
+    loadingRecommendations.value = false
   }
-  if (min !== null && max !== null && min > max) {
-    ElMessage.warning('最低价不能高于最高价，请重新设置')
-    return
-  }
-  if (min === minPrice.value && max === maxPrice.value) return
-  updateQuery({ minPrice: min, maxPrice: max, page: 1 })
 }
 
-function handleStockChange(value: string | number | boolean) {
-  const next = Boolean(value)
-  if (next === inStockOnly.value) return
-  updateQuery({ inStockOnly: next, page: 1 })
-}
-
-function resetToolbarFilters() {
-  updateQuery({
-    sort: 'default',
-    minPrice: null,
-    maxPrice: null,
-    inStockOnly: false,
-    page: 1,
-  })
-}
-
-function handlePageChange(nextPage: number) {
-  updateQuery({ page: nextPage })
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-function resetFilters() {
-  router.push({ name: 'home' })
+function loadMore() {
+  visibleCount.value = Math.min(
+    visibleCount.value + LOAD_MORE_STEP,
+    recommendations.value.length,
+    MAX_RECOMMENDATIONS,
+  )
 }
 
 function goTopic(entry: Pick<TopicEntry, 'categoryName' | 'keyword'>) {
   const category = categories.value.find((item) => item.name === entry.categoryName)
   if (category) {
-    router.push({ name: 'home', query: { categoryId: String(category.id) } })
+    void router.push({ name: 'categories', query: { categoryId: String(category.id) } })
   } else {
-    router.push({ name: 'home', query: { keyword: entry.keyword } })
+    void router.push({ name: 'search', query: { keyword: entry.keyword } })
   }
 }
 
 function goDetail(id: number) {
-  router.push({ name: 'product-detail', params: { id: String(id) } })
+  void router.push({ name: 'product-detail', params: { id: String(id) } })
 }
 
-async function quickAdd(product: Product) {
+function goSalesRanking() {
+  void router.push({ name: 'sales-ranking' })
+}
+
+function goCategories() {
+  void router.push({ name: 'categories' })
+}
+
+async function quickAddHot(product: Product) {
   if (addingId.value !== null) return
   if (!auth.isLoggedIn) {
     ElMessage.info('请先登录后再加入购物车')
@@ -390,18 +223,28 @@ async function quickAdd(product: Product) {
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '加入购物车失败，请稍后重试'))
     if (error instanceof ApiError && error.status === 409) {
-      void loadProducts()
-      void loadHotProducts()
+      await Promise.all([loadHotProducts(), loadRecommendations()])
     }
   } finally {
     addingId.value = null
   }
 }
+
+async function handleRecommendationConflict() {
+  await Promise.all([loadHotProducts(), loadRecommendations()])
+}
+
+onMounted(() => {
+  void loadPublicBanners()
+  void loadCategories()
+  void loadHotProducts()
+  void loadRecommendations()
+})
 </script>
 
 <template>
   <div class="home-view page-container">
-    <section v-if="isDefaultLanding" class="banner-section" aria-label="商城专题">
+    <section class="banner-section" aria-label="商城专题">
       <el-carousel
         v-if="dynamicBanners.length > 0"
         height="200px"
@@ -464,14 +307,14 @@ async function quickAdd(product: Product) {
       </el-carousel>
     </section>
 
-    <section v-if="showHotSection" class="hot-section">
+    <section v-if="hotProducts.length > 0" class="hot-section">
       <div class="section-head">
         <div>
           <h2>热销榜</h2>
           <p>近期人气好物 · 按累计销量精选</p>
         </div>
-        <el-button text type="primary" @click="router.push({ name: 'sales-ranking' })">
-          查看销量榜 →
+        <el-button text type="primary" @click="goSalesRanking">
+          查看完整榜单 →
         </el-button>
       </div>
       <div class="hot-grid">
@@ -488,7 +331,6 @@ async function quickAdd(product: Product) {
           <div class="hot-body">
             <div class="hot-meta">
               <span class="hot-cat">{{ product.categoryName || '未分类' }}</span>
-              <span class="hot-sales">已售 {{ product.salesCount ?? 0 }} 件</span>
             </div>
             <h3>{{ product.name }}</h3>
             <div class="hot-footer">
@@ -499,7 +341,7 @@ async function quickAdd(product: Product) {
                 round
                 :loading="addingId === product.id"
                 :disabled="product.stock <= 0 || addingId !== null"
-                @click.stop="quickAdd(product)"
+                @click.stop="quickAddHot(product)"
               >
                 {{ product.stock <= 0 ? '已售罄' : '加入购物车' }}
               </el-button>
@@ -509,99 +351,18 @@ async function quickAdd(product: Product) {
       </div>
     </section>
 
-    <section class="category-bar fm-card">
-      <span class="category-label">商品分类</span>
-      <div v-if="categoriesLoading" class="category-loading">分类加载中...</div>
-      <div v-else-if="categoriesError" class="category-error">
-        {{ categoriesError }}
-        <el-button link type="primary" @click="loadCategories">重试</el-button>
-      </div>
-      <div v-else class="category-list">
-        <button
-          type="button"
-          class="category-chip"
-          :class="{ active: activeCategoryId === null }"
-          @click="selectCategory(null)"
-        >
-          全部
-        </button>
-        <button
-          v-for="category in categories"
-          :key="category.id"
-          type="button"
-          class="category-chip"
-          :class="{ active: activeCategoryId === category.id }"
-          @click="selectCategory(category.id)"
-        >
-          {{ category.name }}
-        </button>
-        <span v-if="categories.length === 0" class="muted">暂无分类</span>
-      </div>
-    </section>
-
-    <section class="products-section">
+    <section class="recommend-section">
       <div class="section-head">
         <div>
-          <h2>{{ heading }}</h2>
-          <p v-if="!errorMessage">共 {{ total }} 件商品</p>
+          <h2>为你推荐</h2>
+          <p>{{ recommendationSubtitle }}</p>
         </div>
-        <el-button v-if="hasAnyFilter" text type="primary" @click="resetFilters">
-          查看全部商品
+        <el-button text type="primary" @click="goCategories">
+          查看全部分类 →
         </el-button>
       </div>
 
-      <div class="filter-toolbar fm-card">
-        <div class="filter-group">
-          <span class="filter-label">排序</span>
-          <el-select
-            class="sort-select"
-            :model-value="sort"
-            @change="handleSortChange"
-          >
-            <el-option
-              v-for="option in SORT_OPTIONS"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-        </div>
-        <div class="filter-group">
-          <span class="filter-label">价格</span>
-          <el-input
-            v-model="priceMinInput"
-            class="price-input"
-            placeholder="最低价"
-            clearable
-            @keyup.enter="applyPriceFilter"
-          />
-          <span class="price-sep">—</span>
-          <el-input
-            v-model="priceMaxInput"
-            class="price-input"
-            placeholder="最高价"
-            clearable
-            @keyup.enter="applyPriceFilter"
-          />
-          <el-button round @click="applyPriceFilter">确定</el-button>
-        </div>
-        <label class="stock-toggle">
-          <el-switch :model-value="inStockOnly" @change="handleStockChange" />
-          <span>仅看有货</span>
-        </label>
-        <el-button v-if="hasToolbarFilter" text type="primary" @click="resetToolbarFilters">
-          重置筛选
-        </el-button>
-      </div>
-
-      <div v-if="errorMessage" class="state-card error-state">
-        <div class="state-icon">⚠️</div>
-        <h3>商品加载失败</h3>
-        <p>{{ errorMessage }}</p>
-        <el-button type="primary" round @click="loadProducts">重新加载</el-button>
-      </div>
-
-      <div v-else-if="loading && products.length === 0" class="product-grid">
+      <div v-if="loadingRecommendations" class="product-grid">
         <div v-for="index in 8" :key="index" class="fm-card product-card skeleton-card">
           <el-skeleton animated>
             <template #template>
@@ -617,62 +378,38 @@ async function quickAdd(product: Product) {
         </div>
       </div>
 
-      <div v-else-if="products.length === 0" class="state-card empty-state">
-        <div class="state-icon">🔍</div>
-        <h3>没有找到相关商品</h3>
-        <p>调整排序、价格区间或库存筛选，换个关键词再试试</p>
-        <el-button type="primary" round @click="resetFilters">查看全部商品</el-button>
+      <div v-else-if="recommendationError" class="state-card error-state">
+        <div class="state-icon">⚠️</div>
+        <h3>推荐商品加载失败</h3>
+        <p>{{ recommendationError }}</p>
+        <el-button type="primary" round @click="loadRecommendations">重新加载</el-button>
+      </div>
+
+      <div v-else-if="recommendations.length === 0" class="state-card empty-state">
+        <div class="state-icon">🛍️</div>
+        <h3>暂无推荐商品</h3>
+        <p>去分类页看看其他好物吧</p>
+        <el-button type="primary" round @click="goCategories">查看全部分类</el-button>
       </div>
 
       <template v-else>
-        <div v-loading="loading" class="product-grid">
-          <article
-            v-for="product in products"
+        <div class="product-grid">
+          <ProductCard
+            v-for="product in recommendedProducts"
             :key="product.id"
-            class="fm-card product-card"
-            @click="goDetail(product.id)"
-          >
-            <div class="product-thumb">
-              <ProductImage :src="product.imageUrl" :alt="product.name" />
-              <span v-if="product.stock <= 0" class="sold-out-mask">已售罄</span>
-            </div>
-            <div class="product-body">
-              <div class="product-meta">
-                <span class="product-cat">{{ product.categoryName || '未分类' }}</span>
-                <span class="product-sales">已售 {{ product.salesCount ?? 0 }}</span>
-              </div>
-              <h3 class="product-name">{{ product.name }}</h3>
-              <p class="product-desc">{{ product.description || '暂无商品描述' }}</p>
-              <div class="product-footer">
-                <div class="product-price-wrap">
-                  <span class="product-price">{{ formatMoney(product.price) }}</span>
-                  <span v-if="product.stock > 0" class="stock-hint">有货</span>
-                  <span v-else class="stock-hint sold-out-hint">暂时缺货</span>
-                </div>
-                <el-button
-                  type="primary"
-                  size="small"
-                  round
-                  :loading="addingId === product.id"
-                  :disabled="product.stock <= 0 || addingId !== null"
-                  @click.stop="quickAdd(product)"
-                >
-                  {{ product.stock <= 0 ? '已售罄' : '加入购物车' }}
-                </el-button>
-              </div>
-            </div>
-          </article>
+            :product="product"
+            @conflict="handleRecommendationConflict"
+          />
         </div>
 
-        <div v-if="total > PAGE_SIZE" class="pagination-wrap">
-          <el-pagination
-            background
-            layout="prev, pager, next"
-            :total="total"
-            :page-size="PAGE_SIZE"
-            :current-page="page"
-            @current-change="handlePageChange"
-          />
+        <div class="load-more-wrap">
+          <el-button v-if="canLoadMore" round size="large" @click="loadMore">
+            加载更多好物
+          </el-button>
+          <template v-else>
+            <span class="load-more-tip">已经到底啦，去分类页发现更多好物吧</span>
+            <el-button round type="primary" plain @click="goCategories">查看全部分类</el-button>
+          </template>
         </div>
       </template>
     </section>
@@ -833,63 +570,6 @@ async function quickAdd(product: Product) {
   transform: rotate(8deg);
 }
 
-/* ---------- 分类 ---------- */
-.category-bar {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 14px 20px;
-  margin-bottom: 20px;
-}
-
-.category-label {
-  flex: 0 0 auto;
-  padding-top: 7px;
-  color: #8a7f78;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.category-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.category-chip {
-  padding: 7px 16px;
-  border: 1px solid #f0e1d8;
-  border-radius: 999px;
-  background: #fffaf7;
-  color: #5c4a40;
-  font-size: 14px;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.category-chip:hover {
-  border-color: #f4511e;
-  color: #f4511e;
-}
-
-.category-chip.active {
-  border-color: #f4511e;
-  background: linear-gradient(135deg, #ff6a2b, #f4511e);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(244, 81, 30, 0.28);
-}
-
-.category-loading,
-.category-error {
-  padding-top: 6px;
-  font-size: 14px;
-  color: #8a7f78;
-}
-
-.category-error {
-  color: #d93a12;
-}
-
 /* ---------- 区块标题 ---------- */
 .section-head {
   display: flex;
@@ -1002,12 +682,6 @@ async function quickAdd(product: Product) {
   font-weight: 600;
 }
 
-.hot-sales {
-  color: #9a8f88;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
 .hot-footer {
   display: flex;
   align-items: center;
@@ -1028,181 +702,16 @@ async function quickAdd(product: Product) {
   font-size: 12px;
 }
 
-/* ---------- 筛选工具栏 ---------- */
-.filter-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 18px;
-  padding: 12px 16px;
-  margin-bottom: 16px;
+/* ---------- 为你推荐 ---------- */
+.recommend-section {
+  margin-bottom: 10px;
 }
 
-.filter-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.filter-label {
-  color: #5c4a40;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.sort-select {
-  width: 144px;
-}
-
-.price-input {
-  width: 88px;
-}
-
-.price-sep {
-  color: #c5b8b0;
-}
-
-.stock-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  color: #5c4a40;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  user-select: none;
-}
-
-/* ---------- 商品网格 ---------- */
 .product-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px;
   min-height: 120px;
-}
-
-.product-card {
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-
-.product-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 28px rgba(120, 70, 40, 0.12);
-}
-
-.product-thumb {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-}
-
-.product-thumb :deep(.fm-image img) {
-  transition: transform 0.35s ease;
-}
-
-.product-card:hover .product-thumb :deep(.fm-image img) {
-  transform: scale(1.045);
-}
-
-.sold-out-mask {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(38, 28, 22, 0.5);
-  color: #fff;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 2px;
-}
-
-.product-body {
-  padding: 14px 16px 16px;
-}
-
-.product-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.product-cat {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: #fff1ea;
-  color: #d9531e;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.product-sales {
-  color: #a39891;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.product-name {
-  margin: 8px 0 4px;
-  font-size: 16px;
-  line-height: 1.45;
-  color: #2c2320;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.product-desc {
-  margin: 0 0 12px;
-  min-height: 38px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #9a8f88;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.product-footer {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.product-price-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.product-price {
-  color: #f4511e;
-  font-size: 20px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.stock-hint {
-  font-size: 12px;
-  color: #a39891;
-}
-
-.sold-out-hint {
-  color: #c45656;
-}
-
-.pagination-wrap {
-  display: flex;
-  justify-content: center;
-  margin-top: 28px;
 }
 
 .skeleton-card {
@@ -1219,6 +728,20 @@ async function quickAdd(product: Product) {
   flex-direction: column;
   gap: 10px;
   padding: 16px;
+}
+
+.load-more-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.load-more-tip {
+  color: #9a8f88;
+  font-size: 13px;
 }
 
 @media (max-width: 1080px) {
@@ -1255,19 +778,6 @@ async function quickAdd(product: Product) {
   .hot-grid {
     grid-template-columns: 1fr;
   }
-
-  .category-bar {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .category-label {
-    padding-top: 0;
-  }
-
-  .stock-toggle {
-    margin-left: 0;
-  }
 }
 
 @media (max-width: 620px) {
@@ -1294,22 +804,6 @@ async function quickAdd(product: Product) {
   .product-grid,
   .hot-grid {
     grid-template-columns: 1fr;
-  }
-
-  .product-thumb {
-    aspect-ratio: 16 / 9;
-  }
-
-  .filter-toolbar {
-    padding: 12px;
-  }
-
-  .filter-group {
-    flex-wrap: wrap;
-  }
-
-  .price-input {
-    width: 84px;
   }
 }
 </style>
