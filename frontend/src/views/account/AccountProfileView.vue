@@ -46,7 +46,11 @@ const passwordRules: FormRules = {
   ],
 }
 
-const roleLabel = computed(() => (profile.value?.role === 'ADMIN' ? '管理员' : '普通用户'))
+const roleLabel = computed(() => {
+  if (profile.value?.role === 'ADMIN') return '管理员'
+  if (profile.value?.role === 'SELLER') return '卖家'
+  return '普通用户'
+})
 
 async function loadProfile() {
   loading.value = true
@@ -100,7 +104,7 @@ async function savePassword() {
     passwordForm.newPassword = ''
     passwordForm.confirmPassword = ''
     await auth.logout()
-    await router.replace({ name: 'login-buyer', query: username ? { username } : {} })
+    await router.replace({ name: 'login', query: username ? { username } : {} })
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '修改密码失败，请稍后重试'))
   } finally {

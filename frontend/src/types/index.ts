@@ -16,6 +16,7 @@ export interface UserInfo {
   username: string
   nickname: string
   role: string
+  shopId?: number
 }
 
 export interface AuthResponse {
@@ -248,6 +249,20 @@ export interface SellerView {
   description: string
   status: string
   productCount: number
+  createdAt: string
+}
+
+export interface SellerApplicationView {
+  id: number
+  userId: number
+  username: string
+  nickname: string
+  shopName: string
+  description: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | string
+  reviewRemark?: string
+  reviewedBy?: number
+  reviewedAt?: string
   createdAt: string
 }
 

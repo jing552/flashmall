@@ -76,6 +76,9 @@ public class ChatService {
         if (shop == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "店铺不存在");
         }
+        if (buyerId != null && buyerId.equals(shop.getSellerUserId())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不能和自己店铺发起会话，请选择其他店铺的商品咨询");
+        }
         ChatConversation conversation = conversationMapper.selectOne(Wrappers.<ChatConversation>lambdaQuery()
                 .eq(ChatConversation::getBuyerId, buyerId)
                 .eq(ChatConversation::getShopId, shop.getId())

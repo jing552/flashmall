@@ -23,6 +23,7 @@ public class NotificationService {
     public static final String TYPE_REVIEW_RECEIVED = "REVIEW_RECEIVED";
     public static final String TYPE_REVIEW_REPLY = "REVIEW_REPLY";
     public static final String TYPE_CHAT_MESSAGE = "CHAT_MESSAGE";
+    public static final String TYPE_SELLER_APPLICATION = "SELLER_APPLICATION";
 
     private final NotificationMapper notificationMapper;
 
@@ -53,6 +54,19 @@ public class NotificationService {
         create(userId, TYPE_ORDER_COMPLETED, "订单已完成",
                 "订单 " + orderNo + " 已确认收货，快去评价商品分享体验吧。",
                 "/orders/" + orderId, orderId);
+    }
+
+    public void notifySellerApplicationApproved(Long userId, String shopName, Long applicationId) {
+        create(userId, TYPE_SELLER_APPLICATION, "开店申请已通过",
+                "恭喜！店铺「" + shopName + "」已开通，现在可以进入卖家后台管理商品、评价与买家消息。",
+                "/seller/products", applicationId);
+    }
+
+    public void notifySellerApplicationRejected(Long userId, String shopName, String remark, Long applicationId) {
+        String reason = remark == null || remark.isBlank() ? "资料需要进一步完善" : remark.trim();
+        create(userId, TYPE_SELLER_APPLICATION, "开店申请未通过",
+                "店铺「" + shopName + "」的开店申请未通过：" + snippet(reason, 120) + "。你可以修改资料后重新提交申请。",
+                "/account/seller-application", applicationId);
     }
 
     public void notifyReviewReceived(Long sellerUserId, Long productId, String productName, Long reviewId,

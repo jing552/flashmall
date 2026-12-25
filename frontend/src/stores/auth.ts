@@ -1,6 +1,14 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { getMeApi, loginApi, logoutApi, registerApi, type LoginPayload, type RegisterPayload } from '../api/auth'
+import {
+  getMeApi,
+  loginApi,
+  logoutApi,
+  refreshTokenApi,
+  registerApi,
+  type LoginPayload,
+  type RegisterPayload,
+} from '../api/auth'
 import { ApiError } from '../api/http'
 import type { AuthResponse, UserInfo } from '../types'
 import {
@@ -19,7 +27,7 @@ export const useAuthStore = defineStore('auth', () => {
   const isLoggedIn = computed(() => Boolean(accessToken.value && user.value))
   const isAdmin = computed(() => user.value?.role === 'ADMIN')
   const isSeller = computed(() => user.value?.role === 'SELLER')
-  const isBuyer = computed(() => user.value?.role === 'USER')
+  const isBuyer = computed(() => user.value?.role === 'USER' || user.value?.role === 'SELLER')
   const canAccessSeller = computed(() => isSeller.value || isAdmin.value)
   const displayName = computed(() => user.value?.nickname || user.value?.username || '')
 
@@ -44,10 +52,26 @@ export const useAuthStore = defineStore('auth', () => {
     await registerApi(payload)
   }
 
-  async function restoreProfile(): Promise<void> {
+  let restorePromise: Promise<void> | null = null
+
+  async function doRestoreProfile(): Promise<void> {
     if (!getAccessToken() && !getRefreshToken()) return
     try {
       const me = await getMeApi()
+      const current = user.value
+      const changed =
+        !current ||
+        current.role !== me.role ||
+        (current.shopId ?? null) !== (me.shopId ?? null)
+      const refreshToken = getRefreshToken()
+      if (changed && refreshToken) {
+        try {
+          applyAuth(await refreshTokenApi(refreshToken))
+          return
+        } catch {
+          // 刷新失败时仍保留最新资料，后续请求会按登录过期处理
+        }
+      }
       user.value = me
       accessToken.value = getAccessToken()
       saveStoredUser(me)
@@ -56,6 +80,15 @@ export const useAuthStore = defineStore('auth', () => {
         clearAuth()
       }
     }
+  }
+
+  function restoreProfile(): Promise<void> {
+    if (!restorePromise) {
+      restorePromise = doRestoreProfile().finally(() => {
+        restorePromise = null
+      })
+    }
+    return restorePromise
   }
 
   function syncFromStorage(): void {
@@ -76,7 +109,7 @@ export const useAuthStore = defineStore('auth', () => {
       try {
         await logoutApi(refreshToken)
       } catch {
-        // 即使后端注销失败，也清除本地登录态
+        // 即使服务端注销失败，也清理本地登录态
       }
     }
     clearAuth()

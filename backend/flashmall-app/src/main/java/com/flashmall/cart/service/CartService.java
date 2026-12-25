@@ -13,6 +13,8 @@ import com.flashmall.product.entity.Product;
 import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.shop.entity.Shop;
+import com.flashmall.shop.mapper.ShopMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -33,11 +35,14 @@ public class CartService {
     private final CartItemMapper cartItemMapper;
     private final ProductMapper productMapper;
     private final InventoryMapper inventoryMapper;
+    private final ShopMapper shopMapper;
 
-    public CartService(CartItemMapper cartItemMapper, ProductMapper productMapper, InventoryMapper inventoryMapper) {
+    public CartService(CartItemMapper cartItemMapper, ProductMapper productMapper, InventoryMapper inventoryMapper,
+                       ShopMapper shopMapper) {
         this.cartItemMapper = cartItemMapper;
         this.productMapper = productMapper;
         this.inventoryMapper = inventoryMapper;
+        this.shopMapper = shopMapper;
     }
 
     @Transactional(readOnly = true)
@@ -88,6 +93,7 @@ public class CartService {
     @Transactional
     public CartView addItem(Long userId, CartItemRequest request) {
         Product product = requireOnSaleProduct(request.productId());
+        assertNotOwnProduct(userId, product);
         int stock = requireStock(product.getId());
         CartItem existing = findItem(userId, product.getId());
         int currentQuantity = existing == null ? 0 : existing.getQuantity();
@@ -129,6 +135,7 @@ public class CartService {
             throw new BusinessException(ErrorCode.NOT_FOUND, "购物车中已没有这件商品，请刷新后重试");
         }
         Product product = requireOnSaleProduct(productId);
+        assertNotOwnProduct(userId, product);
         int stock = requireStock(productId);
         if (quantity > stock) {
             throw new BusinessException(ErrorCode.CONFLICT,
@@ -167,6 +174,16 @@ public class CartService {
             throw new BusinessException(ErrorCode.CONFLICT, "商品已下架，请选择其他商品");
         }
         return product;
+    }
+
+    private void assertNotOwnProduct(Long userId, Product product) {
+        if (product.getShopId() == null) {
+            return;
+        }
+        Shop shop = shopMapper.selectById(product.getShopId());
+        if (shop != null && userId != null && userId.equals(shop.getSellerUserId())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不能购买自己店铺的商品，请选择其他商品");
+        }
     }
 
     private int requireStock(Long productId) {

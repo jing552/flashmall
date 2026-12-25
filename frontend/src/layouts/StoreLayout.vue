@@ -156,7 +156,12 @@ async function handleLogout() {
   chatStore.reset()
   notificationStore.reset()
   ElMessage.success('已退出登录')
-  if (route.meta.requiresAuth || route.meta.requiresAdmin || route.meta.requiresSeller) {
+  if (
+    route.meta.requiresAuth ||
+    route.meta.requiresAdmin ||
+    route.meta.requiresSeller ||
+    route.meta.requiresBuyer
+  ) {
     router.replace({ name: 'home' })
   }
 }
@@ -175,6 +180,8 @@ function handleUserCommand(command: string | number | object) {
     router.push({ name: 'messages' })
   } else if (value === 'notifications') {
     router.push({ name: 'notifications' })
+  } else if (value === 'seller-apply') {
+    router.push({ name: 'account-seller-application' })
   } else if (value === 'seller') {
     router.push({ name: 'seller-products' })
   } else if (value === 'admin') {
@@ -288,22 +295,26 @@ function handleUserCommand(command: string | number | object) {
                   <el-dropdown-item command="notifications">消息通知</el-dropdown-item>
                   <el-dropdown-item command="orders" divided>我的订单</el-dropdown-item>
                   <el-dropdown-item command="cart">购物车</el-dropdown-item>
-                  <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
-                </template>
-                <template v-else>
-                  <el-dropdown-item v-if="auth.canAccessSeller" command="seller">卖家后台</el-dropdown-item>
-                  <el-dropdown-item v-if="auth.isAdmin" command="admin" :divided="auth.canAccessSeller">
-                    平台管理后台
+                  <el-dropdown-item v-if="!auth.canAccessSeller" command="seller-apply" divided>
+                    申请成为卖家
                   </el-dropdown-item>
-                  <el-dropdown-item command="notifications" divided>消息通知</el-dropdown-item>
-                  <el-dropdown-item command="logout">退出登录</el-dropdown-item>
                 </template>
+                <el-dropdown-item v-if="auth.canAccessSeller" command="seller" :divided="auth.isBuyer">
+                  卖家后台
+                </el-dropdown-item>
+                <el-dropdown-item v-if="auth.isAdmin" command="admin" :divided="auth.isBuyer">
+                  平台管理后台
+                </el-dropdown-item>
+                <el-dropdown-item v-if="!auth.isBuyer" command="notifications" divided>
+                  消息通知
+                </el-dropdown-item>
+                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
 
           <div v-else class="store-auth-links">
-            <el-button text @click="router.push({ name: 'login-buyer' })">登录</el-button>
+            <el-button text @click="router.push({ name: 'login' })">登录</el-button>
             <el-button type="primary" round size="small" @click="router.push({ name: 'register' })">
               注册
             </el-button>

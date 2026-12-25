@@ -79,31 +79,35 @@ const routes: RouteRecordRaw[] = [
             component: () => import('../views/account/FavoritesView.vue'),
             meta: { title: '我的收藏', requiresAuth: true },
           },
+          {
+            path: 'seller-application',
+            name: 'account-seller-application',
+            component: () => import('../views/account/SellerApplicationView.vue'),
+            meta: { title: '卖家资格', requiresAuth: true },
+          },
         ],
       },
     ],
   },
   {
     path: '/login',
-    redirect: { name: 'login-buyer' },
+    name: 'login',
+    component: () => import('../views/auth/LoginView.vue'),
+    meta: { title: '登录' },
   },
   {
     path: '/login/buyer',
-    name: 'login-buyer',
-    component: () => import('../views/auth/LoginView.vue'),
-    meta: { title: '买家登录', loginMode: 'buyer' },
+    redirect: (to) => ({ name: 'login', query: to.query }),
   },
   {
     path: '/login/seller',
-    name: 'login-seller',
-    component: () => import('../views/auth/LoginView.vue'),
-    meta: { title: '卖家登录', loginMode: 'seller' },
+    redirect: (to) => ({ name: 'login', query: to.query }),
   },
   {
     path: '/register',
     name: 'register',
     component: () => import('../views/auth/RegisterView.vue'),
-    meta: { title: '买家注册' },
+    meta: { title: '注册账号' },
   },
   {
     path: '/seller',
@@ -207,14 +211,13 @@ const router = createRouter({
 
 function homeForRole(role: string | undefined): string {
   if (role === 'ADMIN') return '/admin/dashboard'
-  if (role === 'SELLER') return '/seller/products'
   return '/'
 }
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const auth = useAuthStore()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
-    return { name: 'login-buyer', query: { redirect: to.fullPath } }
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.meta.requiresAdmin && !auth.isAdmin) {
     if (auth.isLoggedIn) {
@@ -224,17 +227,22 @@ router.beforeEach((to) => {
   }
   if (to.meta.requiresSeller && !auth.canAccessSeller) {
     if (auth.isLoggedIn) {
-      ElMessage.warning('请使用卖家账号访问卖家后台')
+      await auth.restoreProfile()
+      if (!auth.canAccessSeller) {
+        ElMessage.warning('你还没有开通卖家资格，请先提交开店申请')
+        return { name: 'account-seller-application' }
+      }
+    } else {
+      return { name: 'login', query: { redirect: to.fullPath } }
     }
-    return { name: 'login-seller', query: { redirect: to.fullPath } }
   }
   if (to.meta.requiresBuyer && !auth.isBuyer) {
     if (auth.isLoggedIn) {
-      ElMessage.warning('请使用买家账号访问')
+      ElMessage.warning('当前账号无法访问商城买家功能')
     }
     return { name: homeForRole(auth.user?.role) }
   }
-  if (to.name === 'login-buyer' || to.name === 'login-seller') {
+  if (to.name === 'login') {
     if (auth.isLoggedIn) {
       return homeForRole(auth.user?.role)
     }

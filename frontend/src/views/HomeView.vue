@@ -477,7 +477,7 @@ async function quickAdd(product: Product) {
   if (addingId.value !== null) return
   if (!auth.isLoggedIn) {
     ElMessage.info('请先登录后再加入购物车')
-    await router.push({ name: 'login-buyer', query: { redirect: route.fullPath } })
+    await router.push({ name: 'login', query: { redirect: route.fullPath } })
     return
   }
   if (product.stock <= 0) return

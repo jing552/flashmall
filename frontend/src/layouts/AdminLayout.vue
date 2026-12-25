@@ -84,7 +84,7 @@ async function handleLogout() {
   chatStore.reset()
   notificationStore.reset()
   ElMessage.success('已退出登录')
-  await router.replace({ name: 'login-seller' })
+  await router.replace({ name: 'login' })
 }
 </script>
 

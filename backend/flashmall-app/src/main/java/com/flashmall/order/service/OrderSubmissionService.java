@@ -17,6 +17,8 @@ import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.service.StockService;
 import com.flashmall.product.service.StockService.ReserveOutcome;
+import com.flashmall.shop.entity.Shop;
+import com.flashmall.shop.mapper.ShopMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -26,6 +28,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -54,16 +58,19 @@ public class OrderSubmissionService {
     private final OrderSubmissionTracker submissionTracker;
     private final OrderCreatePublisher orderCreatePublisher;
     private final MeterRegistry meterRegistry;
+    private final ShopMapper shopMapper;
 
     public OrderSubmissionService(ProductMapper productMapper, OrderQueryService orderQueryService,
                                   StockService stockService, OrderSubmissionTracker submissionTracker,
-                                  OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry) {
+                                  OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry,
+                                  ShopMapper shopMapper) {
         this.productMapper = productMapper;
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
         this.submissionTracker = submissionTracker;
         this.orderCreatePublisher = orderCreatePublisher;
         this.meterRegistry = meterRegistry;
+        this.shopMapper = shopMapper;
     }
 
     public CreateOrderResponse submit(Long userId, CreateOrderRequest request, String rawIdempotencyKey) {
@@ -89,7 +96,7 @@ public class OrderSubmissionService {
         }
 
         try {
-            OrderSnapshot snapshot = buildSnapshot(quantities);
+            OrderSnapshot snapshot = buildSnapshot(userId, quantities);
             submissionTracker.initSubmission(orderNo, userId);
             ReserveOutcome outcome = stockService.reserve(quantities);
             if (outcome.status() == ReserveOutcome.Status.INSUFFICIENT) {
@@ -172,9 +179,10 @@ public class OrderSubmissionService {
         return new CreateOrderResponse(view.id(), view.orderNo(), view.status());
     }
 
-    private OrderSnapshot buildSnapshot(TreeMap<Long, Integer> quantities) {
+    private OrderSnapshot buildSnapshot(Long userId, TreeMap<Long, Integer> quantities) {
         Map<Long, Product> products = productMapper.selectByIds(quantities.keySet()).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
+        assertNotOwnProducts(userId, products);
         List<OrderCreateItem> items = new ArrayList<>();
         Map<Long, String> productNames = new HashMap<>();
         BigDecimal totalAmount = ZERO_AMOUNT;
@@ -202,6 +210,22 @@ public class OrderSubmissionService {
             productNames.put(productId, product.getName());
         }
         return new OrderSnapshot(items, productNames, totalAmount);
+    }
+
+    private void assertNotOwnProducts(Long userId, Map<Long, Product> products) {
+        Set<Long> shopIds = products.values().stream()
+                .map(Product::getShopId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (shopIds.isEmpty()) {
+            return;
+        }
+        boolean ownsProduct = shopMapper.selectByIds(shopIds).stream()
+                .map(Shop::getSellerUserId)
+                .anyMatch(ownerId -> userId != null && userId.equals(ownerId));
+        if (ownsProduct) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不能购买自己店铺的商品，请移除后再下单");
+        }
     }
 
     private static TreeMap<Long, Integer> collectQuantities(List<OrderItemRequest> items) {

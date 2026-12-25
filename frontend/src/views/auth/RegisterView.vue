@@ -73,7 +73,7 @@ async function submit() {
     await auth.register(payload)
     ElMessage.success('注册成功，请登录')
     await router.replace({
-      name: 'login-buyer',
+      name: 'login',
       query: { username: form.username.trim(), ...redirectQuery.value },
     })
   } catch (error) {
@@ -95,11 +95,11 @@ async function submit() {
         <div class="auth-hero-body">
           <span class="auth-kicker">新用户注册</span>
           <h1>加入 FlashMall<br />开启闪电生活</h1>
-          <p>注册一个账号，把心仪好物加入购物车，随时下单、支付并分享你的使用体验。</p>
+          <p>注册一个账号，既能逛商城购物，也能在个人中心申请开店，一个账号搞定买卖两件事。</p>
           <ul class="auth-points">
-            <li>手机号、邮箱无需填写，用户名即可注册</li>
-            <li>登录状态保持 7 天，无需频繁登录</li>
-            <li>支持商品评价与订单全流程管理</li>
+            <li>用户名即可注册，无需填写手机号或邮箱</li>
+            <li>购物车、订单、收藏与消息完整保留</li>
+            <li>可在线申请卖家资格，审核通过后直接开店</li>
           </ul>
         </div>
         <span class="auth-hero-foot">高并发电商全栈作品集 · 模拟支付</span>
@@ -110,7 +110,7 @@ async function submit() {
           <h2>创建账号</h2>
           <p>
             已有账号？
-            <router-link :to="{ name: 'login-buyer', query: redirectQuery }" class="auth-link">
+            <router-link :to="{ name: 'login', query: redirectQuery }" class="auth-link">
               直接登录
             </router-link>
           </p>

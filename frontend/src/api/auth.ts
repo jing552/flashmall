@@ -24,6 +24,14 @@ export function getMeApi(): Promise<UserInfo> {
   return apiRequest<UserInfo>({ url: '/auth/me', method: 'get' })
 }
 
+export function refreshTokenApi(refreshToken: string): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>({
+    url: '/auth/refresh',
+    method: 'post',
+    data: { refreshToken },
+  })
+}
+
 export function logoutApi(refreshToken?: string | null): Promise<void> {
   return apiRequest<void>({
     url: '/auth/logout',

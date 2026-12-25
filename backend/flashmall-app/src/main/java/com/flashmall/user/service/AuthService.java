@@ -3,6 +3,8 @@ package com.flashmall.user.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.shop.entity.Shop;
+import com.flashmall.shop.mapper.ShopMapper;
 import com.flashmall.user.dto.LoginRequest;
 import com.flashmall.user.dto.RegisterRequest;
 import com.flashmall.user.entity.User;
@@ -24,11 +26,14 @@ public class AuthService {
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
+    private final ShopMapper shopMapper;
 
-    public AuthService(UserMapper userMapper, PasswordEncoder passwordEncoder, TokenService tokenService) {
+    public AuthService(UserMapper userMapper, PasswordEncoder passwordEncoder, TokenService tokenService,
+                       ShopMapper shopMapper) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
+        this.shopMapper = shopMapper;
     }
 
     @Transactional
@@ -50,7 +55,7 @@ public class AuthService {
         } catch (DuplicateKeyException ex) {
             throw new BusinessException(ErrorCode.CONFLICT, "用户名已被注册");
         }
-        return UserView.from(user);
+        return UserView.from(user, null);
     }
 
     public AuthResponse login(LoginRequest request) {
@@ -84,7 +89,7 @@ public class AuthService {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHORIZED, "用户不存在");
         }
-        return UserView.from(user);
+        return toView(user);
     }
 
     private AuthResponse issueTokens(User user) {
@@ -95,6 +100,16 @@ public class AuthService {
                 refreshToken,
                 "Bearer",
                 tokenService.accessTokenTtl().toSeconds(),
-                UserView.from(user));
+                toView(user));
+    }
+
+    private UserView toView(User user) {
+        Long shopId = null;
+        if ("SELLER".equals(user.getRole()) || "ADMIN".equals(user.getRole())) {
+            Shop shop = shopMapper.selectOne(Wrappers.<Shop>lambdaQuery()
+                    .eq(Shop::getSellerUserId, user.getId()));
+            shopId = shop == null ? null : shop.getId();
+        }
+        return UserView.from(user, shopId);
     }
 }

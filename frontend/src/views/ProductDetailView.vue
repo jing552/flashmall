@@ -38,9 +38,13 @@ const reviewsError = ref('')
 let reviewSeq = 0
 
 const maxQuantity = computed(() => Math.min(Math.max(product.value?.stock ?? 1, 1), 9999))
+const isOwnShopProduct = computed(
+  () => Boolean(product.value && auth.user?.shopId && product.value.shopId === auth.user.shopId),
+)
 const canBuy = computed(
   () =>
     Boolean(product.value) &&
+    !isOwnShopProduct.value &&
     (product.value?.stock ?? 0) > 0 &&
     quantity.value >= 1 &&
     quantity.value <= (product.value?.stock ?? 0),
@@ -125,7 +129,7 @@ async function loadFavoriteStatus(id: number) {
 function requireLogin(): boolean {
   if (auth.isLoggedIn) return true
   ElMessage.info('请先登录后再操作')
-  void router.push({ name: 'login-buyer', query: { redirect: route.fullPath } })
+  void router.push({ name: 'login', query: { redirect: route.fullPath } })
   return false
 }
 
@@ -149,6 +153,10 @@ async function toggleFavorite() {
 async function addToCart() {
   if (!product.value || adding.value) return
   if (!requireLogin()) return
+  if (isOwnShopProduct.value) {
+    ElMessage.warning('不能购买自己店铺的商品，请选择其他商品')
+    return
+  }
   if (!canBuy.value) {
     ElMessage.warning('当前购买数量较多，请减少后再试')
     return
@@ -170,6 +178,10 @@ async function addToCart() {
 function buyNow() {
   if (!product.value) return
   if (!requireLogin()) return
+  if (isOwnShopProduct.value) {
+    ElMessage.warning('不能购买自己店铺的商品，请选择其他商品')
+    return
+  }
   if (!canBuy.value) {
     ElMessage.warning('当前购买数量较多，请减少后再试')
     return
@@ -183,12 +195,16 @@ function buyNow() {
 async function contactSeller() {
   if (!product.value || contacting.value) return
   if (!auth.isLoggedIn) {
-    ElMessage.info('请先登录买家账号后联系卖家')
-    await router.push({ name: 'login-buyer', query: { redirect: route.fullPath } })
+    ElMessage.info('请先登录后再联系卖家')
+    await router.push({ name: 'login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (isOwnShopProduct.value) {
+    ElMessage.info('这是你自己店铺的商品，无需联系自己哦')
     return
   }
   if (!auth.isBuyer) {
-    ElMessage.info('请使用买家账号联系卖家')
+    ElMessage.info('当前账号无法联系卖家')
     return
   }
   contacting.value = true
@@ -253,9 +269,12 @@ async function contactSeller() {
               v-model="quantity"
               :min="1"
               :max="maxQuantity"
-              :disabled="product.stock <= 0 || adding"
+              :disabled="isOwnShopProduct || product.stock <= 0 || adding"
             />
-            <span class="buy-limit">数量有限，售完即止</span>
+            <span v-if="isOwnShopProduct" class="buy-limit own-shop-hint">
+              这是你店铺的商品，暂不支持购买
+            </span>
+            <span v-else class="buy-limit">数量有限，售完即止</span>
           </div>
 
           <div class="detail-actions">
@@ -290,6 +309,7 @@ async function contactSeller() {
               {{ favorited ? '★ 已收藏' : '☆ 收藏' }}
             </el-button>
             <el-button
+              v-if="!isOwnShopProduct"
               size="large"
               round
               class="action-btn contact-btn"
@@ -507,6 +527,11 @@ async function contactSeller() {
 .buy-label {
   font-size: 14px;
   color: #5c4a40;
+  font-weight: 600;
+}
+
+.own-shop-hint {
+  color: #d84314;
   font-weight: 600;
 }
 

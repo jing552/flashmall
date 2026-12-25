@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { firstChar } from '../../utils/format'
@@ -6,10 +7,17 @@ import { firstChar } from '../../utils/format'
 const route = useRoute()
 const auth = useAuthStore()
 
+const roleLabel = computed(() => {
+  if (auth.isAdmin) return '管理员'
+  if (auth.isSeller) return '卖家'
+  return '普通用户'
+})
+
 const menus = [
   { name: 'account-profile', label: '个人资料', icon: '👤', desc: '昵称与登录密码' },
   { name: 'account-addresses', label: '收货地址', icon: '📍', desc: '常用收货信息' },
   { name: 'account-favorites', label: '我的收藏', icon: '❤️', desc: '心愿单商品' },
+  { name: 'account-seller-application', label: '卖家资格', icon: '🏪', desc: '申请开店或进入卖家后台' },
 ]
 </script>
 
@@ -18,7 +26,7 @@ const menus = [
     <div class="page-heading">
       <div>
         <h1>个人中心</h1>
-        <p>管理个人资料、收货地址与收藏商品</p>
+        <p>管理个人资料、收货地址、收藏商品与卖家资格</p>
       </div>
     </div>
 
@@ -28,7 +36,7 @@ const menus = [
           <span class="account-avatar">{{ firstChar(auth.displayName) }}</span>
           <div class="account-user-info">
             <strong>{{ auth.displayName }}</strong>
-            <span>@{{ auth.user?.username }} · {{ auth.isAdmin ? '管理员' : '普通用户' }}</span>
+            <span>@{{ auth.user?.username }} · {{ roleLabel }}</span>
           </div>
         </div>
         <nav class="account-menu">

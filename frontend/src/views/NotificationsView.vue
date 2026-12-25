@@ -37,6 +37,7 @@ const typeMeta: Record<string, { label: string; icon: string; tone: string }> = 
   REVIEW_RECEIVED: { label: '新评价', icon: '⭐', tone: 'amber' },
   REVIEW_REPLY: { label: '评价回复', icon: '💬', tone: 'orange' },
   CHAT_MESSAGE: { label: '聊天消息', icon: '📨', tone: 'green' },
+  SELLER_APPLICATION: { label: '开店申请', icon: '🏪', tone: 'orange' },
 }
 
 function metaOf(type: string) {

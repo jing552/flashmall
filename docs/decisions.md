@@ -314,6 +314,35 @@
   - 购物车底部提示改为 `部分商品状态有变化，请调整后再结算`；结算提交超时提示保留业务规则但不再暴露库存数字；卖家/管理员后台的库存数字保留用于运营。
 - **测试同步**：更新 `TradeApiIntegrationTest` 中购物车/下单库存与数量校验断言；后端全量 23 个测试通过、前端 `pnpm build` 通过；本地后端 jar 与前端资源已重启更新，云端同步部署。
 
+## 2026-12-25：M12 统一账号与卖家资格申请
+
+- **账号模型调整**：
+  - 保留 `USER` / `SELLER` / `ADMIN` 三种角色值，但 `SELLER` 语义调整为“买家 + 已认证卖家资格”：`SELLER` 同样拥有全部买家能力，前端 `isBuyer` 包含 `USER` 与 `SELLER`，`/api/chat/**` 权限由仅 `USER` 放宽为 `USER` / `SELLER`；`/api/seller/**` 继续仅 `SELLER` / `ADMIN`，`/api/admin/**` 仅 `ADMIN`。
+  - `UserView` 新增 `shopId`（仅卖家/管理员有店铺时返回），登录、刷新、`/api/auth/me` 统一携带，供前端判断自有商品与卖家入口。
+  - `/api/auth/register` 注册默认 `USER`；统一登录入口 `/login` 不再区分买家/卖家，登录后除管理员进入 `/admin/dashboard` 外均进入商城 `/`；`/login/buyer`、`/login/seller` 保留兼容重定向并传递 query。
+  - 前端 `auth.restoreProfile()` 检测到角色或 `shopId` 变化时自动调用 `/api/auth/refresh` 轮换 access/refresh token，使审核通过后的账号无需手动退出即可进入卖家后台。
+- **开店申请与审核（Flyway V8 新增 `seller_applications`）**：
+  - 表字段：申请人 `user_id`、店铺名称、简介、状态（`PENDING`/`APPROVED`/`REJECTED`）、审核备注 `review_remark`、审核人/时间、创建/更新时间；索引覆盖用户+状态、店铺名+状态。
+  - 买家接口：`GET /api/seller-applications/me` 返回最近一次申请（无申请时数据为空）；`POST /api/seller-applications` 提交申请。校验：管理员无需申请；已开通卖家或已有店铺不可重复申请；同一用户仅允许一个待审核申请；店铺名不能与现有店铺或他人待审核申请重复。
+  - 管理员接口：`GET /api/admin/seller-applications?page=&size=&status=&keyword=` 分页（状态筛选 + 店铺名/简介/申请人用户名/昵称关键字）；`POST /api/admin/seller-applications/{id}/approve` 通过；`POST /api/admin/seller-applications/{id}/reject` 驳回（驳回原因必填）。已处理申请再次审核返回 409「该申请已处理，请刷新后重试」。
+  - 审核通过在同一事务内校验并创建 `ACTIVE` 店铺、将用户角色升级为 `SELLER`、更新申请为 `APPROVED`；驳回后保留申请记录并允许修改资料重新提交。审核结果写入站内通知 `SELLER_APPLICATION`（通过链接 `/seller/products`，驳回链接 `/account/seller-application` 并附原因）。
+- **交易与聊天边界**：
+  - `CartService.addItem/updateItem`、`OrderSubmissionService.buildSnapshot` 校验商品所属店铺，禁止购买自己店铺的商品；商品详情对自有商品禁用加购/立即购买并隐藏「联系卖家」。
+  - `ChatService.startBuyerConversation` 禁止卖家与自己店铺发起会话；卖家可作为买家咨询其他店铺。
+  - 传统管理员创建卖家接口 `POST /api/admin/sellers` 继续保留，便于平台直接预置/邀请卖家。
+- **前端页面**：
+  - `LoginView` 精简为统一登录表单与统一品牌说明，移除双入口标签页与角色入口校验；`RegisterView` 文案同步说明可申请开店。
+  - 商城导航与用户菜单对 `SELLER` 显示购物车、订单、聊天等买家入口，同时显示「卖家后台」；未开通卖家资格的买家显示「申请成为卖家」。
+  - 新增个人中心菜单「卖家资格」与 `/account/seller-application` 页面：根据账号状态展示申请书表单、待审核详情与刷新状态、驳回原因与重新提交、已开通后的卖家后台/继续逛商城入口。
+  - `AdminSellersView` 改为「开店申请 / 卖家列表」双标签：申请支持状态筛选、关键字搜索、通过确认、驳回原因弹窗与分页；保留新建卖家与卖家列表。
+  - `NotificationsView` 增加 `SELLER_APPLICATION` 类型展示。
+- **测试与验证**：
+  - 新增 `SellerApplicationIntegrationTest`（2 个集成测试）：覆盖统一账号申请→管理员通过→角色升级与 token 刷新后卖家权限、卖家保留买家购物车/聊天能力、禁止购买自有商品、禁止与自有店铺聊天、驳回→重新提交、店铺名冲突、通知与权限校验。
+  - 更新 `SellerChatIntegrationTest`：卖家账号访问买家聊天未读接口由 403 改为 200。
+  - 后端全量 `mvn -B -ntp test`：25 个测试全部通过；前端 `pnpm build` 通过。
+  - 本地部署验证：重启本地后端后 Flyway V8 自动执行；统一登录页 `/login` 正常展示且无买家/卖家入口切换；本地默认卖家 `seller / seller123` 登录后进入商城，顶部可见「我的订单 / 购物车 / 聊天 / 通知」，用户菜单可进入卖家后台，访问自有商品详情显示「这是你店铺的商品，暂不支持购买」且加购/立即购买禁用、联系卖家隐藏；通过本地 API 冒烟验证临时买家提交申请→管理员通过→同一账号角色升级 `SELLER`、获得 `shopId`、卖家商品接口与买家聊天接口均 200，临时数据已清理。
+  - 云端部署验证：上传新 jar 与前端 dist 后重启，Flyway V8 执行成功，`/api/health` 返回 UP，新前端入口资源 `index-B8T2bpDn.js` 已上线；云端卖家 `seller` 登录返回 `SELLER` 与 `shopId=2`，买家聊天未读与购物车接口均 200；管理员登录返回 `ADMIN`，开店申请分页接口 200（当前 0 条待审核）。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -330,3 +359,4 @@
 | M9 评价回复与运营后台 | 商家回复/编辑/删除、公开评价展示回复、运营数据看板、待处理快捷入口与深链筛选 | 完成（已部署云端并验证） |
 | M10 多卖家与实时聊天 | 买家/卖家双登录入口、多店铺商品与评价隔离、卖家管理、WebSocket/STOMP 实时聊天与未读 | 完成（已部署云端并验证） |
 | M11 通知中心与运营内容 | 订单/评价/离线聊天站内通知与已读角标、Banner/公告/弹窗后台配置与前台展示 | 完成（已部署云端并验证） |
+| M12 统一账号与卖家资格 | 统一登录入口、买家在线申请开店、管理员审核/驳回、卖家保留买家能力、禁止购买/咨询自有店铺 | 完成（已部署云端并验证） |

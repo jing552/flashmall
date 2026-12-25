@@ -6,6 +6,7 @@ import type {
   OrderView,
   PageResult,
   Product,
+  SellerApplicationView,
   SellerView,
 } from '../types'
 import { apiRequest } from './http'
@@ -150,4 +151,39 @@ export function adminListSellersApi(params: {
 
 export function adminCreateSellerApi(data: SellerCreatePayload): Promise<SellerView> {
   return apiRequest<SellerView>({ url: '/admin/sellers', method: 'post', data })
+}
+
+export interface SellerApplicationQuery {
+  page: number
+  size: number
+  status?: string
+  keyword?: string
+}
+
+export function adminListSellerApplicationsApi(
+  params: SellerApplicationQuery,
+): Promise<PageResult<SellerApplicationView>> {
+  return apiRequest<PageResult<SellerApplicationView>>({
+    url: '/admin/seller-applications',
+    method: 'get',
+    params,
+  })
+}
+
+export function adminApproveSellerApplicationApi(id: number): Promise<SellerApplicationView> {
+  return apiRequest<SellerApplicationView>({
+    url: `/admin/seller-applications/${id}/approve`,
+    method: 'post',
+  })
+}
+
+export function adminRejectSellerApplicationApi(
+  id: number,
+  reviewRemark: string,
+): Promise<SellerApplicationView> {
+  return apiRequest<SellerApplicationView>({
+    url: `/admin/seller-applications/${id}/reject`,
+    method: 'post',
+    data: { reviewRemark },
+  })
 }

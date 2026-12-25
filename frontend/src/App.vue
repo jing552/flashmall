@@ -39,14 +39,13 @@ watch(
 
 function homeForRole(role: string | undefined): string {
   if (role === 'ADMIN') return '/admin/dashboard'
-  if (role === 'SELLER') return '/seller/products'
   return '/'
 }
 
 function routeAllowedForRole(meta: Record<string, unknown>, role: string | undefined): boolean {
   if (meta.requiresAdmin) return role === 'ADMIN'
   if (meta.requiresSeller) return role === 'SELLER' || role === 'ADMIN'
-  if (meta.requiresBuyer) return role === 'USER'
+  if (meta.requiresBuyer) return role === 'USER' || role === 'SELLER'
   if (meta.requiresAuth) return Boolean(role)
   return true
 }
@@ -58,9 +57,13 @@ function handleAuthExpired() {
   chatStore.reset()
   notificationStore.reset()
   const current = router.currentRoute.value
-  if (current.meta.requiresAuth || current.meta.requiresAdmin || current.meta.requiresSeller) {
-    const name = current.path.startsWith('/seller') || current.path.startsWith('/admin') ? 'login-seller' : 'login-buyer'
-    router.replace({ name, query: { redirect: current.fullPath } })
+  if (
+    current.meta.requiresAuth ||
+    current.meta.requiresAdmin ||
+    current.meta.requiresSeller ||
+    current.meta.requiresBuyer
+  ) {
+    router.replace({ name: 'login', query: { redirect: current.fullPath } })
   } else if (wasLoggedIn) {
     ElMessage.warning('登录已过期，请重新登录')
   }
@@ -87,30 +90,19 @@ function handleStorageSync(event: StorageEvent) {
       current.meta.requiresSeller ||
       current.meta.requiresBuyer
     ) {
-      const name =
-        current.path.startsWith('/seller') || current.path.startsWith('/admin')
-          ? 'login-seller'
-          : 'login-buyer'
-      router.replace({ name, query: { redirect: current.fullPath } })
+      router.replace({ name: 'login', query: { redirect: current.fullPath } })
     }
     return
   }
 
-  if (
-    current.name === 'login-buyer' ||
-    current.name === 'login-seller' ||
-    current.name === 'register'
-  ) {
+  if (current.name === 'login' || current.name === 'register') {
     router.replace(homeForRole(currentRole))
     return
   }
 
   if (!routeAllowedForRole(current.meta as Record<string, unknown>, currentRole)) {
-    ElMessage.warning(
-      currentRole === 'USER'
-        ? '当前浏览器已切换为买家账号，已返回商城'
-        : '当前浏览器已切换为卖家/管理员账号，已返回对应后台',
-    )
+    const roleLabel = currentRole === 'ADMIN' ? '管理员' : currentRole === 'SELLER' ? '卖家' : '买家'
+    ElMessage.warning(`当前浏览器已切换为${roleLabel}账号，已返回对应页面`)
     router.replace(homeForRole(currentRole))
   } else if (auth.isBuyer) {
     cart.fetchCart().catch(() => undefined)
