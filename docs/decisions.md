@@ -433,8 +433,8 @@
 
 ## 2026-12-25：顶部导航栏三栏布局
 
-- `StoreLayout` 头部结构拆分为 `.store-header-left`（品牌 + 首页/商品分类/销量榜/秒杀/领券中心）、中间 `.store-search`、右侧 `.store-header-right`（我的订单/购物车/聊天/通知 + 头像用户菜单或登录/注册）；头像不再放在导航 links 容器内，避免宽度不足时被挤到第二行。
-- `.store-header-inner` 改为三列 Grid（`auto minmax(0,1fr) auto`），搜索框在中间列居中且最大宽度 330px；≤1140px 折行为品牌+个人区、搜索、分类导航三行，≤560px 收紧字体和间距。
+- `StoreLayout` 头部结构拆分为 `.store-header-left`（品牌 + 全部功能导航：首页/商品分类/销量榜/秒杀/领券中心，买家含我的订单/购物车/聊天/通知）、中间 `.store-search`、右侧 `.store-header-right`（仅头像用户菜单或登录/注册）；个人主页等功能收拢到头像下拉菜单，避免导航与头像挤在同一容器导致换行。
+- `.store-header-inner` 为三列 Grid（`auto minmax(0,1fr) auto`），压缩品牌、导航字号间距与徽标尺寸，使 960px 左右窗口仍保持左中右单行横向布局（969px 实测头部高度 64px、无换行与横向溢出）；≤940px 才折行，≤560px 进一步收紧。
 
 ## 里程碑
 

@@ -306,6 +306,51 @@ function handleUserCommand(command: string | number | object) {
             >
               领券中心
             </router-link>
+
+            <template v-if="!auth.isLoggedIn || auth.isBuyer">
+              <router-link
+                :to="{ name: 'orders' }"
+                class="store-nav-link"
+                :class="{ active: route.name === 'orders' || route.name === 'order-detail' }"
+              >
+                我的订单
+              </router-link>
+
+              <router-link
+                :to="{ name: 'cart' }"
+                class="store-nav-link store-cart-link"
+                :class="{ active: route.name === 'cart' }"
+              >
+                购物车
+                <span v-if="cart.totalQuantity > 0" class="cart-badge">
+                  {{ cart.totalQuantity > 99 ? '99+' : cart.totalQuantity }}
+                </span>
+              </router-link>
+
+              <router-link
+                v-if="auth.isBuyer"
+                :to="{ name: 'messages' }"
+                class="store-nav-link store-cart-link"
+                :class="{ active: route.name === 'messages' }"
+              >
+                聊天
+                <span v-if="chatStore.buyerUnread > 0" class="cart-badge">
+                  {{ chatStore.buyerUnread > 99 ? '99+' : chatStore.buyerUnread }}
+                </span>
+              </router-link>
+            </template>
+
+            <router-link
+              v-if="auth.isLoggedIn"
+              :to="{ name: 'notifications' }"
+              class="store-nav-link store-cart-link"
+              :class="{ active: isNotificationRoute }"
+            >
+              通知
+              <span v-if="notificationStore.unreadCount > 0" class="cart-badge">
+                {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
+              </span>
+            </router-link>
           </nav>
         </div>
 
@@ -313,7 +358,7 @@ function handleUserCommand(command: string | number | object) {
           <div class="store-search-field" @click="openSearchPanel">
             <el-input
               v-model="searchText"
-              placeholder="搜索商品名称，例如：键盘"
+              placeholder="搜索商品名称"
               clearable
               @focus="openSearchPanel"
               @blur="closeSearchPanelSoon"
@@ -383,51 +428,6 @@ function handleUserCommand(command: string | number | object) {
         </form>
 
         <div class="store-header-right">
-          <template v-if="!auth.isLoggedIn || auth.isBuyer">
-            <router-link
-              :to="{ name: 'orders' }"
-              class="store-nav-link store-quick-link"
-              :class="{ active: route.name === 'orders' || route.name === 'order-detail' }"
-            >
-              我的订单
-            </router-link>
-
-            <router-link
-              :to="{ name: 'cart' }"
-              class="store-nav-link store-quick-link store-cart-link"
-              :class="{ active: route.name === 'cart' }"
-            >
-              购物车
-              <span v-if="cart.totalQuantity > 0" class="cart-badge">
-                {{ cart.totalQuantity > 99 ? '99+' : cart.totalQuantity }}
-              </span>
-            </router-link>
-
-            <router-link
-              v-if="auth.isBuyer"
-              :to="{ name: 'messages' }"
-              class="store-nav-link store-quick-link store-cart-link"
-              :class="{ active: route.name === 'messages' }"
-            >
-              聊天
-              <span v-if="chatStore.buyerUnread > 0" class="cart-badge">
-                {{ chatStore.buyerUnread > 99 ? '99+' : chatStore.buyerUnread }}
-              </span>
-            </router-link>
-          </template>
-
-          <router-link
-            v-if="auth.isLoggedIn"
-            :to="{ name: 'notifications' }"
-            class="store-nav-link store-quick-link store-cart-link"
-            :class="{ active: isNotificationRoute }"
-          >
-            通知
-            <span v-if="notificationStore.unreadCount > 0" class="cart-badge">
-              {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
-            </span>
-          </router-link>
-
           <el-dropdown v-if="auth.isLoggedIn" trigger="click" @command="handleUserCommand">
             <span class="store-user">
               <span class="avatar">{{ firstChar(auth.displayName) }}</span>
