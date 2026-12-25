@@ -2,13 +2,22 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端 E2E**，云端基线已记录：2,000 QPS 读达标（P99 103ms）、150 TPS 写达标（P99 87ms）；10k QPS 读（实测约 5.2k QPS）与 2k TPS 写（实测约 793 TPS）在 4C8G 单机待进一步优化/升配后复测。**M6 压测与收尾**进行中。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
+> 当前阶段：**M7 用户中心增强包已完成并部署到云端**（个人资料/修改密码、收货地址簿、商品收藏、订单再次购买、结算页选择常用地址）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端 E2E，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
 
 ## 在线演示
 
 - 前端商城 + 后端 API：<http://47.115.218.199>（4C8G 阿里云服务器，nginx 80 端口提供静态前端并反向代理 `/api`、`/actuator`；HTTP 演示地址，后续可绑定域名并配置 HTTPS）
 - 已初始化 5 个分类、12 个演示商品；管理员密码保存在云端 `/opt/flashmall/flashmall.env`（不提交到仓库，部署后请按需修改）
 - 压测基线、限制与后续优化见 [bench/README.md](bench/README.md)；云端实际部署记录见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)
+
+## 用户中心（M7 扩展）
+
+- **个人资料** `/account/profile`：查看用户名/角色/注册时间，修改昵称（同步顶部显示与评价昵称）；修改密码需校验原密码，新密码 6–64 位且不能与原密码相同，成功后自动退出并用新密码重新登录。
+- **收货地址簿** `/account/addresses`：最多保存 20 个地址，支持新增、编辑、删除、设为默认；首个地址自动成为默认地址；地址标签可选（如家/公司/学校）。
+- **我的收藏** `/account/favorites`：商品详情页支持「☆ 收藏 / ★ 已收藏」切换；收藏列表分页展示商品当前价格、库存与在售状态，支持查看详情、加入购物车、取消收藏；已下架/缺货商品会禁用加购并提示。
+- **结算页联动** `/checkout`：自动加载已保存地址并优先选中默认地址填充收货信息，可切换其他地址或「使用新地址」，提供「管理收货地址」入口。
+- **再次购买**：订单列表与订单详情页对已完成/已取消订单提供「再次购买」，逐项加入购物车（自动跳过已下架或库存不足商品并提示），成功后跳转购物车。
+- **顶部用户菜单**：新增「个人中心」「我的收藏」入口；数据库新增 Flyway V3 迁移（`user_addresses`、`product_favorites`）。
 
 ## 首期 MVP 范围
 
@@ -111,9 +120,9 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口（默认 1 分钟）上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价）。
+Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏）。
 
-### 接口一览（M3–M5）
+### 接口一览（M3–M7）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -123,6 +132,14 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
 | POST | `/api/auth/refresh` | 公开 | 轮换刷新令牌（旧 refresh token 立即失效） |
 | POST | `/api/auth/logout` | 登录 | access token 拉黑并吊销 refresh token |
 | GET | `/api/auth/me` | 登录 | 当前用户信息 |
+| GET / PUT | `/api/user/profile` | 登录 | 查看个人资料（含注册时间）/ 修改昵称（1–50 字符） |
+| PUT | `/api/user/password` | 登录 | 修改密码（校验原密码，新密码 6–64 位且不能与原密码相同） |
+| GET / POST | `/api/user/addresses` | 登录 | 收货地址列表 / 新增收货地址（最多 20 个，首个自动默认） |
+| PUT / DELETE | `/api/user/addresses/{id}` | 登录（仅本人） | 编辑 / 删除收货地址（不存在或非本人返回 404 收货地址不存在） |
+| PUT | `/api/user/addresses/{id}/default` | 登录（仅本人） | 设为默认收货地址（同时取消其它默认） |
+| GET | `/api/favorites?page=&size=` | 登录 | 我的收藏分页（含商品当前价格、分类、库存、是否在售） |
+| POST / DELETE | `/api/favorites/{productId}` | 登录 | 收藏（需在售，重复收藏幂等）/ 取消收藏（幂等） |
+| GET | `/api/favorites/{productId}/status` | 登录 | 查询商品是否已收藏 |
 | GET | `/api/categories` | 公开 | 分类列表 |
 | GET | `/api/products?page=&size=&categoryId=&keyword=` | 公开 | 在售商品分页 |
 | GET | `/api/products/{id}` | 公开 | 在售商品详情 |
@@ -179,16 +196,17 @@ pnpm dev
 
 打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`，需先启动后端和 Docker 基础设施。
 
-M4 前端包含：
+前端页面包含（M4 基础 + M7 用户中心）：
 
 - **商城前台**（暖橙红主题，桌面优先并支持基础窄屏布局）
   - 首页 `/`：分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
-  - 商品详情 `/products/:id`：商品信息、加购、立即购买、公开评价列表
+  - 商品详情 `/products/:id`：商品信息、加购、立即购买、收藏/取消收藏、公开评价列表
   - 登录 `/login`、注册 `/register`：登录状态保持 7 天（access token 过期自动用 refresh token 轮换；退出登录立即清除本地登录态）
   - 购物车 `/cart`：勾选、改数量、删除、清空
-  - 结算 `/checkout`：支持购物车选中项结算（`?productIds=1,2`）与立即购买（`?productId=..&quantity=..`）
-  - 我的订单 `/orders`：按状态筛选与分页，支持模拟支付、取消订单、确认收货、评价已完成的订单商品
-  - 订单详情 `/orders/:id`：状态进度、收货信息、商品明细、支付/取消/确认收货/评价操作
+  - 结算 `/checkout`：支持购物车选中项结算（`?productIds=1,2`）与立即购买（`?productId=..&quantity=..`）；自动加载常用收货地址并可切换
+  - 我的订单 `/orders`：按状态筛选与分页，支持模拟支付、取消订单、确认收货、评价已完成的订单商品、再次购买
+  - 订单详情 `/orders/:id`：状态进度、收货信息、商品明细、支付/取消/确认收货/评价、再次购买
+  - 个人中心 `/account/profile`、`/account/addresses`、`/account/favorites`：个人资料与修改密码、收货地址簿、我的收藏
 - **管理后台** `/admin`（仅 `ADMIN` 角色可访问，普通用户访问会被拦回前台）
   - `/admin/orders`：订单筛选、详情抽屉、为已支付订单发货
   - `/admin/products`：商品筛选、新增（默认下架）、编辑、单独调整库存、上下架
@@ -214,7 +232,7 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=10000 /scri
 docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scripts/order-submit.js
 ```
 
-当前自动化测试：后端 `mvn -B -ntp clean test` 共 11 个测试（权限/目录、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取），全部通过。
+当前自动化测试：后端 `mvn -B -ntp test` 共 14 个测试（权限/目录、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏），全部通过。
 
 ## 云服务器部署（当前 4C8G）与本地监控
 

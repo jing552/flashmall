@@ -134,6 +134,50 @@ export interface ProductReviewsView {
   reviews: PageResult<PublicReview>
 }
 
+export interface UserProfile {
+  id: number
+  username: string
+  nickname: string
+  role: string
+  createdAt?: string
+}
+
+export interface AddressView {
+  id: number
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+  tag?: string
+  isDefault: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface AddressPayload {
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+  tag?: string
+  isDefault?: boolean
+}
+
+export interface FavoriteView {
+  id: number
+  productId: number
+  name: string
+  categoryName?: string
+  imageUrl?: string
+  price: number
+  stock: number
+  onSale: boolean
+  createdAt?: string
+}
+
+export interface FavoriteStatusView {
+  productId: number
+  favorited: boolean
+}
+
 export interface AdminReview {
   id: number
   orderId: number

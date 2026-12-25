@@ -6,6 +6,7 @@ import { ApiError, getErrorMessage } from '../api/http'
 import { cancelOrderApi, confirmOrderApi, listOrdersApi, payOrderApi } from '../api/order'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
+import { useCartStore } from '../stores/cart'
 import { confirmDialog } from '../utils/dialog'
 import {
   formatDateTime,
@@ -20,6 +21,7 @@ const PAGE_SIZE = 5
 
 const route = useRoute()
 const router = useRouter()
+const cart = useCartStore()
 
 const statusTabs = [
   { value: '', label: '全部' },
@@ -44,6 +46,7 @@ const loading = ref(false)
 const loaded = ref(false)
 const errorMessage = ref('')
 const actingKey = ref('')
+const reorderingId = ref<number | null>(null)
 
 const reviewVisible = ref(false)
 const reviewOrderId = ref(0)
@@ -180,6 +183,38 @@ async function handleConfirm(order: OrderView) {
   }
 }
 
+async function handleReorder(order: OrderView) {
+  if (reorderingId.value !== null || actingKey.value) return
+  reorderingId.value = order.id
+  let added = 0
+  const failedNames: string[] = []
+  try {
+    for (const item of order.items) {
+      try {
+        await cart.addItem(item.productId, item.quantity)
+        added += 1
+      } catch {
+        failedNames.push(item.productName)
+      }
+    }
+    if (added === 0) {
+      ElMessage.error('商品已下架或库存不足，暂时无法再次购买')
+      return
+    }
+    if (failedNames.length > 0) {
+      ElMessage.warning({
+        message: `部分商品未能加入购物车（可能已下架或库存不足）：${failedNames.join('、')}`,
+        duration: 4500,
+      })
+    } else {
+      ElMessage.success('已重新加入购物车')
+    }
+    await router.push({ name: 'cart' })
+  } finally {
+    reorderingId.value = null
+  }
+}
+
 function openReview(order: OrderView, item: OrderItemView) {
   reviewOrderId.value = order.id
   reviewItem.value = item
@@ -288,6 +323,16 @@ async function handleReviewed() {
             </div>
             <div class="order-actions">
               <el-button round size="small" @click="goDetail(order.id)">查看详情</el-button>
+              <el-button
+                v-if="order.status === 'COMPLETED' || order.status === 'CANCELLED'"
+                round
+                size="small"
+                :loading="reorderingId === order.id"
+                :disabled="reorderingId !== null || actingKey !== ''"
+                @click="handleReorder(order)"
+              >
+                再次购买
+              </el-button>
               <template v-if="order.status === 'PENDING_PAYMENT'">
                 <el-button
                   round

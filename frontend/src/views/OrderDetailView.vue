@@ -6,12 +6,14 @@ import { ApiError, getErrorMessage } from '../api/http'
 import { cancelOrderApi, confirmOrderApi, getOrderApi, payOrderApi } from '../api/order'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
+import { useCartStore } from '../stores/cart'
 import { confirmDialog } from '../utils/dialog'
 import { formatDateTime, formatMoney, orderStatusClass, orderStatusLabel } from '../utils/format'
 import type { OrderItemView, OrderView } from '../types'
 
 const route = useRoute()
 const router = useRouter()
+const cart = useCartStore()
 
 const orderId = computed(() => Number(route.params.id))
 const order = ref<OrderView | null>(null)
@@ -19,6 +21,7 @@ const loading = ref(true)
 const errorMessage = ref('')
 const notFound = ref(false)
 const acting = ref<'' | 'pay' | 'cancel' | 'confirm'>('')
+const reordering = ref(false)
 const reviewVisible = ref(false)
 const reviewItem = ref<OrderItemView | null>(null)
 
@@ -43,6 +46,9 @@ const stepActive = computed(() => {
 })
 
 const isCancelled = computed(() => order.value?.status === 'CANCELLED')
+const canReorder = computed(
+  () => order.value?.status === 'COMPLETED' || order.value?.status === 'CANCELLED',
+)
 const totalQuantity = computed(() =>
   (order.value?.items ?? []).reduce((sum, item) => sum + item.quantity, 0),
 )
@@ -157,6 +163,38 @@ async function handleConfirm() {
   }
 }
 
+async function handleReorder() {
+  if (!order.value || reordering.value || acting.value) return
+  reordering.value = true
+  let added = 0
+  const failedNames: string[] = []
+  try {
+    for (const item of order.value.items) {
+      try {
+        await cart.addItem(item.productId, item.quantity)
+        added += 1
+      } catch {
+        failedNames.push(item.productName)
+      }
+    }
+    if (added === 0) {
+      ElMessage.error('商品已下架或库存不足，暂时无法再次购买')
+      return
+    }
+    if (failedNames.length > 0) {
+      ElMessage.warning({
+        message: `部分商品未能加入购物车（可能已下架或库存不足）：${failedNames.join('、')}`,
+        duration: 4500,
+      })
+    } else {
+      ElMessage.success('已重新加入购物车')
+    }
+    await router.push({ name: 'cart' })
+  } finally {
+    reordering.value = false
+  }
+}
+
 function openReview(item: OrderItemView) {
   reviewItem.value = item
   reviewVisible.value = true
@@ -218,7 +256,10 @@ async function handleReviewed() {
             {{ orderStatusLabel(order.status) }}
           </span>
         </div>
-        <div v-if="order.status === 'PENDING_PAYMENT' || order.status === 'SHIPPED'" class="head-actions">
+        <div
+          v-if="order.status === 'PENDING_PAYMENT' || order.status === 'SHIPPED' || canReorder"
+          class="head-actions"
+        >
           <template v-if="order.status === 'PENDING_PAYMENT'">
             <el-button round :loading="acting === 'cancel'" :disabled="acting !== ''" @click="handleCancel">
               取消订单
@@ -242,6 +283,16 @@ async function handleReviewed() {
             @click="handleConfirm"
           >
             确认收货
+          </el-button>
+          <el-button
+            v-else-if="canReorder"
+            type="primary"
+            round
+            :loading="reordering"
+            :disabled="reordering || acting !== ''"
+            @click="handleReorder"
+          >
+            再次购买
           </el-button>
         </div>
       </section>

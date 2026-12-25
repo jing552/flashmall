@@ -43,6 +43,32 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../views/OrderDetailView.vue'),
         meta: { title: '订单详情', requiresAuth: true },
       },
+      {
+        path: 'account',
+        component: () => import('../views/account/AccountView.vue'),
+        meta: { requiresAuth: true },
+        children: [
+          { path: '', redirect: { name: 'account-profile' } },
+          {
+            path: 'profile',
+            name: 'account-profile',
+            component: () => import('../views/account/AccountProfileView.vue'),
+            meta: { title: '个人资料', requiresAuth: true },
+          },
+          {
+            path: 'addresses',
+            name: 'account-addresses',
+            component: () => import('../views/account/AddressBookView.vue'),
+            meta: { title: '收货地址', requiresAuth: true },
+          },
+          {
+            path: 'favorites',
+            name: 'account-favorites',
+            component: () => import('../views/account/FavoritesView.vue'),
+            meta: { title: '我的收藏', requiresAuth: true },
+          },
+        ],
+      },
     ],
   },
   {

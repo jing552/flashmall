@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { getProductApi } from '../api/catalog'
 import { ApiError, getErrorMessage } from '../api/http'
 import { listProductReviewsApi } from '../api/review'
+import { addFavoriteApi, getFavoriteStatusApi, removeFavoriteApi } from '../api/user'
 import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
@@ -25,6 +26,8 @@ const errorMessage = ref('')
 const notFound = ref(false)
 const quantity = ref(1)
 const adding = ref(false)
+const favorited = ref(false)
+const favoriteLoading = ref(false)
 
 const reviews = ref<ProductReviewsView | null>(null)
 const reviewPage = ref(1)
@@ -65,6 +68,7 @@ async function loadProduct() {
   errorMessage.value = ''
   notFound.value = false
   product.value = null
+  favorited.value = false
   reviews.value = null
   reviewPage.value = 1
   reviewSeq += 1
@@ -80,6 +84,7 @@ async function loadProduct() {
     if (productId.value !== id) return
     product.value = data
     quantity.value = 1
+    void loadFavoriteStatus(id)
     void loadReviews(1)
   } catch (error) {
     if (productId.value !== id) return
@@ -105,11 +110,38 @@ function handleReviewPageChange(nextPage: number) {
   void loadReviews(nextPage)
 }
 
+async function loadFavoriteStatus(id: number) {
+  if (!auth.isLoggedIn) return
+  try {
+    const result = await getFavoriteStatusApi(id)
+    if (productId.value === id) favorited.value = result.favorited
+  } catch {
+    // 收藏状态获取失败不影响商品详情浏览
+  }
+}
+
 function requireLogin(): boolean {
   if (auth.isLoggedIn) return true
   ElMessage.info('请先登录后再操作')
   void router.push({ name: 'login', query: { redirect: route.fullPath } })
   return false
+}
+
+async function toggleFavorite() {
+  if (!product.value || favoriteLoading.value) return
+  if (!requireLogin()) return
+  favoriteLoading.value = true
+  try {
+    const result = favorited.value
+      ? await removeFavoriteApi(product.value.id)
+      : await addFavoriteApi(product.value.id)
+    favorited.value = result.favorited
+    ElMessage.success(favorited.value ? '已加入收藏' : '已取消收藏')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '收藏操作失败，请稍后重试'))
+  } finally {
+    favoriteLoading.value = false
+  }
 }
 
 async function addToCart() {
@@ -215,6 +247,16 @@ function buyNow() {
               @click="buyNow"
             >
               立即购买
+            </el-button>
+            <el-button
+              size="large"
+              round
+              class="action-btn favorite-btn"
+              :class="{ 'is-favorited': favorited }"
+              :loading="favoriteLoading"
+              @click="toggleFavorite"
+            >
+              {{ favorited ? '★ 已收藏' : '☆ 收藏' }}
             </el-button>
           </div>
 
@@ -406,6 +448,12 @@ function buyNow() {
 
 .action-btn {
   min-width: 150px;
+}
+
+.favorite-btn.is-favorited {
+  border-color: #f4511e;
+  background: #fff5ef;
+  color: #f4511e;
 }
 
 .detail-services {

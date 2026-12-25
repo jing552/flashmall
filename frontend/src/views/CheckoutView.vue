@@ -5,10 +5,11 @@ import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { getProductApi } from '../api/catalog'
 import { ApiError, getErrorMessage } from '../api/http'
 import { createOrderApi, getOrderSubmissionApi } from '../api/order'
+import { listAddressesApi } from '../api/user'
 import ProductImage from '../components/ProductImage.vue'
 import { useCartStore } from '../stores/cart'
 import { formatMoney } from '../utils/format'
-import type { Product } from '../types'
+import type { AddressView, Product } from '../types'
 
 interface CheckoutLine {
   productId: number
@@ -30,6 +31,8 @@ const loaded = ref(false)
 const loading = ref(true)
 const loadError = ref('')
 const submitting = ref(false)
+const addresses = ref<AddressView[]>([])
+const selectedAddressId = ref<number | null>(null)
 
 const formRef = ref<FormInstance>()
 const form = reactive({
@@ -164,7 +167,46 @@ async function load(silent = false) {
   }
 }
 
+function applyAddress(address: AddressView) {
+  selectedAddressId.value = address.id
+  form.receiverName = address.receiverName
+  form.receiverPhone = address.receiverPhone
+  form.receiverAddress = address.receiverAddress
+  formRef.value?.clearValidate()
+}
+
+function useNewAddress() {
+  selectedAddressId.value = null
+  form.receiverName = ''
+  form.receiverPhone = ''
+  form.receiverAddress = ''
+  formRef.value?.clearValidate()
+}
+
+function clearSelectedAddress() {
+  if (selectedAddressId.value !== null) selectedAddressId.value = null
+}
+
+async function loadAddresses() {
+  try {
+    addresses.value = await listAddressesApi()
+    if (
+      addresses.value.length > 0 &&
+      selectedAddressId.value === null &&
+      !form.receiverName &&
+      !form.receiverPhone &&
+      !form.receiverAddress
+    ) {
+      const preferred = addresses.value.find((item) => item.isDefault) ?? addresses.value[0]
+      applyAddress(preferred)
+    }
+  } catch {
+    addresses.value = []
+  }
+}
+
 onMounted(() => {
+  void loadAddresses()
   void load()
 })
 
@@ -306,8 +348,39 @@ async function submitOrder() {
         <section class="fm-card checkout-card">
           <div class="card-head">
             <h2>收货信息</h2>
-            <span class="muted">请填写真实有效的收货信息</span>
+            <router-link :to="{ name: 'account-addresses' }" class="manage-address">管理收货地址</router-link>
           </div>
+
+          <div v-if="addresses.length > 0" class="saved-addresses">
+            <div class="saved-title">选择已保存的收货地址</div>
+            <div class="address-options">
+              <button
+                v-for="address in addresses"
+                :key="address.id"
+                type="button"
+                class="address-option"
+                :class="{ active: selectedAddressId === address.id }"
+                @click="applyAddress(address)"
+              >
+                <span class="option-top">
+                  <strong>{{ address.receiverName }}</strong>
+                  <span>{{ address.receiverPhone }}</span>
+                  <em v-if="address.isDefault" class="option-default">默认</em>
+                  <em v-if="address.tag" class="option-tag">{{ address.tag }}</em>
+                </span>
+                <span class="option-address">{{ address.receiverAddress }}</span>
+              </button>
+              <button
+                type="button"
+                class="address-option new-option"
+                :class="{ active: selectedAddressId === null }"
+                @click="useNewAddress"
+              >
+                ＋ 使用新地址
+              </button>
+            </div>
+          </div>
+
           <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
             <el-form-item label="收货人" prop="receiverName">
               <el-input
@@ -315,6 +388,7 @@ async function submitOrder() {
                 size="large"
                 maxlength="50"
                 placeholder="请输入收货人姓名"
+                @input="clearSelectedAddress"
               />
             </el-form-item>
             <el-form-item label="联系电话" prop="receiverPhone">
@@ -323,6 +397,7 @@ async function submitOrder() {
                 size="large"
                 maxlength="20"
                 placeholder="请输入手机号或联系电话（6-20 位）"
+                @input="clearSelectedAddress"
               />
             </el-form-item>
             <el-form-item label="收货地址" prop="receiverAddress">
@@ -334,6 +409,7 @@ async function submitOrder() {
                 show-word-limit
                 resize="none"
                 placeholder="请输入省市区及详细地址"
+                @input="clearSelectedAddress"
               />
             </el-form-item>
           </el-form>
@@ -410,6 +486,125 @@ async function submitOrder() {
   margin: 0;
   font-size: 18px;
   color: #2c2320;
+}
+
+.manage-address {
+  color: #f4511e;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.manage-address:hover {
+  text-decoration: underline;
+}
+
+.saved-addresses {
+  margin-bottom: 18px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #fffaf7;
+  border: 1px solid #f4e7de;
+}
+
+.saved-title {
+  margin-bottom: 10px;
+  color: #7c716a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.address-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.address-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #f0e2d8;
+  border-radius: 12px;
+  background: #fff;
+  color: #5c4a40;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.address-option:hover {
+  border-color: #f6a37f;
+}
+
+.address-option.active {
+  border-color: #f4511e;
+  background: #fff4ee;
+  box-shadow: inset 0 0 0 1px #f4511e;
+}
+
+.option-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.option-top strong {
+  color: #2c2320;
+  font-size: 13px;
+}
+
+.option-top span {
+  color: #8a7f78;
+  font-size: 12px;
+}
+
+.option-default,
+.option-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.option-default {
+  background: linear-gradient(135deg, #ff7a2f, #f4511e);
+  color: #fff;
+}
+
+.option-tag {
+  background: #fff0e7;
+  color: #d9531e;
+}
+
+.option-address {
+  color: #6f645d;
+  font-size: 12px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.new-option {
+  align-items: center;
+  justify-content: center;
+  min-height: 62px;
+  border-style: dashed;
+  color: #d9531e;
+  font-weight: 700;
+}
+
+@media (max-width: 620px) {
+  .address-options {
+    grid-template-columns: 1fr;
+  }
 }
 
 .checkout-line {

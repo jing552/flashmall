@@ -68,7 +68,11 @@ async function handleLogout() {
 
 function handleUserCommand(command: string | number | object) {
   const value = String(command)
-  if (value === 'orders') {
+  if (value === 'account') {
+    router.push({ name: 'account-profile' })
+  } else if (value === 'favorites') {
+    router.push({ name: 'account-favorites' })
+  } else if (value === 'orders') {
     router.push({ name: 'orders' })
   } else if (value === 'cart') {
     router.push({ name: 'cart' })
@@ -150,7 +154,9 @@ function handleUserCommand(command: string | number | object) {
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="orders">我的订单</el-dropdown-item>
+                <el-dropdown-item command="account">个人中心</el-dropdown-item>
+                <el-dropdown-item command="favorites">我的收藏</el-dropdown-item>
+                <el-dropdown-item command="orders" divided>我的订单</el-dropdown-item>
                 <el-dropdown-item command="cart">购物车</el-dropdown-item>
                 <el-dropdown-item v-if="auth.isAdmin" command="admin" divided>管理后台</el-dropdown-item>
                 <el-dropdown-item command="logout" :divided="!auth.isAdmin">退出登录</el-dropdown-item>

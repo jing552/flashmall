@@ -141,6 +141,25 @@
   3. 本地监控配置 `deploy/monitoring/prometheus.yml` 的 target 已指向云端 `47.115.218.199:80`；Compose、Grafana provisioning/dashboard JSON 与 YAML 已校验。Docker Hub 直连受限，Compose 支持 `MONITORING_REGISTRY`（`${MONITORING_REGISTRY:-docker.io}`）切换镜像源；2026-12-25 使用 `MONITORING_REGISTRY=docker.m.daocloud.io` 后本地 Prometheus v2.53.0 + Grafana 11.1.0 实际启动成功：Prometheus 目标 `flashmall-backend` 为 UP（抓取 `http://47.115.218.199:80/actuator/prometheus`），900 个 HTTP 延迟直方图序列有数据；Grafana 自动加载 Prometheus 数据源与「FlashMall 高并发总览」（10 个面板）。
   4. 演示地址：`http://47.115.218.199`（当前为 HTTP；如需 HTTPS 或自定义域名，可在宝塔/nginx 中绑定域名并申请证书）。
 
+## 2026-12-25：M7 用户中心增强包
+
+在性能目标暂缓后，按用户选择扩展“用户中心增强包”，涉及后端、数据库与前端：
+
+- **数据库（Flyway V3）**：新增 `user_addresses`（用户收货地址，`tag` 标签、`is_default` 默认标记，按用户查询索引）与 `product_favorites`（用户商品收藏，唯一约束 `(user_id, product_id)` 防重复收藏）。
+- **个人资料与密码**：
+  - `GET/PUT /api/user/profile`：返回用户名、昵称、角色与注册时间；昵称 1–50 字符，保存后前端通过 `/api/auth/me` 同步顶部昵称与本地缓存。
+  - `PUT /api/user/password`：校验原密码（BCrypt），新密码 6–64 位且不能与原密码相同；修改成功后前端清除本地登录态并跳转登录页使用新密码重新登录（当前会话退出登录接口会吊销 refresh token）。
+- **收货地址簿**：
+  - `/api/user/addresses` 完整 CRUD + `/{id}/default` 设为默认；所有操作校验归属，他人地址一律返回 404“收货地址不存在”；单用户最多 20 个地址，首个地址自动默认，设置/编辑默认时清除其它默认；参数校验与下单收货信息保持一致。
+  - 前端 `/account/addresses` 卡片管理（默认/标签徽标、设为默认、编辑、删除确认、新增/编辑弹窗）。
+  - 结算页加载常用地址并自动选中默认地址回填收货表单，可切换地址、点击“使用新地址”或跳转地址管理；手动修改输入框时取消选中，不改变原有下单契约。
+- **商品收藏 / 心愿单**：
+  - `GET /api/favorites?page=&size=` 分页返回商品当前名称、分类、图片、价格、Redis 当前库存与在售状态；`POST/DELETE /api/favorites/{productId}` 幂等收藏/取消；`GET /api/favorites/{productId}/status` 查询状态；仅允许收藏在售商品。
+  - 前端商品详情新增「☆ 收藏 / ★ 已收藏」按钮；个人中心 `/account/favorites` 卡片网格展示、支持分页、查看详情、加入购物车（更新购物车角标）与取消收藏，已下架/缺货商品禁用加购并提示。
+- **再次购买**：订单列表与订单详情对已完成/已取消订单展示「再次购买」，前端按订单商品逐项调用购物车接口（跳过已下架/库存不足项并提示），成功/部分成功后跳转购物车。
+- **导航**：顶部用户下拉新增「个人中心」「我的收藏」；个人中心 `/account` 含左侧用户信息与三栏菜单（个人资料/收货地址/我的收藏），窄屏自动改为顶部菜单。
+- **验证**：新增 `UserCenterIntegrationTest` 3 个集成测试覆盖资料/密码、地址簿（默认切换/校验/上限 20/越权）、收藏（幂等、列表字段、状态、权限、下架限制）；全量 14 个测试通过；前端 `pnpm build` 通过；云端已部署新 jar 与前端并执行 Flyway V3，云端 API E2E 通过；本地浏览器实测个人资料改名、地址新增默认、详情页收藏、收藏页加购、结算页自动带出默认地址、取消订单后再次购买加入购物车。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -151,4 +170,5 @@
 | M3 核心后端 | 数据模型、迁移、用户/商品/库存/购物车/订单/支付/评价 API | 完成 |
 | M4 最小前端 | 用户端核心页面 + 最小后台 | 完成 |
 | M5 高并发加固 | 缓存、防超卖、幂等、MQ、限流、监控 | 完成（本机基线；云服务器复测归入 M6） |
-| M6 压测与收尾 | k6/JMeter、Prometheus/Grafana、云服务器（4C8G）复测、文档 | 进行中（4C8G 已部署并通过云端 E2E；云端基线已记录，10k/2k 目标待独立压测机/升配后复测） |
+| M6 压测与收尾 | k6/JMeter、Prometheus/Grafana、云服务器（4C8G）复测、文档 | 进行中（4C8G 已部署并通过云端 E2E；云端基线已记录，10k/2k 目标待独立压测机/升配后复测；本地 Prometheus/Grafana 已启动验证） |
+| M7 用户中心增强包 | 个人资料/密码、收货地址簿、商品收藏、再次购买、结算页地址联动 | 完成（已部署云端并验证） |
