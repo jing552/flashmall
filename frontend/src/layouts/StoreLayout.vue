@@ -129,6 +129,8 @@ watch(
   () => route.fullPath,
   () => {
     if (route.name === 'home') {
+      searchText.value = ''
+    } else if (route.name === 'search') {
       const keyword = typeof route.query.keyword === 'string' ? route.query.keyword.trim() : ''
       searchText.value = keyword
       if (keyword) {
@@ -187,7 +189,7 @@ function submitSearch() {
     recordSearch(keyword)
   }
   searchFocused.value = false
-  router.push({ name: 'home', query: keyword ? { keyword } : {} })
+  router.push({ name: 'search', query: keyword ? { keyword } : {} })
 }
 
 function searchByKeyword(term: string) {
@@ -195,7 +197,7 @@ function searchByKeyword(term: string) {
   searchHistory.value = rememberSearchHistory(term)
   recordSearch(term)
   searchFocused.value = false
-  router.push({ name: 'home', query: { keyword: term } })
+  router.push({ name: 'search', query: { keyword: term } })
 }
 
 function handleClearHistory() {
@@ -205,12 +207,8 @@ function handleClearHistory() {
 
 function handleClear() {
   searchText.value = ''
-  if (route.name === 'home' && typeof route.query.keyword === 'string') {
-    const query: Record<string, string> = {}
-    if (typeof route.query.categoryId === 'string') {
-      query.categoryId = route.query.categoryId
-    }
-    router.push({ name: 'home', query })
+  if (route.name === 'search') {
+    router.push({ name: 'home' })
   }
 }
 

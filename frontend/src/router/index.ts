@@ -26,6 +26,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '销量榜' },
       },
       {
+        path: 'search',
+        name: 'search',
+        component: () => import('../views/SearchResultsView.vue'),
+        meta: { title: '搜索结果' },
+      },
+      {
         path: 'messages',
         name: 'messages',
         component: () => import('../views/MessagesView.vue'),
@@ -221,6 +227,13 @@ function homeForRole(role: string | undefined): string {
 }
 
 router.beforeEach(async (to) => {
+  if (
+    to.name === 'home' &&
+    typeof to.query.keyword === 'string' &&
+    to.query.keyword.trim().length > 0
+  ) {
+    return { name: 'search', query: { keyword: to.query.keyword.trim() } }
+  }
   const auth = useAuthStore()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
     return { name: 'login', query: { redirect: to.fullPath } }

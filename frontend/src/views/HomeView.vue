@@ -112,8 +112,6 @@ const activeCategoryId = computed<number | null>(() => {
   return Number.isInteger(value) && value > 0 ? value : null
 })
 
-const keyword = computed(() => (typeof route.query.keyword === 'string' ? route.query.keyword.trim() : ''))
-
 const page = computed(() => {
   const value = Number(route.query.page)
   return Number.isInteger(value) && value > 0 ? value : 1
@@ -141,7 +139,6 @@ const activeCategory = computed(
 )
 
 const heading = computed(() => {
-  if (keyword.value) return `“${keyword.value}” 的搜索结果`
   if (activeCategory.value) return activeCategory.value.name
   return '精选好物'
 })
@@ -150,7 +147,6 @@ const hasAnyFilter = computed(
   () =>
     Boolean(
       activeCategoryId.value ||
-        keyword.value ||
         sort.value !== 'default' ||
         minPrice.value !== null ||
         maxPrice.value !== null ||
@@ -170,7 +166,6 @@ const hasToolbarFilter = computed(
 const isDefaultLanding = computed(
   () =>
     activeCategoryId.value === null &&
-    !keyword.value &&
     page.value === 1 &&
     sort.value === 'default' &&
     minPrice.value === null &&
@@ -240,7 +235,6 @@ async function loadProducts() {
       page: page.value,
       size: PAGE_SIZE,
       ...(activeCategoryId.value ? { categoryId: activeCategoryId.value } : {}),
-      ...(keyword.value ? { keyword: keyword.value } : {}),
       ...(sort.value !== 'default' ? { sort: sort.value } : {}),
       ...(minPrice.value !== null ? { minPrice: minPrice.value } : {}),
       ...(maxPrice.value !== null ? { maxPrice: maxPrice.value } : {}),
@@ -302,7 +296,6 @@ function updateQuery(patch: HomeQueryPatch) {
   const nextInStockOnly = patch.inStockOnly !== undefined ? patch.inStockOnly : inStockOnly.value
   const query: Record<string, string> = {}
   if (nextCategoryId) query.categoryId = String(nextCategoryId)
-  if (keyword.value) query.keyword = keyword.value
   if (nextSort !== 'default') query.sort = nextSort
   if (nextMinPrice !== null) query.minPrice = String(nextMinPrice)
   if (nextMaxPrice !== null) query.maxPrice = String(nextMaxPrice)
