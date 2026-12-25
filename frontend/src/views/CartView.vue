@@ -59,7 +59,7 @@ async function handleQuantityChange(item: CartItemView, raw: number | undefined)
   try {
     await cart.updateItem(item.productId, value)
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '修改数量失败'))
+    ElMessage.error(getErrorMessage(error, '修改数量失败，请稍后重试'))
     await cart.fetchCart().catch(() => undefined)
   } finally {
     updatingId.value = null
@@ -75,7 +75,7 @@ async function handleRemove(item: CartItemView) {
     await cart.removeItem(item.productId)
     ElMessage.success('商品已删除')
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '删除失败，请稍后重试'))
+    ElMessage.error(getErrorMessage(error, '移除商品失败，请稍后重试'))
     await reloadCart()
   } finally {
     removingId.value = null
@@ -91,7 +91,7 @@ async function handleClear() {
     await cart.clear()
     ElMessage.success('购物车已清空')
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '清空购物车失败'))
+    ElMessage.error(getErrorMessage(error, '清空购物车失败，请稍后重试'))
     await reloadCart()
   } finally {
     clearing.value = false

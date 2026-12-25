@@ -44,19 +44,19 @@ const form = reactive({
 const rules: FormRules = {
   receiverName: [
     { required: true, whitespace: true, message: '请输入收货人姓名', trigger: 'blur' },
-    { max: 50, message: '收货人不能超过 50 个字符', trigger: 'blur' },
+    { max: 50, message: '收货人姓名不能超过 50 个字符，请精简一下', trigger: 'blur' },
   ],
   receiverPhone: [
     { required: true, message: '请输入联系电话', trigger: 'blur' },
     {
       pattern: /^[0-9+\- ]{6,20}$/,
-      message: '联系电话需为 6-20 位数字、+、- 或空格',
+      message: '请填写正确的联系电话（6-20 位数字、+、- 或空格）',
       trigger: 'blur',
     },
   ],
   receiverAddress: [
     { required: true, whitespace: true, message: '请输入收货地址', trigger: 'blur' },
-    { max: 255, message: '收货地址不能超过 255 个字符', trigger: 'blur' },
+    { max: 255, message: '收货地址不能超过 255 个字符，请精简一下', trigger: 'blur' },
   ],
 }
 
@@ -123,13 +123,13 @@ async function load(silent = false) {
     if (route.query.productId !== undefined) {
       const id = Number(route.query.productId)
       if (!Number.isInteger(id) || id <= 0) {
-        throw new Error('商品不存在或已下架')
+        throw new Error('商品信息有变化，请刷新后重试')
       }
       let product: Product
       try {
         product = await getProductApi(id)
       } catch (error) {
-        throw new Error(getErrorMessage(error, '商品不存在或已下架'))
+        throw new Error(getErrorMessage(error, '商品信息有变化，请刷新后重试'))
       }
       const quantity = Math.min(parsePositiveInt(route.query.quantity, 1), 9999)
       let invalidReason = ''

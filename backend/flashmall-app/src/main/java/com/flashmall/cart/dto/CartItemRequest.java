@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotNull;
 public record CartItemRequest(
         @NotNull(message = "请选择商品") Long productId,
         @NotNull(message = "请填写购买数量")
-        @Min(value = 1, message = "购买数量至少为 1 件")
+        @Min(value = 1, message = "请至少购买 1 件")
         @Max(value = 9999, message = "购买数量过多，请减少后再试")
         Integer quantity) {
 }

@@ -29,7 +29,7 @@ const rules: FormRules = {
   ],
   content: [
     { required: true, whitespace: true, message: '请填写评价内容', trigger: 'blur' },
-    { max: 500, message: '评价内容不能超过 500 个字符', trigger: 'blur' },
+    { max: 500, message: '评价内容不能超过 500 个字符，请精简一下', trigger: 'blur' },
   ],
 }
 
@@ -64,7 +64,7 @@ async function submit() {
     emit('submitted')
     emit('update:modelValue', false)
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '评价提交失败'))
+    ElMessage.error(getErrorMessage(error, '评价提交失败，请稍后重试'))
   } finally {
     submitting.value = false
   }

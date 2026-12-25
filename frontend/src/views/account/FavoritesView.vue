@@ -79,11 +79,11 @@ async function handleRemove(item: FavoriteView) {
 async function handleAddToCart(item: FavoriteView) {
   if (actingKey.value) return
   if (!item.onSale) {
-    ElMessage.warning('该商品已下架')
+    ElMessage.warning('该商品已下架，请看看其他好物吧')
     return
   }
   if (item.stock <= 0) {
-    ElMessage.warning('该商品暂时缺货')
+    ElMessage.warning('该商品暂时缺货，请稍后再来看看')
     return
   }
   actingKey.value = `cart-${item.productId}`

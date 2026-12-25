@@ -21,7 +21,7 @@ const savingProfile = ref(false)
 const nicknameRules: FormRules = {
   nickname: [
     { required: true, whitespace: true, message: '请输入昵称', trigger: 'blur' },
-    { max: 50, message: '昵称不能超过 50 个字符', trigger: 'blur' },
+    { max: 50, message: '昵称不能超过 50 个字符，请精简一下', trigger: 'blur' },
   ],
 }
 
@@ -32,13 +32,13 @@ const passwordRules: FormRules = {
   oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
   newPassword: [
     { required: true, message: '请输入新密码', trigger: 'blur' },
-    { min: 6, max: 64, message: '新密码长度需为 6-64 个字符', trigger: 'blur' },
+    { min: 6, max: 64, message: '新密码请设置为 6-64 个字符', trigger: 'blur' },
   ],
   confirmPassword: [
     {
       validator: (_rule, value, callback) => {
         if (!value) callback(new Error('请再次输入新密码'))
-        else if (value !== passwordForm.newPassword) callback(new Error('两次输入的新密码不一致'))
+        else if (value !== passwordForm.newPassword) callback(new Error('两次输入的新密码不一致，请重新核对'))
         else callback()
       },
       trigger: 'blur',

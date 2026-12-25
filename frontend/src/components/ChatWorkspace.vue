@@ -200,7 +200,7 @@ async function sendMessage() {
     return
   }
   if (content.length > 1000) {
-    ElMessage.warning('消息内容不能超过 1000 个字符')
+    ElMessage.warning('消息内容不能超过 1000 个字符，请精简后再发送')
     return
   }
   sending.value = true

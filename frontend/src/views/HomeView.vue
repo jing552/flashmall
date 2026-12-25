@@ -423,7 +423,7 @@ function applyPriceFilter() {
     return
   }
   if (min !== null && max !== null && min > max) {
-    ElMessage.warning('最低价不能高于最高价')
+    ElMessage.warning('最低价不能高于最高价，请重新设置')
     return
   }
   if (min === minPrice.value && max === maxPrice.value) return
@@ -486,7 +486,7 @@ async function quickAdd(product: Product) {
     await cart.addItem(product.id, 1)
     ElMessage.success(`已将「${product.name}」加入购物车`)
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '加入购物车失败'))
+    ElMessage.error(getErrorMessage(error, '加入购物车失败，请稍后重试'))
     if (error instanceof ApiError && error.status === 409) {
       void loadProducts()
       void loadHotProducts()

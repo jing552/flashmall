@@ -155,7 +155,7 @@ async function handleCancel(order: OrderView) {
     ElMessage.success('订单已取消')
     await loadOrders()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '取消订单失败'))
+    ElMessage.error(getErrorMessage(error, '取消订单失败，请稍后重试'))
     if (error instanceof ApiError && error.status === 409) await loadOrders()
   } finally {
     actingKey.value = ''
@@ -176,7 +176,7 @@ async function handleConfirm(order: OrderView) {
     ElMessage.success('确认收货成功')
     await loadOrders()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '确认收货失败'))
+    ElMessage.error(getErrorMessage(error, '确认收货失败，请稍后重试'))
     if (error instanceof ApiError && error.status === 409) await loadOrders()
   } finally {
     actingKey.value = ''
@@ -198,12 +198,12 @@ async function handleReorder(order: OrderView) {
       }
     }
     if (added === 0) {
-      ElMessage.error('商品已下架或库存不足，暂时无法再次购买')
+      ElMessage.error('商品已下架或暂时缺货，请稍后再试')
       return
     }
     if (failedNames.length > 0) {
       ElMessage.warning({
-        message: `部分商品未能加入购物车（可能已下架或库存不足）：${failedNames.join('、')}`,
+        message: `部分商品暂时无法购买（可能已下架或库存不足）：${failedNames.join('、')}，其余商品已加入购物车，请前往购物车确认`,
         duration: 4500,
       })
     } else {

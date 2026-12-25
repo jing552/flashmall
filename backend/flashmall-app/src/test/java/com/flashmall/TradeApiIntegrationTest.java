@@ -122,9 +122,9 @@ class TradeApiIntegrationTest extends ApiTestSupport {
                 Map.of("productId", keyboardId, "quantity", 9));
         expectError(put("/api/cart/items/" + mouseId), userToken, 409, 40900,
                 "「无线鼠标」库存不足，请减少购买数量后再试", Map.of("quantity", 6));
-        expectError(put("/api/cart/items/" + mouseId), userToken, 400, 40000, "购买数量至少为 1 件",
+        expectError(put("/api/cart/items/" + mouseId), userToken, 400, 40000, "请至少购买 1 件",
                 Map.of("quantity", 0));
-        expectError(post("/api/cart/items"), userToken, 404, 40400, "商品不存在",
+        expectError(post("/api/cart/items"), userToken, 404, 40400, "商品不存在，请刷新后重试",
                 Map.of("productId", 99999999L, "quantity", 1));
         expectOk(delete("/api/cart/items/" + mouseId), userToken, null, 200);
         assertThat(okData(get("/api/cart"), userToken, null).get("items")).hasSize(1);

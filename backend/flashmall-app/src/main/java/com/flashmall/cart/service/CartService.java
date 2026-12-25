@@ -161,10 +161,10 @@ public class CartService {
     private Product requireOnSaleProduct(Long productId) {
         Product product = productMapper.selectById(productId);
         if (product == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "商品不存在");
+            throw new BusinessException(ErrorCode.NOT_FOUND, "商品不存在，请刷新后重试");
         }
         if (!ProductStatus.ON_SALE.name().equals(product.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFLICT, "商品已下架");
+            throw new BusinessException(ErrorCode.CONFLICT, "商品已下架，请选择其他商品");
         }
         return product;
     }

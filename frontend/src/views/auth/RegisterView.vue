@@ -24,14 +24,14 @@ const rules: FormRules = {
     { required: true, message: '请输入用户名', trigger: 'blur' },
     {
       pattern: /^[A-Za-z0-9_]{3,30}$/,
-      message: '用户名需为 3-30 位字母、数字或下划线',
+      message: '用户名请设置为 3-30 位字母、数字或下划线',
       trigger: 'blur',
     },
   ],
-  nickname: [{ max: 50, message: '昵称不能超过 50 个字符', trigger: 'blur' }],
+  nickname: [{ max: 50, message: '昵称不能超过 50 个字符，请精简一下', trigger: 'blur' }],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
-    { min: 6, max: 64, message: '密码长度需为 6-64 个字符', trigger: 'blur' },
+    { min: 6, max: 64, message: '密码请设置为 6-64 个字符', trigger: 'blur' },
   ],
   confirmPassword: [
     {
@@ -39,7 +39,7 @@ const rules: FormRules = {
         if (!value) {
           callback(new Error('请再次输入密码'))
         } else if (value !== form.password) {
-          callback(new Error('两次输入的密码不一致'))
+          callback(new Error('两次输入的密码不一致，请重新核对'))
         } else {
           callback()
         }

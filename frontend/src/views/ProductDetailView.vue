@@ -158,7 +158,7 @@ async function addToCart() {
     await cart.addItem(product.value.id, quantity.value)
     ElMessage.success(`已将 ${quantity.value} 件「${product.value.name}」加入购物车`)
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '加入购物车失败'))
+    ElMessage.error(getErrorMessage(error, '加入购物车失败，请稍后重试'))
     if (error instanceof ApiError && error.status === 409) {
       void loadProduct()
     }
