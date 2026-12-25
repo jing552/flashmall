@@ -7,7 +7,7 @@ import { listCheckoutCouponsApi } from '../api/coupon'
 import { ApiError, getErrorMessage } from '../api/http'
 import { createOrderApi, getOrderSubmissionApi } from '../api/order'
 import { getSeckillActivityApi } from '../api/seckill'
-import { listAddressesApi } from '../api/user'
+import { createAddressApi, listAddressesApi } from '../api/user'
 import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
@@ -291,6 +291,39 @@ function clearSelectedAddress() {
   if (selectedAddressId.value !== null) selectedAddressId.value = null
 }
 
+async function saveNewAddressToBook(): Promise<boolean> {
+  const receiverName = form.receiverName.trim()
+  const receiverPhone = form.receiverPhone.trim()
+  const receiverAddress = form.receiverAddress.trim()
+  if (!receiverName || !receiverPhone || !receiverAddress) return true
+  if (selectedAddressId.value !== null) return true
+  const exists = addresses.value.some(
+    (item) =>
+      item.receiverName === receiverName &&
+      item.receiverPhone === receiverPhone &&
+      item.receiverAddress === receiverAddress,
+  )
+  if (exists) return true
+  try {
+    const created = await createAddressApi({
+      receiverName,
+      receiverPhone,
+      receiverAddress,
+      isDefault: addresses.value.length === 0,
+    })
+    addresses.value = [
+      created,
+      ...addresses.value.map((item) =>
+        created.isDefault ? { ...item, isDefault: false } : item,
+      ),
+    ]
+    selectedAddressId.value = created.id
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function loadAddresses() {
   try {
     addresses.value = await listAddressesApi()
@@ -363,6 +396,7 @@ async function submitOrder() {
       },
       ensureIdempotencyKey(),
     )
+    const addressSaved = await saveNewAddressToBook()
     let orderId = typeof submission.id === 'number' ? submission.id : null
     if (orderId === null) {
       orderId = await waitForOrderCreation(submission.orderNo)
@@ -370,12 +404,18 @@ async function submitOrder() {
     if (orderId === null) {
       pendingIdempotencyKey = ''
       ElMessage.warning({ message: '订单处理中，请稍后在「我的订单」查看', duration: 4000 })
+      if (!addressSaved) {
+        ElMessage.warning({ message: '新地址暂未保存到地址簿，请稍后在个人中心手动添加', duration: 4000 })
+      }
       cart.fetchCart().catch(() => undefined)
       await router.replace({ name: 'orders' })
       return
     }
     pendingIdempotencyKey = ''
     ElMessage.success({ message: '下单成功，请在 30 分钟内支付', duration: 3000 })
+    if (!addressSaved) {
+      ElMessage.warning({ message: '新地址暂未保存到地址簿，请稍后在个人中心手动添加', duration: 4000 })
+    }
     cart.fetchCart().catch(() => undefined)
     await router.replace({ name: 'order-detail', params: { id: String(orderId) } })
   } catch (error) {
@@ -523,6 +563,7 @@ async function submitOrder() {
             <h2>收货信息</h2>
             <router-link :to="{ name: 'account-addresses' }" class="manage-address">管理收货地址</router-link>
           </div>
+          <p class="address-save-tip">填写的新地址会在下单后自动保存到地址簿，下次可直接选择。</p>
 
           <div v-if="addresses.length > 0" class="saved-addresses">
             <div class="saved-title">选择已保存的收货地址</div>
@@ -684,6 +725,13 @@ async function submitOrder() {
 
 .manage-address:hover {
   text-decoration: underline;
+}
+
+.address-save-tip {
+  margin: -4px 0 12px;
+  color: #a39891;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .saved-addresses {
