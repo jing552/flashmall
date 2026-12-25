@@ -6,6 +6,7 @@ import type {
   OrderView,
   PageResult,
   Product,
+  SellerView,
 } from '../types'
 import { apiRequest } from './http'
 
@@ -129,4 +130,24 @@ export function adminDeleteReviewReplyApi(id: number): Promise<AdminReview> {
 
 export function adminDashboardOverviewApi(): Promise<DashboardOverview> {
   return apiRequest<DashboardOverview>({ url: '/admin/dashboard/overview', method: 'get' })
+}
+
+export interface SellerCreatePayload {
+  username: string
+  password: string
+  nickname?: string
+  shopName: string
+  description?: string
+}
+
+export function adminListSellersApi(params: {
+  page: number
+  size: number
+  keyword?: string
+}): Promise<PageResult<SellerView>> {
+  return apiRequest<PageResult<SellerView>>({ url: '/admin/sellers', method: 'get', params })
+}
+
+export function adminCreateSellerApi(data: SellerCreatePayload): Promise<SellerView> {
+  return apiRequest<SellerView>({ url: '/admin/sellers', method: 'post', data })
 }

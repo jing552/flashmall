@@ -73,7 +73,7 @@ async function submit() {
     await auth.register(payload)
     ElMessage.success('注册成功，请登录')
     await router.replace({
-      name: 'login',
+      name: 'login-buyer',
       query: { username: form.username.trim(), ...redirectQuery.value },
     })
   } catch (error) {
@@ -110,7 +110,7 @@ async function submit() {
           <h2>创建账号</h2>
           <p>
             已有账号？
-            <router-link :to="{ name: 'login', query: redirectQuery }" class="auth-link">
+            <router-link :to="{ name: 'login-buyer', query: redirectQuery }" class="auth-link">
               直接登录
             </router-link>
           </p>

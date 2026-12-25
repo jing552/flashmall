@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@stomp/stompjs": "^7.5.0",
     "axios": "^1.23.0",
     "element-plus": "^2.14.10",
     "pinia": "^4.1.1",

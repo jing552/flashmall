@@ -100,7 +100,7 @@ async function savePassword() {
     passwordForm.newPassword = ''
     passwordForm.confirmPassword = ''
     await auth.logout()
-    await router.replace({ name: 'login', query: username ? { username } : {} })
+    await router.replace({ name: 'login-buyer', query: username ? { username } : {} })
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '修改密码失败，请稍后重试'))
   } finally {

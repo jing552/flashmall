@@ -122,8 +122,31 @@ public class ReviewService {
     @Transactional(readOnly = true)
     public PageResult<ReviewView> adminPage(long page, long size, Long productId, Integer rating,
                                             String keyword, Boolean replied) {
+        LambdaQueryWrapper<Review> query = reviewQuery(productId, rating, keyword, replied);
+        Page<Review> result = reviewMapper.selectPage(new Page<>(page, size), query);
+        return toAdminPage(result, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ReviewView> sellerPage(Long shopId, long page, long size, Long productId, Integer rating,
+                                             String keyword, Boolean replied) {
+        List<Long> ownedProductIds = productMapper.selectList(Wrappers.<Product>lambdaQuery()
+                        .select(Product::getId)
+                        .eq(Product::getShopId, shopId)).stream()
+                .map(Product::getId)
+                .toList();
+        if (ownedProductIds.isEmpty() || (productId != null && !ownedProductIds.contains(productId))) {
+            return new PageResult<>(List.of(), 0L, page, size);
+        }
+        LambdaQueryWrapper<Review> query = reviewQuery(productId, rating, keyword, replied)
+                .in(Review::getProductId, productId != null ? List.of(productId) : ownedProductIds);
+        Page<Review> result = reviewMapper.selectPage(new Page<>(page, size), query);
+        return toAdminPage(result, page, size);
+    }
+
+    private LambdaQueryWrapper<Review> reviewQuery(Long productId, Integer rating, String keyword, Boolean replied) {
         String normalizedKeyword = keyword == null ? "" : keyword.trim();
-        LambdaQueryWrapper<Review> query = Wrappers.<Review>lambdaQuery()
+        return Wrappers.<Review>lambdaQuery()
                 .eq(productId != null, Review::getProductId, productId)
                 .eq(rating != null, Review::getRating, rating)
                 .isNotNull(Boolean.TRUE.equals(replied), Review::getRepliedAt)
@@ -134,7 +157,9 @@ public class ReviewService {
                         .like(Review::getReplyContent, normalizedKeyword))
                 .orderByDesc(Review::getCreatedAt)
                 .orderByDesc(Review::getId);
-        Page<Review> result = reviewMapper.selectPage(new Page<>(page, size), query);
+    }
+
+    private PageResult<ReviewView> toAdminPage(Page<Review> result, long page, long size) {
         if (result.getRecords().isEmpty()) {
             return new PageResult<>(List.of(), result.getTotal(), page, size);
         }
@@ -153,11 +178,19 @@ public class ReviewService {
 
     @Transactional
     public ReviewView reply(Long reviewId, Long adminId, ReplyReviewRequest request) {
-        Review review = requireReview(reviewId);
+        return applyReply(requireReview(reviewId), adminId, request);
+    }
+
+    @Transactional
+    public ReviewView replyForShop(Long shopId, Long reviewId, Long actorId, ReplyReviewRequest request) {
+        return applyReply(requireReviewForShop(shopId, reviewId), actorId, request);
+    }
+
+    private ReviewView applyReply(Review review, Long actorId, ReplyReviewRequest request) {
         LocalDateTime now = LocalDateTime.now();
         review.setReplyContent(request.content().trim());
         review.setRepliedAt(now);
-        review.setRepliedBy(adminId);
+        review.setRepliedBy(actorId);
         review.setUpdatedAt(now);
         reviewMapper.updateById(review);
         return adminView(review);
@@ -165,9 +198,17 @@ public class ReviewService {
 
     @Transactional
     public ReviewView deleteReply(Long reviewId) {
-        Review review = requireReview(reviewId);
+        return clearReply(requireReview(reviewId));
+    }
+
+    @Transactional
+    public ReviewView deleteReplyForShop(Long shopId, Long reviewId) {
+        return clearReply(requireReviewForShop(shopId, reviewId));
+    }
+
+    private ReviewView clearReply(Review review) {
         reviewMapper.update(null, Wrappers.<Review>lambdaUpdate()
-                .eq(Review::getId, reviewId)
+                .eq(Review::getId, review.getId())
                 .set(Review::getReplyContent, null)
                 .set(Review::getRepliedAt, null)
                 .set(Review::getRepliedBy, null)
@@ -181,6 +222,15 @@ public class ReviewService {
     private Review requireReview(Long reviewId) {
         Review review = reviewMapper.selectById(reviewId);
         if (review == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "评价不存在");
+        }
+        return review;
+    }
+
+    private Review requireReviewForShop(Long shopId, Long reviewId) {
+        Review review = requireReview(reviewId);
+        Product product = productMapper.selectById(review.getProductId());
+        if (product == null || shopId == null || !shopId.equals(product.getShopId())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "评价不存在");
         }
         return review;

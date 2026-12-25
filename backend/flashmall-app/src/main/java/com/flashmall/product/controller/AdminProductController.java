@@ -9,9 +9,12 @@ import com.flashmall.product.dto.ProductUpdateRequest;
 import com.flashmall.product.service.ProductService;
 import com.flashmall.product.vo.InventoryView;
 import com.flashmall.product.vo.ProductView;
+import com.flashmall.shop.service.ShopService;
+import com.flashmall.user.security.AuthenticatedUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -29,9 +32,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminProductController {
 
     private final ProductService productService;
+    private final ShopService shopService;
 
-    public AdminProductController(ProductService productService) {
+    public AdminProductController(ProductService productService, ShopService shopService) {
         this.productService = productService;
+        this.shopService = shopService;
     }
 
     @GetMapping
@@ -46,8 +51,10 @@ public class AdminProductController {
     }
 
     @PostMapping
-    public ApiResponse<ProductView> create(@Valid @RequestBody ProductCreateRequest request) {
-        return ApiResponse.ok(productService.create(request));
+    public ApiResponse<ProductView> create(@AuthenticationPrincipal AuthenticatedUser currentUser,
+                                           @Valid @RequestBody ProductCreateRequest request) {
+        Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
+        return ApiResponse.ok(productService.create(request, shopId));
     }
 
     @GetMapping("/{id}")

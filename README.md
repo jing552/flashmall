@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M7 用户中心 + M8 商城展示体验 + M9 评价回复与运营后台已完成并部署到云端**（个人中心/收藏/地址与再次购买；首页 Banner、专题、热销、筛选与销量；管理员评价回复、近 7 日销售看板与待处理事项）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端验证，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
+> 当前阶段：**M7 用户中心 + M8 商城展示体验 + M9 评价回复与运营后台 + M10 多卖家与实时聊天已完成并部署到云端**（个人中心/收藏/地址与再次购买；首页 Banner、专题、热销、筛选与销量；评价回复、近 7 日销售看板；买家/卖家双登录入口、多店铺商品与评价隔离、WebSocket STOMP 实时聊天）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端验证，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
 
 ## 在线演示
 
@@ -47,6 +47,34 @@
   - 热销商品 Top 5：按累计销量排序，展示价格、库存、在售状态；商品与评价概况：在售/下架、缺货、低库存（≤10 件）、评价回复率、已回复/待回复与平均评分。
   - 后端聚合接口 `GET /api/admin/dashboard/overview` 单次返回全部看板数据，仅 `ADMIN` 可访问，不做缓存以保证后台读到的运营数据尽量实时。
 - **权限与错误处理**：新增 `/api/admin/dashboard/**` 与评价回复写接口均受 `/api/admin/**` 管理员权限保护；未登录 401、普通用户 403、评价不存在 404「评价不存在」；看板与回复弹窗均包含加载、空态/错误重试与提交中禁用。
+
+## 多卖家与实时聊天（M10 扩展）
+
+- **角色与双登录入口**：
+  - 角色：`USER` 买家、`SELLER` 卖家、`ADMIN` 平台管理员（可同时访问平台管理后台与卖家后台）。
+  - 登录入口：`/login/buyer`（买家登录，只允许 `USER`）与 `/login/seller`（卖家登录，允许 `SELLER` 与 `ADMIN`）；`/login` 重定向到买家登录；入口不匹配时提示正确入口并清理登录态。
+  - 买家登录后进入商城 `/` 或原跳转页；卖家登录后进入 `/seller/products`；管理员登录后默认进入 `/admin/dashboard`。
+  - 卖家账号不开放自助注册，由平台管理员在后台「卖家管理」中创建；同时支持启动时按环境变量预置默认卖家（本地演示 `seller / seller123`，店铺「闪电优选店」）。
+- **多卖家多店铺与商品归属（Flyway V6）**：
+  - 新增 `shops` 表（`seller_user_id` 唯一、店铺名称唯一、简介、状态）；`products` 新增非空 `shop_id` 外键与 `(shop_id, status)` 索引；历史商品自动归属平台管理员默认店铺。
+  - 管理后台 `/admin/sellers`：分页/关键字查询卖家、创建卖家（同时创建 `SELLER` 账号与店铺，用户名/店铺名重复返回 409）。
+  - 卖家后台 `/seller/**` 与接口 `/api/seller/**`（仅 `SELLER` / `ADMIN`）：
+    - 商品管理 `/seller/products`：仅能查看/新增/编辑/上下架/调整库存自己店铺的商品；跨店铺访问统一返回 404「商品不存在」；卖家上架无需审核，可直接 `ON_SALE` 展示到商城。
+    - 评价回复 `/seller/reviews`：仅能查看/回复/删除自己店铺商品收到的评价，跨店铺返回 404「评价不存在」；平台管理员仍可在 `/admin/reviews` 管理处全部评价。
+    - 聊天消息 `/seller/chat`：实时接收并回复买家咨询。
+  - 商品公开接口（列表/详情）新增 `shopId`、`shopName`；商品详情展示店铺标签与「💬 联系卖家」入口。
+- **实时聊天（WebSocket + STOMP）**：
+  - 新增依赖 `spring-boot-starter-websocket`；STOMP 端点 `/ws`，简单 broker `/queue`、`/topic`，用户目的地 `/user/queue/chat`。
+  - 鉴权：STOMP `CONNECT` 帧 `Authorization: Bearer <accessToken>`，由 `StompAuthChannelInterceptor` 复用 JWT 校验与 Redis 黑名单；连接 Principal 名称为用户 ID，消息按当前用户定向推送。
+  - **消息先落库再推送**：REST 发送/已读签收在事务提交后（after-commit）通过 `SimpMessagingTemplate` 推送 `MESSAGE` / `READ` 事件到买卖双方；前端 STOMP 客户端带自动重连（每 3 秒）与最新 token。
+  - 新增表：`chat_conversations`（买家、店铺、商品唯一会话，最后消息、双方未读数）、`chat_messages`（会话、发送人、发送角色、内容、已读时间）。
+  - 买家接口 `/api/chat/**`（仅 `USER`）：会话列表、按商品发起/复用会话、历史消息分页/增量（`afterId`、`limit`）、发送消息、已读、未读总数。
+  - 卖家接口 `/api/seller/chat/**`（`SELLER` / `ADMIN`，按店铺隔离）：会话列表、消息、发送、已读、未读总数；跨店铺会话返回 404「会话不存在」。
+  - 前台 `/messages`：顶部导航新增「消息」与未读数角标；双栏聊天工作台支持会话列表、实时消息气泡、500/1000 字计数、Enter 发送、Shift+Enter 换行、自动滚动与连接状态提示。
+  - 卖家后台 `/seller/chat`：会话列表（买家、商品、最后消息、未读角标），后台菜单显示聊天未读总数，同样支持实时收发。
+  - 消息校验：去除首尾空白后 1–1000 字；只有会话参与者可读写；文本使用 Vue 插值展示防 XSS。
+- **范围说明**：本期多卖家聚焦店铺/商品/评价/聊天的归属隔离与商品上架；下单与履约仍沿用平台统一订单（一次结算生成一个订单，平台管理员统一发货），尚未按店铺拆单或提供卖家订单/结算面板，后续可继续扩展。
+- **部署变化**：nginx 新增 `/ws` 反向代理（`Upgrade`/`Connection` 头、3600s 读写超时）；Vite 开发代理新增 `/ws`（`ws: true`）。
 
 ## 首期 MVP 范围
 
@@ -133,6 +161,10 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 | `ADMIN_USERNAME` | `admin` | 启动时若不存在则创建的管理员账号 |
 | `ADMIN_PASSWORD` | `admin123` | 初始管理员密码，部署时必须覆盖 |
 | `ADMIN_NICKNAME` | `管理员` | 初始管理员昵称 |
+| `SELLER_USERNAME` | `seller` | 启动时若不存在则创建的默认卖家账号（设为空可跳过预置） |
+| `SELLER_PASSWORD` | `seller123` | 默认卖家初始密码，部署时必须覆盖 |
+| `SELLER_NICKNAME` | `闪电卖家` | 默认卖家昵称 |
+| `SELLER_SHOP_NAME` | `闪电优选店` | 默认卖家店铺名称 |
 | `ORDER_PAYMENT_TIMEOUT` | `30m` | 待支付订单超时自动取消时长（RabbitMQ 延迟消息） |
 | `ORDER_IDEMPOTENCY_TTL` | `24h` | `Idempotency-Key` 幂等记录保存时长 |
 | `ORDER_SUBMISSION_TTL` | `30m` | 异步下单受理状态（`QUEUED/CREATED/FAILED`）保存时长 |
@@ -149,9 +181,9 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口（默认 1 分钟）上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏，V4 商品销量与列表筛选索引，V5 评价商家回复）。
+Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏，V4 商品销量与列表筛选索引，V5 评价商家回复，V6 多卖家店铺、商品归属与聊天表）。
 
-### 接口一览（M3–M9）
+### 接口一览（M3–M10）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -194,6 +226,24 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
 | PUT | `/api/admin/reviews/{id}/reply` | 管理员 | 发布或编辑商家回复（`content` 去除首尾空白后 1–500 字），返回最新评价视图 |
 | DELETE | `/api/admin/reviews/{id}/reply` | 管理员 | 删除商家回复（幂等），返回最新评价视图 |
 | GET | `/api/admin/dashboard/overview` | 管理员 | 运营看板聚合：用户/商品/订单/销售额/评价回复/近 7 日趋势/热销 Top 5 |
+| GET / POST | `/api/admin/sellers` | 管理员 | 卖家/店铺分页（关键字匹配用户名/昵称）/ 创建卖家账号与店铺 |
+| GET / POST | `/api/seller/products` | 卖家或管理员 | 仅本店铺商品分页 / 新增商品（默认下架，归属当前卖家店铺） |
+| GET / PUT | `/api/seller/products/{id}` | 卖家或管理员 | 查看 / 编辑自己店铺商品（跨店铺 404「商品不存在」） |
+| PATCH | `/api/seller/products/{id}/status` | 卖家或管理员 | 自己店铺商品上下架（卖家上架直接生效） |
+| GET / PUT | `/api/seller/products/{id}/inventory` | 卖家或管理员 | 查看 / 调整自己店铺商品库存 |
+| GET | `/api/seller/reviews?page=&size=&productId=&rating=&keyword=&replied=` | 卖家或管理员 | 仅自己店铺商品评价分页与筛选 |
+| PUT / DELETE | `/api/seller/reviews/{id}/reply` | 卖家或管理员 | 回复/编辑或删除自己店铺评价的商家回复（跨店铺 404「评价不存在」） |
+| GET | `/api/chat/conversations?page=&size=` | 买家 | 我的会话分页（含店铺、商品、最后消息、未读数） |
+| POST | `/api/chat/conversations` | 买家 | 按 `productId` 发起或复用会话（商品需在售） |
+| GET | `/api/chat/conversations/{id}/messages?afterId=&limit=` | 买家（仅本人会话） | 最近/增量消息（默认最近 50 条升序返回，limit 1–100） |
+| POST | `/api/chat/conversations/{id}/messages` | 买家（仅本人会话） | 发送消息（1–1000 字，落库后 WebSocket 推送双方） |
+| POST | `/api/chat/conversations/{id}/read` | 买家（仅本人会话） | 标记会话已读并清零买家未读、更新对方消息已读时间 |
+| GET | `/api/chat/unread-count` | 买家 | 买家未读消息总数 |
+| GET | `/api/seller/chat/conversations?page=&size=` | 卖家或管理员 | 本店铺会话分页（含买家、商品、未读数） |
+| GET / POST | `/api/seller/chat/conversations/{id}/messages` | 卖家或管理员 | 本店铺会话消息 / 回复买家（跨店铺 404「会话不存在」） |
+| POST | `/api/seller/chat/conversations/{id}/read` | 卖家或管理员 | 卖家侧标记已读 |
+| GET | `/api/seller/chat/unread-count` | 卖家或管理员 | 本店铺未读消息总数 |
+| WS | `/ws`（STOMP） | JWT in CONNECT header | 订阅 `/user/queue/chat` 接收 `MESSAGE` / `READ` 实时事件 |
 | GET | `/actuator/prometheus` | 公开 | Prometheus 指标（自定义 `flashmall_*` 指标 + JVM/HTTP/Redis/RabbitMQ 指标） |
 | GET | `/actuator/metrics`、`/actuator/health` | 公开 | Micrometer 指标查询与健康检查 |
 
@@ -226,27 +276,34 @@ pnpm install
 pnpm dev
 ```
 
-打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`，需先启动后端和 Docker 基础设施。
+打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`、`/ws` WebSocket 代理到 `ws://localhost:18080`，需先启动后端和 Docker 基础设施。买家登录入口 `/login/buyer`，卖家登录入口 `/login/seller`。
 
-前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验 + M9 评价回复与运营后台）：
+前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验 + M9 评价回复与运营后台 + M10 多卖家与实时聊天）：
 
 - **商城前台**（暖橙红主题，桌面优先并支持基础窄屏布局）
   - 首页 `/`：Banner 专题轮播、分类直达、热门专题入口、热门搜索与本地搜索历史、热销推荐、排序/价格区间/仅看有货筛选（URL 同步）、分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
-  - 商品详情 `/products/:id`：商品信息、已售件数、加购、立即购买、收藏/取消收藏、公开评价列表（含商家回复）
-  - 登录 `/login`、注册 `/register`：登录状态保持 7 天（access token 过期自动用 refresh token 轮换；退出登录立即清除本地登录态）
+  - 商品详情 `/products/:id`：店铺标签、商品信息、已售件数、加购、立即购买、收藏/取消收藏、💬 联系卖家（发起/复用会话）、公开评价列表（含商家回复）
+  - 登录 `/login/buyer`（买家登录）、`/login/seller`（卖家登录）：双入口标签页切换，共用登录接口并按角色校验入口；`/login` 默认跳转买家登录；登录状态保持 7 天
+  - 注册 `/register`：仅买家自助注册；卖家账号由平台管理员创建
+  - 我的消息 `/messages`：买家与卖家双栏实时聊天（会话列表、STOMP 实时消息、未读/已读、历史消息、Enter 发送）
   - 购物车 `/cart`：勾选、改数量、删除、清空
   - 结算 `/checkout`：支持购物车选中项结算（`?productIds=1,2`）与立即购买（`?productId=..&quantity=..`）；自动加载常用收货地址并可切换
   - 我的订单 `/orders`：按状态筛选与分页，支持模拟支付、取消订单、确认收货、评价已完成的订单商品、再次购买
   - 订单详情 `/orders/:id`：状态进度、收货信息、商品明细、支付/取消/确认收货/评价、再次购买
   - 个人中心 `/account/profile`、`/account/addresses`、`/account/favorites`：个人资料与修改密码、收货地址簿、我的收藏
-- **管理后台** `/admin`（仅 `ADMIN` 角色可访问，普通用户访问会被拦回前台）
+- **卖家后台** `/seller`（仅 `SELLER` 与 `ADMIN` 可访问，普通买家会被拦回商城）
+  - `/seller/products`：本店铺商品列表、新增（默认下架）、编辑、调整库存、直接上架/下架
+  - `/seller/reviews`：本店铺商品评价与回复状态筛选、发布/编辑/删除商家回复
+  - `/seller/chat`：本店铺买家会话列表、未读角标、实时聊天回复
+- **平台管理后台** `/admin`（仅 `ADMIN` 角色可访问，卖家与普通用户会被拦回各自首页）
   - `/admin/dashboard`：后台默认首页；销售/订单/用户/评价指标卡、待处理事项、近 7 日销售趋势柱状图、可点击的订单状态分布、热销商品 Top 5、商品与评价概况
   - `/admin/orders`：订单筛选（支持 `?status=...` 深链带入）、详情抽屉、为已支付订单发货
-  - `/admin/products`：商品筛选、新增（默认下架）、编辑、单独调整库存、上下架
+  - `/admin/products`：平台全部店铺商品筛选（展示所属店铺）、新增（归属管理员店铺）、编辑、单独调整库存、上下架
   - `/admin/categories`：分类新增 / 编辑 / 删除（分类下有商品时展示后端 409 提示）
   - `/admin/reviews`：按商品、评分、回复状态（支持 `?replied=false/true`）、关键字筛选；发布/编辑/删除商家回复
+  - `/admin/sellers`：卖家/店铺列表与关键字查询、新建卖家账号与店铺
 
-本地管理员账号：`admin / admin123`（启动后端时由 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 控制），管理员登录后自动进入 `/admin/dashboard`。商品图片为空或加载失败时统一显示暖色占位图。结算提交订单会自动附带 `Idempotency-Key` 并轮询异步创建结果，创建完成后跳转订单详情。
+本地演示账号：管理员 `admin / admin123`（从卖家登录入口也可进入后台）；默认卖家 `seller / seller123`（从卖家登录入口进入 `/seller/products`）；买家可在 `/register` 注册或使用已有买家账号从买家登录入口进入。管理员登录后默认进入 `/admin/dashboard`。商品图片为空或加载失败时统一显示暖色占位图。结算提交订单会自动附带 `Idempotency-Key` 并轮询异步创建结果，创建完成后跳转订单详情。
 
 ## 验证
 
@@ -265,7 +322,7 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=10000 /scri
 docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scripts/order-submit.js
 ```
 
-当前自动化测试：后端 `mvn -B -ntp test` 共 17 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏、评价回复与看板聚合），全部通过。
+当前自动化测试：后端 `mvn -B -ntp test` 共 21 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏、评价回复与看板聚合、多卖家创建与商品/评价隔离、买卖聊天与 STOMP 鉴权），全部通过。
 
 ## 云服务器部署（当前 4C8G）与本地监控
 
@@ -277,4 +334,4 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scrip
   - Prometheus：<http://localhost:9090>（默认抓取本机后端；抓取云服务器时修改 `deploy/monitoring/prometheus.yml` 的 target，推荐走 SSH 隧道）
   - Grafana：<http://localhost:3000>（`admin / admin123`），已预置 **FlashMall 高并发总览** 仪表盘（QPS、P95/P99、5xx 错误率、缓存命中率、受理/落库、库存预扣、限流拒绝、JVM 堆等）
   - 已在本机实际启动验证：Prometheus 目标 UP，Grafana 数据源与 10 个面板的仪表盘自动加载；国内网络拉取镜像可用 `$env:MONITORING_REGISTRY='docker.m.daocloud.io'`（见 [deploy/monitoring/README.md](deploy/monitoring/README.md)）。
-- **当前本机运行服务**：Docker Desktop 中 `flashmall-mysql/redis/rabbitmq`（基础设施）、`flashmall-prometheus`、`flashmall-grafana` 运行中；本地后端（`http://localhost:18080`）与 Vite 开发服务器（`http://localhost:5173`）保持运行供试用，管理后台本地账号 `admin / admin123`。
+- **当前本机运行服务**：Docker Desktop 中 `flashmall-mysql/redis/rabbitmq`（基础设施）、`flashmall-prometheus`、`flashmall-grafana` 运行中；本地后端（`http://localhost:18080`）与 Vite 开发服务器（`http://localhost:5173`）保持运行供试用。本地演示账号：管理员 `admin / admin123`、卖家 `seller / seller123`、示例买家 `chatbuyer_2ft517 / pass1234`（也可自行注册买家）；本地原有 5 个演示商品已归属默认卖家「闪电优选店」便于试用。

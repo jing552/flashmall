@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getProductApi } from '../api/catalog'
+import { startConversationApi } from '../api/chat'
 import { ApiError, getErrorMessage } from '../api/http'
 import { listProductReviewsApi } from '../api/review'
 import { addFavoriteApi, getFavoriteStatusApi, removeFavoriteApi } from '../api/user'
@@ -28,6 +29,7 @@ const quantity = ref(1)
 const adding = ref(false)
 const favorited = ref(false)
 const favoriteLoading = ref(false)
+const contacting = ref(false)
 
 const reviews = ref<ProductReviewsView | null>(null)
 const reviewPage = ref(1)
@@ -123,7 +125,7 @@ async function loadFavoriteStatus(id: number) {
 function requireLogin(): boolean {
   if (auth.isLoggedIn) return true
   ElMessage.info('请先登录后再操作')
-  void router.push({ name: 'login', query: { redirect: route.fullPath } })
+  void router.push({ name: 'login-buyer', query: { redirect: route.fullPath } })
   return false
 }
 
@@ -177,6 +179,31 @@ function buyNow() {
     query: { productId: String(product.value.id), quantity: String(quantity.value) },
   })
 }
+
+async function contactSeller() {
+  if (!product.value || contacting.value) return
+  if (!auth.isLoggedIn) {
+    ElMessage.info('请先登录买家账号后联系卖家')
+    await router.push({ name: 'login-buyer', query: { redirect: route.fullPath } })
+    return
+  }
+  if (!auth.isBuyer) {
+    ElMessage.info('请使用买家账号联系卖家')
+    return
+  }
+  contacting.value = true
+  try {
+    const conversation = await startConversationApi(product.value.id)
+    await router.push({
+      name: 'messages',
+      query: { conversationId: String(conversation.id) },
+    })
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '发起会话失败，请稍后重试'))
+  } finally {
+    contacting.value = false
+  }
+}
 </script>
 
 <template>
@@ -206,7 +233,10 @@ function buyNow() {
         </div>
 
         <div class="detail-info">
-          <span class="detail-cat">{{ product.categoryName || '未分类' }}</span>
+          <div class="detail-badges">
+            <span class="detail-cat">{{ product.categoryName || '未分类' }}</span>
+            <span v-if="product.shopName" class="detail-shop">🏪 {{ product.shopName }}</span>
+          </div>
           <h1 class="detail-name">{{ product.name }}</h1>
           <p class="detail-desc">{{ product.description || '暂无商品描述' }}</p>
 
@@ -258,6 +288,15 @@ function buyNow() {
               @click="toggleFavorite"
             >
               {{ favorited ? '★ 已收藏' : '☆ 收藏' }}
+            </el-button>
+            <el-button
+              size="large"
+              round
+              class="action-btn contact-btn"
+              :loading="contacting"
+              @click="contactSeller"
+            >
+              💬 联系卖家
             </el-button>
           </div>
 
@@ -378,12 +417,28 @@ function buyNow() {
   min-width: 0;
 }
 
+.detail-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .detail-cat {
   align-self: flex-start;
   padding: 4px 12px;
   border-radius: 999px;
   background: #fff1ea;
   color: #d9531e;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.detail-shop {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #edf7f4;
+  color: #2f7867;
   font-size: 13px;
   font-weight: 600;
 }
@@ -474,6 +529,18 @@ function buyNow() {
   border-color: #f4511e;
   background: #fff5ef;
   color: #f4511e;
+}
+
+.contact-btn {
+  border-color: #2f7867;
+  color: #2f7867;
+}
+
+.contact-btn:hover,
+.contact-btn:focus {
+  border-color: #235f51;
+  background: #edf7f4;
+  color: #235f51;
 }
 
 .detail-services {

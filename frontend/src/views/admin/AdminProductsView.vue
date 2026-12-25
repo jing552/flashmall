@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import {
   adminCreateProductApi,
@@ -9,6 +10,14 @@ import {
   adminUpdateProductApi,
   adminUpdateProductStatusApi,
 } from '../../api/admin'
+import {
+  sellerCreateProductApi,
+  sellerGetInventoryApi,
+  sellerListProductsApi,
+  sellerUpdateInventoryApi,
+  sellerUpdateProductApi,
+  sellerUpdateProductStatusApi,
+} from '../../api/seller'
 import { listCategoriesApi } from '../../api/catalog'
 import { getErrorMessage } from '../../api/http'
 import ProductImage from '../../components/ProductImage.vue'
@@ -17,6 +26,8 @@ import { formatDateTime, formatMoney, productStatusClass, productStatusLabel } f
 import type { Category, Product } from '../../types'
 
 const PAGE_SIZE = 10
+const route = useRoute()
+const isSellerMode = computed(() => route.path.startsWith('/seller'))
 
 const categories = ref<Category[]>([])
 const filters = reactive<{ categoryId: number | '' | undefined; status: string; keyword: string }>({
@@ -59,13 +70,16 @@ async function loadProducts() {
   errorMessage.value = ''
   try {
     const categoryId = normalizeCategoryId(applied.categoryId)
-    const result = await adminListProductsApi({
+    const query = {
       page: page.value,
       size: PAGE_SIZE,
       ...(categoryId !== undefined ? { categoryId } : {}),
       ...(applied.status ? { status: applied.status } : {}),
       ...(applied.keyword ? { keyword: applied.keyword } : {}),
-    })
+    }
+    const result = isSellerMode.value
+      ? await sellerListProductsApi(query)
+      : await adminListProductsApi(query)
     if (seq !== requestSeq) return
     products.value = result.records
     total.value = result.total
@@ -214,11 +228,19 @@ async function saveProduct() {
   try {
     if (productMode.value === 'create') {
       if (productForm.stock == null) return
-      await adminCreateProductApi({ ...common, stock: Number(productForm.stock) })
+      if (isSellerMode.value) {
+        await sellerCreateProductApi({ ...common, stock: Number(productForm.stock) })
+      } else {
+        await adminCreateProductApi({ ...common, stock: Number(productForm.stock) })
+      }
       ElMessage.success({ message: '商品已创建（默认下架），请上架后才会在前台展示', duration: 4000 })
     } else {
       if (editingId.value === null) return
-      await adminUpdateProductApi(editingId.value, common)
+      if (isSellerMode.value) {
+        await sellerUpdateProductApi(editingId.value, common)
+      } else {
+        await adminUpdateProductApi(editingId.value, common)
+      }
       ElMessage.success('商品信息已更新')
     }
     productDialogVisible.value = false
@@ -253,7 +275,9 @@ async function openInventory(product: Product) {
   inventoryLoading.value = true
   nextTick(() => inventoryFormRef.value?.clearValidate())
   try {
-    const data = await adminGetInventoryApi(product.id)
+    const data = isSellerMode.value
+      ? await sellerGetInventoryApi(product.id)
+      : await adminGetInventoryApi(product.id)
     if (inventoryProduct.value?.id === product.id) {
       inventoryForm.stock = data.stock
     }
@@ -281,7 +305,11 @@ async function saveInventory() {
   if (inventoryForm.stock == null) return
   inventorySaving.value = true
   try {
-    await adminUpdateInventoryApi(inventoryProduct.value.id, Number(inventoryForm.stock))
+    if (isSellerMode.value) {
+      await sellerUpdateInventoryApi(inventoryProduct.value.id, Number(inventoryForm.stock))
+    } else {
+      await adminUpdateInventoryApi(inventoryProduct.value.id, Number(inventoryForm.stock))
+    }
     ElMessage.success('库存已更新')
     inventoryVisible.value = false
     await loadProducts()
@@ -307,7 +335,11 @@ async function handleToggleStatus(product: Product) {
   if (!ok) return
   statusBusyId.value = product.id
   try {
-    await adminUpdateProductStatusApi(product.id, nextStatus)
+    if (isSellerMode.value) {
+      await sellerUpdateProductStatusApi(product.id, nextStatus)
+    } else {
+      await adminUpdateProductStatusApi(product.id, nextStatus)
+    }
     ElMessage.success(isOnSale ? '商品已上架' : '商品已下架')
     await loadProducts()
   } catch (error) {
@@ -322,8 +354,9 @@ async function handleToggleStatus(product: Product) {
   <div class="admin-page">
     <div class="admin-page-head">
       <div>
-        <h2>商品管理</h2>
-        <p>维护商品信息、库存与上下架状态；新建商品默认为下架</p>
+        <h2>{{ isSellerMode ? '商品管理' : '商品管理' }}</h2>
+        <p v-if="isSellerMode">管理本店铺商品信息、库存与上下架状态；卖家上架商品可直接在前台展示</p>
+        <p v-else>维护平台商品信息、库存与上下架状态；新建商品默认为下架</p>
       </div>
       <el-button type="primary" round @click="openCreate">+ 新增商品</el-button>
     </div>
@@ -386,6 +419,11 @@ async function handleToggleStatus(product: Product) {
             </el-table-column>
             <el-table-column label="分类" min-width="96">
               <template #default="{ row }">{{ row.categoryName || '—' }}</template>
+            </el-table-column>
+            <el-table-column v-if="!isSellerMode" label="所属店铺" min-width="130">
+              <template #default="{ row }">
+                <span class="shop-name-text">{{ row.shopName || '—' }}</span>
+              </template>
             </el-table-column>
             <el-table-column label="价格" width="92" align="right">
               <template #default="{ row }">
@@ -695,5 +733,11 @@ async function handleToggleStatus(product: Product) {
 
 .dialog-loading {
   padding: 8px 0;
+}
+
+.shop-name-text {
+  color: #5c4a40;
+  font-size: 13px;
+  font-weight: 600;
 }
 </style>

@@ -26,8 +26,9 @@ function handleAuthExpired() {
   auth.clearAuth()
   cart.reset()
   const current = router.currentRoute.value
-  if (current.meta.requiresAuth || current.meta.requiresAdmin) {
-    router.replace({ name: 'login', query: { redirect: current.fullPath } })
+  if (current.meta.requiresAuth || current.meta.requiresAdmin || current.meta.requiresSeller) {
+    const name = current.path.startsWith('/seller') || current.path.startsWith('/admin') ? 'login-seller' : 'login-buyer'
+    router.replace({ name, query: { redirect: current.fullPath } })
   } else if (wasLoggedIn) {
     ElMessage.warning('登录已过期，请重新登录')
   }

@@ -1,0 +1,71 @@
+import type { AdminReview, InventoryView, PageResult, Product } from '../types'
+import type { ProductCreatePayload, ProductUpdatePayload } from './admin'
+import { apiRequest } from './http'
+
+export interface SellerProductQuery {
+  page: number
+  size: number
+  categoryId?: number
+  keyword?: string
+  status?: string
+}
+
+export interface SellerReviewQuery {
+  page: number
+  size: number
+  productId?: number
+  rating?: number
+  keyword?: string
+  replied?: boolean
+}
+
+export function sellerListProductsApi(params: SellerProductQuery): Promise<PageResult<Product>> {
+  return apiRequest<PageResult<Product>>({ url: '/seller/products', method: 'get', params })
+}
+
+export function sellerCreateProductApi(data: ProductCreatePayload): Promise<Product> {
+  return apiRequest<Product>({ url: '/seller/products', method: 'post', data })
+}
+
+export function sellerUpdateProductApi(id: number, data: ProductUpdatePayload): Promise<Product> {
+  return apiRequest<Product>({ url: `/seller/products/${id}`, method: 'put', data })
+}
+
+export function sellerUpdateProductStatusApi(
+  id: number,
+  status: 'ON_SALE' | 'OFF_SHELF',
+): Promise<Product> {
+  return apiRequest<Product>({
+    url: `/seller/products/${id}/status`,
+    method: 'patch',
+    data: { status },
+  })
+}
+
+export function sellerGetInventoryApi(id: number): Promise<InventoryView> {
+  return apiRequest<InventoryView>({ url: `/seller/products/${id}/inventory`, method: 'get' })
+}
+
+export function sellerUpdateInventoryApi(id: number, stock: number): Promise<InventoryView> {
+  return apiRequest<InventoryView>({
+    url: `/seller/products/${id}/inventory`,
+    method: 'put',
+    data: { stock },
+  })
+}
+
+export function sellerListReviewsApi(params: SellerReviewQuery): Promise<PageResult<AdminReview>> {
+  return apiRequest<PageResult<AdminReview>>({ url: '/seller/reviews', method: 'get', params })
+}
+
+export function sellerReplyReviewApi(id: number, content: string): Promise<AdminReview> {
+  return apiRequest<AdminReview>({
+    url: `/seller/reviews/${id}/reply`,
+    method: 'put',
+    data: { content },
+  })
+}
+
+export function sellerDeleteReviewReplyApi(id: number): Promise<AdminReview> {
+  return apiRequest<AdminReview>({ url: `/seller/reviews/${id}/reply`, method: 'delete' })
+}

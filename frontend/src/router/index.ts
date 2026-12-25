@@ -20,6 +20,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '商品详情' },
       },
       {
+        path: 'messages',
+        name: 'messages',
+        component: () => import('../views/MessagesView.vue'),
+        meta: { title: '我的消息', requiresAuth: true, requiresBuyer: true },
+      },
+      {
         path: 'cart',
         name: 'cart',
         component: () => import('../views/CartView.vue'),
@@ -73,15 +79,51 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/login',
-    name: 'login',
+    redirect: { name: 'login-buyer' },
+  },
+  {
+    path: '/login/buyer',
+    name: 'login-buyer',
     component: () => import('../views/auth/LoginView.vue'),
-    meta: { title: '登录' },
+    meta: { title: '买家登录', loginMode: 'buyer' },
+  },
+  {
+    path: '/login/seller',
+    name: 'login-seller',
+    component: () => import('../views/auth/LoginView.vue'),
+    meta: { title: '卖家登录', loginMode: 'seller' },
   },
   {
     path: '/register',
     name: 'register',
     component: () => import('../views/auth/RegisterView.vue'),
-    meta: { title: '注册' },
+    meta: { title: '买家注册' },
+  },
+  {
+    path: '/seller',
+    component: () => import('../layouts/AdminLayout.vue'),
+    meta: { requiresAuth: true, requiresSeller: true },
+    children: [
+      { path: '', redirect: { name: 'seller-products' } },
+      {
+        path: 'products',
+        name: 'seller-products',
+        component: () => import('../views/admin/AdminProductsView.vue'),
+        meta: { title: '商品管理', requiresSeller: true },
+      },
+      {
+        path: 'reviews',
+        name: 'seller-reviews',
+        component: () => import('../views/admin/AdminReviewsView.vue'),
+        meta: { title: '评价回复', requiresSeller: true },
+      },
+      {
+        path: 'chat',
+        name: 'seller-chat',
+        component: () => import('../views/admin/SellerChatView.vue'),
+        meta: { title: '聊天消息', requiresSeller: true },
+      },
+    ],
   },
   {
     path: '/admin',
@@ -122,6 +164,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../views/admin/AdminReviewsView.vue'),
         meta: { title: '评价管理' },
       },
+      {
+        path: 'sellers',
+        name: 'admin-sellers',
+        component: () => import('../views/admin/AdminSellersView.vue'),
+        meta: { title: '卖家管理' },
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -133,19 +181,43 @@ const router = createRouter({
   scrollBehavior: (_to, _from, savedPosition) => savedPosition ?? { top: 0 },
 })
 
+function homeForRole(role: string | undefined): string {
+  if (role === 'ADMIN') return '/admin/dashboard'
+  if (role === 'SELLER') return '/seller/products'
+  return '/'
+}
+
 router.beforeEach((to) => {
   const auth = useAuthStore()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
-    return { name: 'login', query: { redirect: to.fullPath } }
+    return { name: 'login-buyer', query: { redirect: to.fullPath } }
   }
   if (to.meta.requiresAdmin && !auth.isAdmin) {
     if (auth.isLoggedIn) {
-      ElMessage.warning('无权限访问管理后台')
+      ElMessage.warning('无权限访问平台管理后台')
     }
-    return { name: 'home' }
+    return { name: homeForRole(auth.user?.role) }
   }
-  if ((to.name === 'login' || to.name === 'register') && auth.isLoggedIn) {
-    return auth.isAdmin ? { name: 'admin-dashboard' } : { name: 'home' }
+  if (to.meta.requiresSeller && !auth.canAccessSeller) {
+    if (auth.isLoggedIn) {
+      ElMessage.warning('请使用卖家账号访问卖家后台')
+    }
+    return { name: 'login-seller', query: { redirect: to.fullPath } }
+  }
+  if (to.meta.requiresBuyer && !auth.isBuyer) {
+    if (auth.isLoggedIn) {
+      ElMessage.warning('请使用买家账号访问')
+    }
+    return { name: homeForRole(auth.user?.role) }
+  }
+  if (to.name === 'login-buyer' || to.name === 'login-seller') {
+    if (auth.isLoggedIn) {
+      return homeForRole(auth.user?.role)
+    }
+    return true
+  }
+  if (to.name === 'register' && auth.isLoggedIn) {
+    return homeForRole(auth.user?.role)
   }
   return true
 })

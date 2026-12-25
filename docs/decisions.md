@@ -220,6 +220,46 @@
   - 本地浏览器联调：管理员登录自动进入 `/admin/dashboard`；看板指标卡、近 7 日柱状图、订单状态分布、热销 Top 5、商品与评价概况渲染正常；“去回复”跳转 `/admin/reviews?replied=false` 并自动筛选待回复；回复后列表待回复数量减少；切换到已回复页看到回复内容与编辑/删除按钮，编辑弹窗回填原文；商品详情页 `/products/1` 的评价下展示「商家回复」与时间。本地数据库保留该条商家回复供试用。
   - 云端部署：上传新 jar 与前端 dist 后重启，Flyway V5 执行成功（`reply_content/replied_at/replied_by` 三列存在）；云端只读验证未登录访问看板 401、管理员访问看板 200（12 个商品、7 日趋势长度 7、Top 5 长度 5）、对不存在评价回复/删除返回 404「评价不存在」、评价列表 `replied=false` 过滤 200、后台新页面资源已上线。
 
+## 2026-12-25：M10 多卖家、双登录入口与实时聊天
+
+按用户确认的选型落地：**多卖家多店铺 + 买家/卖家双登录入口 + WebSocket/STOMP 聊天 + 平台预置/管理员创建卖家 + 图片 URL + 卖家直接上架 + 保留 ADMIN 并允许进入卖家后台**：
+
+- **数据库（Flyway V6）**：
+  - 新增 `shops`（`seller_user_id` 唯一、`name` 唯一、简介、`status`）；迁移时为已有管理员创建默认店铺并将存量商品归属该店铺；`products.shop_id` 设为 `NOT NULL`，加 `(shop_id, status)` 索引与 `fk_products_shop` 外键。
+  - 新增 `chat_conversations`（买家/店铺/商品唯一约束 `(buyer_id, shop_id, product_id)`、最后消息与时间、`buyer_unread`/`seller_unread` 未读计数）与 `chat_messages`（会话、发送人、发送角色、内容、`read_at`）。
+- **角色与账号**：
+  - 角色扩展为 `USER` / `SELLER` / `ADMIN`；`ShopService.createSeller` 由平台管理员在事务内创建卖家账号与店铺，用户名唯一、店铺名唯一；`AdminSellerController` 提供 `GET/POST /api/admin/sellers`。
+  - `AdminInitializer` 确保管理员拥有默认店铺（管理员也可使用卖家后台）；`SellerInitializer` 按 `SELLER_USERNAME` / `SELLER_PASSWORD` / `SELLER_NICKNAME` / `SELLER_SHOP_NAME` 预置默认卖家与店铺（本地默认 `seller / seller123`，云端通过环境变量设置强密码）。
+  - 权限规则：`/api/admin/**` 仅 `ADMIN`；`/api/seller/**` 允许 `SELLER` 与 `ADMIN`；`/api/chat/**` 仅 `USER`；`/api/seller/chat/**` 继承卖家权限。未登录 401、角色不符 403。
+- **双登录入口（前端）**：
+  - 路由 `/login/buyer`（`login-buyer`）与 `/login/seller`（`login-seller`）复用 `LoginView`，同一页面以顶部双入口标签页切换，共用 `POST /api/auth/login`；`/login` 重定向买家入口。
+  - 登录后按入口校验角色：买家入口仅允许 `USER`，卖家入口允许 `SELLER` 与 `ADMIN`；角色不匹配时调用退出接口清理登录态、提示正确入口并带着用户名跳转到对应登录入口。
+  - 路由守卫：`requiresSeller` 校验 `SELLER/ADMIN`；`requiresBuyer` 校验 `USER`；`requiresAdmin` 仅 `ADMIN`。管理员默认进 `/admin/dashboard`，卖家默认进 `/seller/products`，买家回商城或原跳转页。
+  - 商城顶部导航仅对买家/游客显示购物车、订单、消息；卖家/管理员用户菜单显示「卖家后台」、管理员额外显示「平台管理后台」。
+- **卖家后台与多店铺隔离**：
+  - 前端 `/seller/**` 使用共享的 `AdminLayout` 按路径切换为卖家菜单（商品管理 / 评价回复 / 聊天消息）与「卖家后台」视觉；平台管理员菜单新增「卖家管理」。
+  - 商品：`Product`/`ProductView` 增加 `shopId`、`shopName`；`ProductService` 拆出 `create(request, shopId)`、`updateForShop`、`changeStatusForShop`、`sellerPage`、`getInventoryForShop`/`updateInventoryForShop` 及 `requireOwnedProduct`（跨店统一 404「商品不存在」）。卖家新增商品归属当前卖家店铺，默认 `OFF_SHELF`，点击上架直接 `ON_SALE`；平台管理员可在 `/admin/products` 查看/管理全部店铺商品并看到所属店铺列。
+  - 店铺商品公开列表/详情返回 `shopId`、`shopName`，商品详情展示店铺标签与「联系卖家」按钮。
+  - 评价：`ReviewService` 抽取公共查询，`sellerPage` 先按店铺查询商品 ID 范围再过滤评价；`replyForShop`/`deleteReplyForShop` 校验评价所属商品归属，跨店返回 404「评价不存在」；后台评价页根据路由自动切换卖家/管理员接口。
+  - 前端卖家商品/评价页复用现有 `AdminProductsView`、`AdminReviewsView`，按 `route.path.startsWith('/seller')` 切换接口与文案，避免重复页面实现。
+  - **范围边界**：本期多卖家覆盖店铺/商品/评价/聊天隔离与卖家上架；下单仍为平台统一订单（一次结算生成一个订单、平台管理员统一发货），未实现按店铺拆单、卖家订单履约与结算，已在 README 明确说明。
+- **实时聊天（WebSocket + STOMP）**：
+  - 后端新增 `spring-boot-starter-websocket`；`WebSocketConfig` 开启 `@EnableWebSocketMessageBroker`，端点 `/ws`（允许跨域来源模式 `*`，安全由 JWT 保证），简单 broker `/queue`、`/topic`，用户前缀 `/user`。
+  - `StompAuthChannelInterceptor` 在 `CONNECT` 帧读取 `Authorization: Bearer <token>`，复用 `TokenService` 校验 JWT 与 Redis 黑名单，设置 `StompPrincipal(userId, username, role)`（Principal 名称为 userId）。
+  - `ChatService` 所有发送/已读操作先写 MySQL，并在 after-commit 通过 `SimpMessagingTemplate.convertAndSendToUser(userId, "/queue/chat", event)` 推送 `MESSAGE`/`READ` + 对应视角的会话视图；事务回滚不会误推送，推送异常仅记录日志不影响 REST 结果。
+  - 会话创建：买家按 `productId` 发起，校验商品在售并解析归属店铺；同一 `(buyer, shop, product)` 复用同一会话（唯一约束冲突时回查已有记录）。
+  - 发送消息原子更新会话最后消息、时间和未读计数（`touchOnBuyerMessage` / `touchOnSellerMessage`），消息内容 1–1000 字；已读时清零对应角色未读并批量更新对方消息 `read_at`；会话/消息读写均做参与者或店铺归属校验，越权返回 404。
+  - 接口：买家 `/api/chat/**`（会话列表、发起会话、消息历史/增量、发送、已读、未读总数）；卖家 `/api/seller/chat/**`（当前店铺会话分页、消息、发送、已读、未读总数）。
+  - 前端新增 `@stomp/stompjs` 与共享 `ChatWorkspace` 组件：STOMP 客户端连接 `/ws`，`CONNECT` 头带当前 token，自动重连（3s）、`beforeConnect` 读取最新 token；消息先按 REST 拉取最近 50 条，STOMP 事件实时追加并按消息 ID 去重；当前会话收到对方消息自动调用已读接口；连接状态显示「实时连接中 / 正在连接 / 自动重连中」。
+  - 买家端 `/messages`：顶部「消息」导航与未读角标（Pinia `chat` store 轮询/事件同步），商品详情点击「联系卖家」创建/复用会话后跳转指定会话；双栏布局（会话列表 + 聊天面板），未登录跳买家登录。
+  - 卖家端 `/seller/chat`：共享聊天组件 `mode="seller"`，会话列表展示买家、商品、最后消息与未读角标；后台菜单显示未读总数；连接后自动选中第一个会话。
+  - 部署：云端 nginx 增加 `location /ws` 反向代理（HTTP/1.1 + Upgrade/Connection upgrade 头，3600s 超时）；Vite 开发代理增加 `/ws` 且 `ws: true`。
+- **验证**：
+  - 新增 `SellerChatIntegrationTest`（4 个集成测试）：卖家预置/创建校验与商品隔离（401/403/409、默认下架、归属、跨店编辑/上下架/库存 404、公开接口返回店铺、管理员可管理全部）、评价回复隔离（仅本店评价、跨店 404、管理员仍可编辑、公开评价返回回复）、买卖聊天全流程（会话复用、越权 404、空白/超长校验、未读与已读、增量消息、Mockito 验证 WebSocket `convertAndSendToUser` 推送目标与事件内容）、STOMP CONNECT 鉴权（有效 JWT 生成 Principal、缺失/非法 token 抛「未登录或登录已过期」）。
+  - 后端全量 `mvn -B -ntp test` 共 21 个测试全部通过；前端 `pnpm build` 通过。
+  - 本地浏览器联调：`/login/seller` 卖家入口页面与标签页渲染正常；用卖家账号登录自动进入 `/seller/products`，仅看到归属自己的 5 个商品；卖家评价页正确加载本店评价；平台管理员从卖家入口登录进入 `/admin/dashboard`，在 `/admin/sellers` 成功新建第二个卖家「潮流数码二店」；卖家账号从买家入口登录被拒绝并自动清理登录态跳转 `/login/seller`；买家从商品详情「联系卖家」进入 `/messages?conversationId=2`；买家发送消息后卖家页面通过 STOMP 实时收到并自动已读；卖家在页面回复后买家经 REST/STOMP 均可见；使用 API 以买家身份再发消息，卖家页面无刷新实时收到；以卖家身份经 API 回复，买家页面无刷新实时收到；两端均显示「实时连接中」。
+  - 云端部署：升级 jar + dist，Flyway V6 执行成功；nginx `/ws` 配置校验通过；默认卖家 `seller` 创建并归属 12 个演示商品；云端验证卖家登录角色为 `SELLER`、卖家商品 12 件（闪电优选店）、卖家访问管理员看板/买家聊天接口 403、管理员卖家列表显示 `seller/闪电优选店/12`、公开商品返回 `闪电优选店`；Node STOMP 客户端经云端 `ws://47.115.218.199/ws` 使用卖家 JWT 连接并订阅 `/user/queue/chat` 成功。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -234,3 +274,4 @@
 | M7 用户中心增强包 | 个人资料/密码、收货地址簿、商品收藏、再次购买、结算页地址联动 | 完成（已部署云端并验证） |
 | M8 商城展示体验包 | 首页 Banner/专题/热销、排序与价格/库存筛选、搜索热词与历史、销量统计 | 完成（已部署云端并验证） |
 | M9 评价回复与运营后台 | 商家回复/编辑/删除、公开评价展示回复、运营数据看板、待处理快捷入口与深链筛选 | 完成（已部署云端并验证） |
+| M10 多卖家与实时聊天 | 买家/卖家双登录入口、多店铺商品与评价隔离、卖家管理、WebSocket/STOMP 实时聊天与未读 | 完成（已部署云端并验证） |

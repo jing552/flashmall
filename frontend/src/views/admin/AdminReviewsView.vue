@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -8,6 +8,12 @@ import {
   adminListReviewsApi,
   adminReplyReviewApi,
 } from '../../api/admin'
+import {
+  sellerDeleteReviewReplyApi,
+  sellerListProductsApi,
+  sellerListReviewsApi,
+  sellerReplyReviewApi,
+} from '../../api/seller'
 import { getErrorMessage } from '../../api/http'
 import { confirmDialog } from '../../utils/dialog'
 import { formatDateTime } from '../../utils/format'
@@ -17,6 +23,7 @@ type ReplyFilter = '' | 'true' | 'false'
 
 const PAGE_SIZE = 10
 const route = useRoute()
+const isSellerMode = computed(() => route.path.startsWith('/seller'))
 
 const products = ref<Product[]>([])
 const ratingOptions = [
@@ -92,7 +99,10 @@ async function loadProductOptions() {
   const all: Product[] = []
   try {
     for (let index = 0; index < 10; index += 1) {
-      const result = await adminListProductsApi({ page: index + 1, size: 100 })
+      const params = { page: index + 1, size: 100 }
+      const result = isSellerMode.value
+        ? await sellerListProductsApi(params)
+        : await adminListProductsApi(params)
       all.push(...result.records)
       if (all.length >= result.total || result.records.length < 100) break
     }
@@ -111,14 +121,17 @@ async function loadReviews() {
     const productId = normalizeNumber(applied.productId)
     const rating = normalizeNumber(applied.rating)
     const replied = normalizeReplied(applied.replied)
-    const result = await adminListReviewsApi({
+    const params = {
       page: page.value,
       size: PAGE_SIZE,
       ...(productId !== undefined ? { productId } : {}),
       ...(rating !== undefined ? { rating } : {}),
       ...(replied !== undefined ? { replied } : {}),
       ...(applied.keyword ? { keyword: applied.keyword } : {}),
-    })
+    }
+    const result = isSellerMode.value
+      ? await sellerListReviewsApi(params)
+      : await adminListReviewsApi(params)
     if (seq !== requestSeq) return
     reviews.value = result.records
     total.value = result.total
@@ -142,6 +155,15 @@ onMounted(() => {
   void loadProductOptions()
   void loadReviews()
 })
+
+watch(
+  () => route.path,
+  () => {
+    page.value = 1
+    void loadProductOptions()
+    void loadReviews()
+  },
+)
 
 function handleSearch() {
   applied.productId = filters.productId
@@ -191,7 +213,11 @@ async function submitReply() {
   const isEdit = Boolean(target.replyContent)
   replySaving.value = true
   try {
-    await adminReplyReviewApi(target.id, content)
+    if (isSellerMode.value) {
+      await sellerReplyReviewApi(target.id, content)
+    } else {
+      await adminReplyReviewApi(target.id, content)
+    }
     ElMessage.success(isEdit ? '回复已更新' : '回复已发布')
     replyVisible.value = false
     await loadReviews()
@@ -212,7 +238,11 @@ async function handleDeleteReply(review: AdminReview) {
   if (!confirmed) return
   deletingId.value = review.id
   try {
-    await adminDeleteReviewReplyApi(review.id)
+    if (isSellerMode.value) {
+      await sellerDeleteReviewReplyApi(review.id)
+    } else {
+      await adminDeleteReviewReplyApi(review.id)
+    }
     ElMessage.success('回复已删除')
     await loadReviews()
   } catch (error) {
@@ -227,8 +257,9 @@ async function handleDeleteReply(review: AdminReview) {
   <div class="admin-page">
     <div class="admin-page-head">
       <div>
-        <h2>评价管理</h2>
-        <p>查看用户评价、回复或编辑商家回复；回复会展示在商品详情的评价下方</p>
+        <h2>{{ isSellerMode ? '评价回复' : '评价管理' }}</h2>
+        <p v-if="isSellerMode">查看本店铺商品收到的买家评价，发布或编辑商家回复</p>
+        <p v-else>查看用户评价、回复或编辑商家回复；回复会展示在商品详情的评价下方</p>
       </div>
     </div>
 
@@ -261,7 +292,7 @@ async function handleDeleteReply(review: AdminReview) {
           </el-select>
         </el-form-item>
         <el-form-item label="回复状态">
-          <el-select v-model="filters.replied" style="width: 150px">
+          <el-select v-model="filters.replied" placeholder="全部回复状态" style="width: 150px">
             <el-option
               v-for="option in replyOptions"
               :key="option.value"

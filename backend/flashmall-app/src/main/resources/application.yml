@@ -73,6 +73,11 @@ flashmall:
     username: ${ADMIN_USERNAME:admin}
     password: ${ADMIN_PASSWORD:admin123}
     nickname: ${ADMIN_NICKNAME:管理员}
+  seller:
+    username: ${SELLER_USERNAME:seller}
+    password: ${SELLER_PASSWORD:seller123}
+    nickname: ${SELLER_NICKNAME:闪电卖家}
+    shop-name: ${SELLER_SHOP_NAME:闪电优选店}
   cache:
     product-detail-ttl: ${CACHE_PRODUCT_DETAIL_TTL:10m}
     product-list-ttl: ${CACHE_PRODUCT_LIST_TTL:5m}

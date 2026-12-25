@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listCategoriesApi } from '../api/catalog'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
+import { useChatStore } from '../stores/chat'
 import { confirmDialog } from '../utils/dialog'
 import { firstChar } from '../utils/format'
 import type { Category } from '../types'
@@ -13,16 +14,31 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const cart = useCartStore()
+const chatStore = useChatStore()
 
 const categories = ref<Category[]>([])
 const searchText = ref('')
 
+let unreadTimer: number | undefined
+
+function refreshBuyerUnread() {
+  if (auth.isLoggedIn && auth.isBuyer) {
+    void chatStore.fetchBuyerUnread()
+  }
+}
+
 onMounted(async () => {
+  refreshBuyerUnread()
+  unreadTimer = window.setInterval(refreshBuyerUnread, 15000)
   try {
     categories.value = await listCategoriesApi()
   } catch {
     categories.value = []
   }
+})
+
+onBeforeUnmount(() => {
+  if (unreadTimer !== undefined) window.clearInterval(unreadTimer)
 })
 
 watch(
@@ -31,8 +47,14 @@ watch(
     if (route.name === 'home') {
       searchText.value = typeof route.query.keyword === 'string' ? route.query.keyword : ''
     }
+    refreshBuyerUnread()
   },
   { immediate: true },
+)
+
+watch(
+  () => [auth.isLoggedIn, auth.user?.role],
+  () => refreshBuyerUnread(),
 )
 
 function submitSearch() {
@@ -60,8 +82,9 @@ async function handleLogout() {
   const ok = await confirmDialog('确定退出登录吗？', '退出登录', 'warning')
   if (!ok) return
   await auth.logout()
+  chatStore.reset()
   ElMessage.success('已退出登录')
-  if (route.meta.requiresAuth || route.meta.requiresAdmin) {
+  if (route.meta.requiresAuth || route.meta.requiresAdmin || route.meta.requiresSeller) {
     router.replace({ name: 'home' })
   }
 }
@@ -76,6 +99,10 @@ function handleUserCommand(command: string | number | object) {
     router.push({ name: 'orders' })
   } else if (value === 'cart') {
     router.push({ name: 'cart' })
+  } else if (value === 'messages') {
+    router.push({ name: 'messages' })
+  } else if (value === 'seller') {
+    router.push({ name: 'seller-products' })
   } else if (value === 'admin') {
     router.push({ name: 'admin-dashboard' })
   } else if (value === 'logout') {
@@ -127,24 +154,38 @@ function handleUserCommand(command: string | number | object) {
             </template>
           </el-dropdown>
 
-          <router-link
-            :to="{ name: 'orders' }"
-            class="store-nav-link"
-            :class="{ active: route.name === 'orders' || route.name === 'order-detail' }"
-          >
-            我的订单
-          </router-link>
+          <template v-if="!auth.isLoggedIn || auth.isBuyer">
+            <router-link
+              :to="{ name: 'orders' }"
+              class="store-nav-link"
+              :class="{ active: route.name === 'orders' || route.name === 'order-detail' }"
+            >
+              我的订单
+            </router-link>
 
-          <router-link
-            :to="{ name: 'cart' }"
-            class="store-nav-link store-cart-link"
-            :class="{ active: route.name === 'cart' }"
-          >
-            购物车
-            <span v-if="cart.totalQuantity > 0" class="cart-badge">
-              {{ cart.totalQuantity > 99 ? '99+' : cart.totalQuantity }}
-            </span>
-          </router-link>
+            <router-link
+              :to="{ name: 'cart' }"
+              class="store-nav-link store-cart-link"
+              :class="{ active: route.name === 'cart' }"
+            >
+              购物车
+              <span v-if="cart.totalQuantity > 0" class="cart-badge">
+                {{ cart.totalQuantity > 99 ? '99+' : cart.totalQuantity }}
+              </span>
+            </router-link>
+
+            <router-link
+              v-if="auth.isBuyer"
+              :to="{ name: 'messages' }"
+              class="store-nav-link store-cart-link"
+              :class="{ active: route.name === 'messages' }"
+            >
+              消息
+              <span v-if="chatStore.buyerUnread > 0" class="cart-badge">
+                {{ chatStore.buyerUnread > 99 ? '99+' : chatStore.buyerUnread }}
+              </span>
+            </router-link>
+          </template>
 
           <el-dropdown v-if="auth.isLoggedIn" trigger="click" @command="handleUserCommand">
             <span class="store-user">
@@ -154,18 +195,27 @@ function handleUserCommand(command: string | number | object) {
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="account">个人中心</el-dropdown-item>
-                <el-dropdown-item command="favorites">我的收藏</el-dropdown-item>
-                <el-dropdown-item command="orders" divided>我的订单</el-dropdown-item>
-                <el-dropdown-item command="cart">购物车</el-dropdown-item>
-                <el-dropdown-item v-if="auth.isAdmin" command="admin" divided>管理后台</el-dropdown-item>
-                <el-dropdown-item command="logout" :divided="!auth.isAdmin">退出登录</el-dropdown-item>
+                <template v-if="auth.isBuyer">
+                  <el-dropdown-item command="account">个人中心</el-dropdown-item>
+                  <el-dropdown-item command="favorites">我的收藏</el-dropdown-item>
+                  <el-dropdown-item command="messages">我的消息</el-dropdown-item>
+                  <el-dropdown-item command="orders" divided>我的订单</el-dropdown-item>
+                  <el-dropdown-item command="cart">购物车</el-dropdown-item>
+                  <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+                </template>
+                <template v-else>
+                  <el-dropdown-item v-if="auth.canAccessSeller" command="seller">卖家后台</el-dropdown-item>
+                  <el-dropdown-item v-if="auth.isAdmin" command="admin" :divided="auth.canAccessSeller">
+                    平台管理后台
+                  </el-dropdown-item>
+                  <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+                </template>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
 
           <div v-else class="store-auth-links">
-            <el-button text @click="router.push({ name: 'login' })">登录</el-button>
+            <el-button text @click="router.push({ name: 'login-buyer' })">登录</el-button>
             <el-button type="primary" round size="small" @click="router.push({ name: 'register' })">
               注册
             </el-button>

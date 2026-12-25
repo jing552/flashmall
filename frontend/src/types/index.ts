@@ -36,6 +36,8 @@ export interface Product {
   id: number
   categoryId: number
   categoryName?: string
+  shopId?: number
+  shopName?: string
   name: string
   description?: string
   imageUrl?: string
@@ -235,4 +237,48 @@ export interface DashboardOverview {
   averageRating: number
   salesTrend: DailySalesPoint[]
   topProducts: TopProduct[]
+}
+
+export interface SellerView {
+  userId: number
+  username: string
+  nickname: string
+  shopId: number
+  shopName: string
+  description: string
+  status: string
+  productCount: number
+  createdAt: string
+}
+
+export interface ChatConversation {
+  id: number
+  buyerId: number
+  buyerUsername: string
+  buyerNickname: string
+  shopId: number
+  shopName: string
+  productId: number
+  productName: string
+  productImage?: string
+  lastMessage: string
+  lastMessageAt?: string
+  unreadCount: number
+  createdAt: string
+}
+
+export interface ChatMessage {
+  id: number
+  conversationId: number
+  senderId: number
+  senderRole: string
+  content: string
+  createdAt: string
+  readAt?: string
+}
+
+export interface ChatEvent {
+  type: 'MESSAGE' | 'READ'
+  conversation: ChatConversation
+  message?: ChatMessage
 }

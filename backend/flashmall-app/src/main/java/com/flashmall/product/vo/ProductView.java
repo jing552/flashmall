@@ -7,6 +7,8 @@ public record ProductView(
         Long id,
         Long categoryId,
         String categoryName,
+        Long shopId,
+        String shopName,
         String name,
         String description,
         String imageUrl,

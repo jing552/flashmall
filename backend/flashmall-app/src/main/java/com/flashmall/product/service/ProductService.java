@@ -22,6 +22,8 @@ import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.vo.InventoryView;
 import com.flashmall.product.vo.ProductView;
+import com.flashmall.shop.entity.Shop;
+import com.flashmall.shop.mapper.ShopMapper;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
@@ -47,18 +49,21 @@ public class ProductService {
     private final CategoryService categoryService;
     private final ProductCacheService cacheService;
     private final StockService stockService;
+    private final ShopMapper shopMapper;
     private final ObjectMapper objectMapper;
     private final ReentrantLock[] loadLocks = new ReentrantLock[LOAD_LOCK_STRIPES];
 
     public ProductService(ProductMapper productMapper, CategoryMapper categoryMapper,
                           InventoryMapper inventoryMapper, CategoryService categoryService,
-                          ProductCacheService cacheService, StockService stockService, ObjectMapper objectMapper) {
+                          ProductCacheService cacheService, StockService stockService, ShopMapper shopMapper,
+                          ObjectMapper objectMapper) {
         this.productMapper = productMapper;
         this.categoryMapper = categoryMapper;
         this.inventoryMapper = inventoryMapper;
         this.categoryService = categoryService;
         this.cacheService = cacheService;
         this.stockService = stockService;
+        this.shopMapper = shopMapper;
         this.objectMapper = objectMapper;
         for (int i = 0; i < LOAD_LOCK_STRIPES; i++) {
             loadLocks[i] = new ReentrantLock();
@@ -66,10 +71,15 @@ public class ProductService {
     }
 
     @Transactional
-    public ProductView create(ProductCreateRequest request) {
+    public ProductView create(ProductCreateRequest request, Long shopId) {
+        Shop shop = shopMapper.selectById(shopId);
+        if (shop == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "店铺不存在");
+        }
         Category category = categoryService.requireCategory(request.categoryId());
         Product product = new Product();
         product.setCategoryId(category.getId());
+        product.setShopId(shop.getId());
         product.setName(request.name().trim());
         product.setDescription(normalize(request.description()));
         product.setImageUrl(normalize(request.imageUrl()));
@@ -89,7 +99,15 @@ public class ProductService {
 
     @Transactional
     public ProductView update(Long id, ProductUpdateRequest request) {
-        Product product = requireProduct(id);
+        return updateInternal(requireProduct(id), request);
+    }
+
+    @Transactional
+    public ProductView updateForShop(Long shopId, Long id, ProductUpdateRequest request) {
+        return updateInternal(requireOwnedProduct(shopId, id), request);
+    }
+
+    private ProductView updateInternal(Product product, ProductUpdateRequest request) {
         Category category = categoryService.requireCategory(request.categoryId());
         product.setCategoryId(category.getId());
         product.setName(request.name().trim());
@@ -98,25 +116,48 @@ public class ProductService {
         product.setPrice(request.price());
         productMapper.updateById(product);
         cacheService.bumpProductVersion();
-        return adminGet(id);
+        return adminGet(product.getId());
     }
 
     @Transactional
     public ProductView changeStatus(Long id, ProductStatusRequest request) {
-        Product product = requireProduct(id);
+        return changeStatusInternal(requireProduct(id), request);
+    }
+
+    @Transactional
+    public ProductView changeStatusForShop(Long shopId, Long id, ProductStatusRequest request) {
+        return changeStatusInternal(requireOwnedProduct(shopId, id), request);
+    }
+
+    private ProductView changeStatusInternal(Product product, ProductStatusRequest request) {
         product.setStatus(ProductStatus.parse(request.status()).name());
         productMapper.updateById(product);
         cacheService.bumpProductVersion();
-        return adminGet(id);
+        return adminGet(product.getId());
     }
 
     public ProductView adminGet(Long id) {
         return toView(requireProduct(id));
     }
 
+    public ProductView getForShop(Long shopId, Long id) {
+        return toView(requireOwnedProduct(shopId, id));
+    }
+
     public PageResult<ProductView> adminPage(long page, long size, Long categoryId, String keyword, String status) {
+        return pageInternal(page, size, null, categoryId, keyword, status);
+    }
+
+    public PageResult<ProductView> sellerPage(Long shopId, long page, long size, Long categoryId,
+                                               String keyword, String status) {
+        return pageInternal(page, size, shopId, categoryId, keyword, status);
+    }
+
+    private PageResult<ProductView> pageInternal(long page, long size, Long shopId, Long categoryId,
+                                                 String keyword, String status) {
         ProductStatus statusFilter = status == null || status.isBlank() ? null : ProductStatus.parse(status);
         LambdaQueryWrapper<Product> query = Wrappers.<Product>lambdaQuery()
+                .eq(shopId != null, Product::getShopId, shopId)
                 .eq(categoryId != null, Product::getCategoryId, categoryId)
                 .eq(statusFilter != null, Product::getStatus, statusFilter == null ? null : statusFilter.name())
                 .like(keyword != null && !keyword.isBlank(), Product::getName, keyword == null ? "" : keyword.trim())
@@ -202,6 +243,17 @@ public class ProductService {
         }
     }
 
+    public InventoryView getInventoryForShop(Long shopId, Long productId) {
+        requireOwnedProduct(shopId, productId);
+        return getInventory(productId);
+    }
+
+    @Transactional
+    public InventoryView updateInventoryForShop(Long shopId, Long productId, InventoryUpdateRequest request) {
+        requireOwnedProduct(shopId, productId);
+        return updateInventory(productId, request);
+    }
+
     public InventoryView getInventory(Long productId) {
         requireProduct(productId);
         Inventory inventory = inventoryMapper.selectById(productId);
@@ -284,6 +336,8 @@ public class ProductService {
                 view.id(),
                 view.categoryId(),
                 view.categoryName(),
+                view.shopId(),
+                view.shopName(),
                 view.name(),
                 view.description(),
                 view.imageUrl(),
@@ -324,10 +378,20 @@ public class ProductService {
         return product;
     }
 
+    private Product requireOwnedProduct(Long shopId, Long id) {
+        Product product = productMapper.selectById(id);
+        if (product == null || shopId == null || !shopId.equals(product.getShopId())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "商品不存在");
+        }
+        return product;
+    }
+
     private ProductView toView(Product product) {
         Category category = categoryMapper.selectById(product.getCategoryId());
         Inventory inventory = inventoryMapper.selectById(product.getId());
-        return toView(product, category == null ? "" : category.getName(), inventory);
+        Shop shop = shopMapper.selectById(product.getShopId());
+        return toView(product, category == null ? "" : category.getName(),
+                shop == null ? "" : shop.getName(), inventory);
     }
 
     private List<ProductView> toViews(List<Product> products) {
@@ -340,19 +404,27 @@ public class ProductService {
         Set<Long> categoryIds = products.stream().map(Product::getCategoryId).collect(Collectors.toSet());
         Map<Long, String> categoryNames = categoryMapper.selectByIds(categoryIds).stream()
                 .collect(Collectors.toMap(Category::getId, Category::getName));
+        Set<Long> shopIds = products.stream().map(Product::getShopId).collect(Collectors.toSet());
+        Map<Long, String> shopNames = shopIds.isEmpty()
+                ? Map.of()
+                : shopMapper.selectByIds(shopIds).stream()
+                        .collect(Collectors.toMap(Shop::getId, Shop::getName));
         return products.stream()
                 .map(product -> toView(
                         product,
                         categoryNames.getOrDefault(product.getCategoryId(), ""),
+                        shopNames.getOrDefault(product.getShopId(), ""),
                         inventories.get(product.getId())))
                 .toList();
     }
 
-    private ProductView toView(Product product, String categoryName, Inventory inventory) {
+    private ProductView toView(Product product, String categoryName, String shopName, Inventory inventory) {
         return new ProductView(
                 product.getId(),
                 product.getCategoryId(),
                 categoryName,
+                product.getShopId(),
+                shopName,
                 product.getName(),
                 product.getDescription(),
                 product.getImageUrl(),
