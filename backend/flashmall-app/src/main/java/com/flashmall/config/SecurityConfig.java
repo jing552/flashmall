@@ -54,7 +54,7 @@ public class SecurityConfig {
                                 "/api/coupons", "/api/seckill/activities", "/api/seckill/activities/**").permitAll()
                         .requestMatchers("/ws", "/ws/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/seller/**").hasAnyRole("SELLER", "ADMIN")
+                        .requestMatchers("/api/seller/**").hasRole("SELLER")
                         .requestMatchers("/api/chat/**").hasAnyRole("USER", "SELLER")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex

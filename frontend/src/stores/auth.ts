@@ -28,7 +28,7 @@ export const useAuthStore = defineStore('auth', () => {
   const isAdmin = computed(() => user.value?.role === 'ADMIN')
   const isSeller = computed(() => user.value?.role === 'SELLER')
   const isBuyer = computed(() => user.value?.role === 'USER' || user.value?.role === 'SELLER')
-  const canAccessSeller = computed(() => isSeller.value || isAdmin.value)
+  const canAccessSeller = computed(() => isSeller.value)
   const displayName = computed(() => user.value?.nickname || user.value?.username || '')
 
   function applyAuth(data: AuthResponse): void {

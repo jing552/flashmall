@@ -29,6 +29,10 @@ function goDetail() {
 
 async function quickAdd() {
   if (adding.value) return
+  if (auth.isAdmin) {
+    ElMessage.info('管理员账号仅支持浏览商品')
+    return
+  }
   if (!auth.isLoggedIn) {
     ElMessage.info('请先登录后再加入购物车')
     await router.push({ name: 'login', query: { redirect: route.fullPath } })
@@ -72,10 +76,10 @@ async function quickAdd() {
           size="small"
           round
           :loading="adding"
-          :disabled="product.stock <= 0 || adding"
+          :disabled="auth.isAdmin || product.stock <= 0 || adding"
           @click.stop="quickAdd"
         >
-          {{ product.stock <= 0 ? '已售罄' : '加入购物车' }}
+          {{ auth.isAdmin ? '仅浏览' : product.stock <= 0 ? '已售罄' : '加入购物车' }}
         </el-button>
       </div>
     </div>

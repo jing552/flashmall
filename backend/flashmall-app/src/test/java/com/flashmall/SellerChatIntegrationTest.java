@@ -141,6 +141,7 @@ class SellerChatIntegrationTest extends ApiTestSupport {
 
         expectError(get("/api/admin/dashboard/overview"), seller1Token, 403, 40300, "无权限执行该操作");
         expectError(get("/api/seller/products"), buyerToken, 403, 40300, "无权限执行该操作");
+        expectError(get("/api/seller/products"), adminToken, 403, 40300, "无权限执行该操作");
         assertThat(okData(get("/api/chat/unread-count"), seller1Token, null).get("count").asLong()).isZero();
         expectError(get("/api/seller/products"), null, 401, 40100, "未登录或登录已过期");
 

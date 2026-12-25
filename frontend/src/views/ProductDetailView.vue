@@ -44,6 +44,7 @@ const isOwnShopProduct = computed(
 const canBuy = computed(
   () =>
     Boolean(product.value) &&
+    !auth.isAdmin &&
     !isOwnShopProduct.value &&
     (product.value?.stock ?? 0) > 0 &&
     quantity.value >= 1 &&
@@ -135,6 +136,10 @@ function requireLogin(): boolean {
 
 async function toggleFavorite() {
   if (!product.value || favoriteLoading.value) return
+  if (auth.isAdmin) {
+    ElMessage.info('管理员账号仅支持浏览商品')
+    return
+  }
   if (!requireLogin()) return
   favoriteLoading.value = true
   try {
@@ -152,6 +157,10 @@ async function toggleFavorite() {
 
 async function addToCart() {
   if (!product.value || adding.value) return
+  if (auth.isAdmin) {
+    ElMessage.info('管理员账号仅支持浏览商品')
+    return
+  }
   if (!requireLogin()) return
   if (isOwnShopProduct.value) {
     ElMessage.warning('不能购买自己店铺的商品，请选择其他商品')
@@ -177,6 +186,10 @@ async function addToCart() {
 
 function buyNow() {
   if (!product.value) return
+  if (auth.isAdmin) {
+    ElMessage.info('管理员账号仅支持浏览商品')
+    return
+  }
   if (!requireLogin()) return
   if (isOwnShopProduct.value) {
     ElMessage.warning('不能购买自己店铺的商品，请选择其他商品')
@@ -263,62 +276,68 @@ async function contactSeller() {
             <span class="sales-count">已售 {{ product.salesCount ?? 0 }} 件</span>
           </div>
 
-          <div class="detail-buy-row">
-            <span class="buy-label">购买数量</span>
-            <el-input-number
-              v-model="quantity"
-              :min="1"
-              :max="maxQuantity"
-              :disabled="isOwnShopProduct || product.stock <= 0 || adding"
-            />
-            <span v-if="isOwnShopProduct" class="buy-limit own-shop-hint">
-              这是你店铺的商品，暂不支持购买
-            </span>
-            <span v-else class="buy-limit">数量有限，售完即止</span>
+          <div v-if="auth.isAdmin" class="admin-browse-note">
+            管理员账号仅支持浏览商品信息，暂不支持下单、收藏或联系卖家。
           </div>
 
-          <div class="detail-actions">
-            <el-button
-              size="large"
-              round
-              class="action-btn"
-              :loading="adding"
-              :disabled="!canBuy || product.stock <= 0"
-              @click="addToCart"
-            >
-              加入购物车
-            </el-button>
-            <el-button
-              type="primary"
-              size="large"
-              round
-              class="action-btn"
-              :disabled="!canBuy || product.stock <= 0"
-              @click="buyNow"
-            >
-              立即购买
-            </el-button>
-            <el-button
-              size="large"
-              round
-              class="action-btn favorite-btn"
-              :class="{ 'is-favorited': favorited }"
-              :loading="favoriteLoading"
-              @click="toggleFavorite"
-            >
-              {{ favorited ? '★ 已收藏' : '☆ 收藏' }}
-            </el-button>
-            <el-button
-              v-if="!isOwnShopProduct"
-              size="large"
-              round
-              class="action-btn contact-btn"
-              :loading="contacting"
-              @click="contactSeller"
-            >
-              💬 联系卖家
-            </el-button>
-          </div>
+          <template v-else>
+            <div class="detail-buy-row">
+              <span class="buy-label">购买数量</span>
+              <el-input-number
+                v-model="quantity"
+                :min="1"
+                :max="maxQuantity"
+                :disabled="isOwnShopProduct || product.stock <= 0 || adding"
+              />
+              <span v-if="isOwnShopProduct" class="buy-limit own-shop-hint">
+                这是你店铺的商品，暂不支持购买
+              </span>
+              <span v-else class="buy-limit">数量有限，售完即止</span>
+            </div>
+
+            <div class="detail-actions">
+              <el-button
+                size="large"
+                round
+                class="action-btn"
+                :loading="adding"
+                :disabled="!canBuy || product.stock <= 0"
+                @click="addToCart"
+              >
+                加入购物车
+              </el-button>
+              <el-button
+                type="primary"
+                size="large"
+                round
+                class="action-btn"
+                :disabled="!canBuy || product.stock <= 0"
+                @click="buyNow"
+              >
+                立即购买
+              </el-button>
+              <el-button
+                size="large"
+                round
+                class="action-btn favorite-btn"
+                :class="{ 'is-favorited': favorited }"
+                :loading="favoriteLoading"
+                @click="toggleFavorite"
+              >
+                {{ favorited ? '★ 已收藏' : '☆ 收藏' }}
+              </el-button>
+              <el-button
+                v-if="!isOwnShopProduct"
+                size="large"
+                round
+                class="action-btn contact-btn"
+                :loading="contacting"
+                @click="contactSeller"
+              >
+                💬 联系卖家
+              </el-button>
+            </div>
+          </template>
 
           <ul class="detail-services">
             <li>✓ 模拟支付，下单后 30 分钟内完成支付</li>
@@ -538,6 +557,17 @@ async function contactSeller() {
 .buy-limit {
   font-size: 13px;
   color: #a39891;
+}
+
+.admin-browse-note {
+  margin: 22px 0 18px;
+  padding: 12px 16px;
+  border: 1px solid #f3dfd2;
+  border-radius: 12px;
+  background: #fff8f3;
+  color: #8a6a58;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .detail-actions {

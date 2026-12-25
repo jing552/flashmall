@@ -65,25 +65,25 @@ const routes: RouteRecordRaw[] = [
         path: 'cart',
         name: 'cart',
         component: () => import('../views/CartView.vue'),
-        meta: { title: '购物车', requiresAuth: true },
+        meta: { title: '购物车', requiresAuth: true, requiresBuyer: true },
       },
       {
         path: 'checkout',
         name: 'checkout',
         component: () => import('../views/CheckoutView.vue'),
-        meta: { title: '确认订单', requiresAuth: true },
+        meta: { title: '确认订单', requiresAuth: true, requiresBuyer: true },
       },
       {
         path: 'orders',
         name: 'orders',
         component: () => import('../views/OrderListView.vue'),
-        meta: { title: '我的订单', requiresAuth: true },
+        meta: { title: '我的订单', requiresAuth: true, requiresBuyer: true },
       },
       {
         path: 'orders/:id',
         name: 'order-detail',
         component: () => import('../views/OrderDetailView.vue'),
-        meta: { title: '订单详情', requiresAuth: true },
+        meta: { title: '订单详情', requiresAuth: true, requiresBuyer: true },
       },
       {
         path: 'account',
@@ -101,25 +101,25 @@ const routes: RouteRecordRaw[] = [
             path: 'addresses',
             name: 'account-addresses',
             component: () => import('../views/account/AddressBookView.vue'),
-            meta: { title: '收货地址', requiresAuth: true },
+            meta: { title: '收货地址', requiresAuth: true, requiresBuyer: true },
           },
           {
             path: 'favorites',
             name: 'account-favorites',
             component: () => import('../views/account/FavoritesView.vue'),
-            meta: { title: '我的收藏', requiresAuth: true },
+            meta: { title: '我的收藏', requiresAuth: true, requiresBuyer: true },
           },
           {
             path: 'coupons',
             name: 'account-coupons',
             component: () => import('../views/account/AccountCouponsView.vue'),
-            meta: { title: '我的优惠券', requiresAuth: true },
+            meta: { title: '我的优惠券', requiresAuth: true, requiresBuyer: true },
           },
           {
             path: 'seller-application',
             name: 'account-seller-application',
             component: () => import('../views/account/SellerApplicationView.vue'),
-            meta: { title: '卖家资格', requiresAuth: true },
+            meta: { title: '卖家资格', requiresAuth: true, requiresBuyer: true },
           },
         ],
       },
@@ -279,10 +279,14 @@ router.beforeEach(async (to) => {
     if (auth.isLoggedIn) {
       ElMessage.warning('无权限访问平台管理后台')
     }
-    return { name: homeForRole(auth.user?.role) }
+    return { path: homeForRole(auth.user?.role) }
   }
   if (to.meta.requiresSeller && !auth.canAccessSeller) {
     if (auth.isLoggedIn) {
+      if (auth.isAdmin) {
+        ElMessage.warning('管理员账号仅支持平台管理与浏览商城')
+        return { name: 'admin-dashboard' }
+      }
       await auth.restoreProfile()
       if (!auth.canAccessSeller) {
         ElMessage.warning('你还没有开通卖家资格，请先提交开店申请')
@@ -294,9 +298,11 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.requiresBuyer && !auth.isBuyer) {
     if (auth.isLoggedIn) {
-      ElMessage.warning('当前账号无法访问商城买家功能')
+      ElMessage.warning(
+        auth.isAdmin ? '管理员账号仅支持平台管理与浏览商城' : '当前账号无法访问商城买家功能',
+      )
     }
-    return { name: homeForRole(auth.user?.role) }
+    return { path: homeForRole(auth.user?.role) }
   }
   if (to.name === 'login') {
     if (auth.isLoggedIn) {

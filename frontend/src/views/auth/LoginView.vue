@@ -52,7 +52,7 @@ function resolveRedirect(role: string): string {
     !raw.startsWith('/register')
   if (!safe) return homeForRole(role)
   if (raw.startsWith('/admin') && role !== 'ADMIN') return homeForRole(role)
-  if (raw.startsWith('/seller') && role !== 'SELLER' && role !== 'ADMIN') {
+  if (raw.startsWith('/seller') && role !== 'SELLER') {
     return role === 'USER' ? '/account/seller-application' : homeForRole(role)
   }
   return raw
@@ -77,79 +77,147 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-page">
-    <div class="auth-shell">
-      <section class="auth-hero">
-        <router-link :to="{ name: 'home' }" class="auth-brand">
-          <span class="auth-brand-bolt">⚡</span>
-          <span>FlashMall</span>
-        </router-link>
-        <div class="auth-hero-body">
-          <span class="auth-kicker">统一账号 · 买卖皆可</span>
-          <h1>一个账号<br />逛商城，也开店铺</h1>
-          <p>
-            登录后即可购物下单、管理订单与收藏；想经营店铺，可以在个人中心申请卖家资格，审核通过后直接进入卖家后台。
-          </p>
-          <ul class="auth-points">
-            <li>购物车、订单、收藏与消息全部保留</li>
-            <li>买家可在线提交开店申请</li>
-            <li>审核通过后同一账号进入卖家后台</li>
-          </ul>
-        </div>
-        <span class="auth-hero-foot">高并发电商全栈作品集 · 模拟支付</span>
-      </section>
+  <div class="auth-page login-page">
+    <section class="login-card">
+      <router-link :to="{ name: 'home' }" class="login-brand">
+        <span class="login-brand-bolt">⚡</span>
+        <span>FlashMall</span>
+      </router-link>
 
-      <section class="auth-panel">
-        <div class="auth-form-head">
-          <h2>登录 FlashMall</h2>
-          <p>
-            还没有账号？
-            <router-link :to="{ name: 'register', query: redirectQuery }" class="auth-link">
-              立即注册
-            </router-link>
-          </p>
-        </div>
+      <div class="login-head">
+        <h1>登录</h1>
+        <p>欢迎回到 FlashMall</p>
+      </div>
 
-        <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
-          <el-form-item label="用户名" prop="username">
-            <el-input
-              v-model="form.username"
-              size="large"
-              placeholder="请输入用户名"
-              autocomplete="username"
-              maxlength="30"
-            />
-          </el-form-item>
-          <el-form-item label="密码" prop="password">
-            <el-input
-              v-model="form.password"
-              size="large"
-              type="password"
-              show-password
-              placeholder="请输入密码"
-              autocomplete="current-password"
-              maxlength="64"
-              @keyup.enter="submit"
-            />
-          </el-form-item>
-          <el-button
-            type="primary"
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
+        <el-form-item label="用户名" prop="username">
+          <el-input
+            v-model="form.username"
             size="large"
-            round
-            class="auth-submit"
-            :loading="loading"
-            @click="submit"
-          >
-            登录
-          </el-button>
-        </el-form>
+            placeholder="请输入用户名"
+            autocomplete="username"
+            maxlength="30"
+          />
+        </el-form-item>
+        <el-form-item label="密码" prop="password">
+          <el-input
+            v-model="form.password"
+            size="large"
+            type="password"
+            show-password
+            placeholder="请输入密码"
+            autocomplete="current-password"
+            maxlength="64"
+            @keyup.enter="submit"
+          />
+        </el-form-item>
+        <el-button
+          type="primary"
+          size="large"
+          round
+          class="login-submit"
+          :loading="loading"
+          @click="submit"
+        >
+          登录
+        </el-button>
+      </el-form>
 
-        <div class="auth-tips">
-          <span>管理员账号登录后将自动进入平台管理后台。</span>
-        </div>
-
-        <router-link :to="{ name: 'home' }" class="auth-back-link">← 先回商城逛逛</router-link>
-      </section>
-    </div>
+      <div class="login-foot">
+        <span>
+          还没有账号？
+          <router-link :to="{ name: 'register', query: redirectQuery }" class="login-link">
+            立即注册
+          </router-link>
+        </span>
+        <router-link :to="{ name: 'home' }" class="login-back">返回商城</router-link>
+      </div>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.login-card {
+  width: min(400px, 100%);
+  padding: 34px 34px 28px;
+  border: 1px solid #f4e6dd;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 22px 54px rgba(120, 60, 30, 0.14);
+}
+
+.login-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #2c2320;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.login-brand-bolt {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ff7a2f, #f4511e);
+  font-size: 18px;
+}
+
+.login-head {
+  margin: 24px 0 18px;
+}
+
+.login-head h1 {
+  margin: 0 0 6px;
+  color: #2c2320;
+  font-size: 24px;
+}
+
+.login-head p {
+  margin: 0;
+  color: #9a8f88;
+  font-size: 13px;
+}
+
+.login-submit {
+  width: 100%;
+  height: 44px;
+  margin-top: 4px;
+  border: none !important;
+  background: linear-gradient(135deg, #ff6a2b, #f4511e) !important;
+  font-size: 15px;
+  box-shadow: 0 8px 18px rgba(244, 81, 30, 0.25);
+}
+
+.login-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 20px;
+  color: #9a8f88;
+  font-size: 13px;
+}
+
+.login-link {
+  color: #f4511e;
+  font-weight: 600;
+}
+
+.login-link:hover {
+  text-decoration: underline;
+}
+
+.login-back {
+  color: #7c716a;
+  font-size: 13px;
+}
+
+.login-back:hover {
+  color: #f4511e;
+}
+</style>

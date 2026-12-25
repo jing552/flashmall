@@ -50,6 +50,10 @@ function goDetail(id: number) {
 
 async function quickAdd(product: Product) {
   if (addingId.value !== null) return
+  if (auth.isAdmin) {
+    ElMessage.info('管理员账号仅支持浏览商品')
+    return
+  }
   if (!auth.isLoggedIn) {
     ElMessage.info('请先登录后再加入购物车')
     await router.push({ name: 'login', query: { redirect: route.fullPath } })
@@ -140,10 +144,10 @@ async function quickAdd(product: Product) {
             type="primary"
             round
             :loading="addingId === product.id"
-            :disabled="product.stock <= 0 || addingId !== null"
+            :disabled="auth.isAdmin || product.stock <= 0 || addingId !== null"
             @click.stop="quickAdd(product)"
           >
-            {{ product.stock <= 0 ? '已售罄' : '加入购物车' }}
+            {{ auth.isAdmin ? '仅浏览' : product.stock <= 0 ? '已售罄' : '加入购物车' }}
           </el-button>
           <el-button round @click.stop="goDetail(product.id)">查看详情</el-button>
         </div>
