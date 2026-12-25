@@ -282,3 +282,32 @@ export interface ChatEvent {
   conversation: ChatConversation
   message?: ChatMessage
 }
+
+export interface NotificationItem {
+  id: number
+  type: string
+  title: string
+  content: string
+  link: string
+  bizId?: number
+  read: boolean
+  createdAt: string
+  readAt?: string
+}
+
+export interface SiteContent {
+  id: number
+  type: 'BANNER' | 'ANNOUNCEMENT' | 'POPUP' | string
+  title: string
+  subtitle?: string
+  content?: string
+  imageUrl?: string
+  linkUrl?: string
+  linkText?: string
+  sortOrder: number
+  enabled: boolean
+  startAt?: string
+  endAt?: string
+  createdAt?: string
+  updatedAt?: string
+}

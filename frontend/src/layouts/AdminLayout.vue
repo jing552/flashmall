@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
 import { useChatStore } from '../stores/chat'
+import { useNotificationStore } from '../stores/notifications'
 import { confirmDialog } from '../utils/dialog'
 import { firstChar } from '../utils/format'
 
@@ -11,6 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const chatStore = useChatStore()
+const notificationStore = useNotificationStore()
 
 const isSellerWorkspace = computed(() => route.path.startsWith('/seller'))
 const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : '工作台'))
@@ -19,6 +21,7 @@ const sellerMenuItems = [
   { path: '/seller/products', label: '商品管理' },
   { path: '/seller/reviews', label: '评价回复' },
   { path: '/seller/chat', label: '聊天消息' },
+  { path: '/seller/notifications', label: '消息通知' },
 ]
 
 const adminMenuItems = [
@@ -28,7 +31,14 @@ const adminMenuItems = [
   { path: '/admin/categories', label: '分类管理' },
   { path: '/admin/reviews', label: '评价管理' },
   { path: '/admin/sellers', label: '卖家管理' },
+  { path: '/admin/contents', label: '内容运营' },
 ]
+
+function menuBadge(path: string): number {
+  if (path === '/seller/chat') return chatStore.sellerUnread
+  if (path === '/seller/notifications') return notificationStore.unreadCount
+  return 0
+}
 
 const menuItems = computed(() => (isSellerWorkspace.value ? sellerMenuItems : adminMenuItems))
 const brandRoute = computed(() =>
@@ -39,6 +49,11 @@ const roleLabel = computed(() => (auth.user?.role === 'ADMIN' ? '管理员' : '�
 let unreadTimer: number | undefined
 
 function refreshSellerUnread() {
+  if (!auth.isLoggedIn) {
+    notificationStore.reset()
+    return
+  }
+  void notificationStore.fetchUnread()
   if (isSellerWorkspace.value) {
     void chatStore.fetchSellerUnread()
   }
@@ -67,6 +82,7 @@ async function handleLogout() {
   if (!ok) return
   await auth.logout()
   chatStore.reset()
+  notificationStore.reset()
   ElMessage.success('已退出登录')
   await router.replace({ name: 'login-seller' })
 }
@@ -88,10 +104,10 @@ async function handleLogout() {
           <span class="menu-dot"></span>
           <span>{{ item.label }}</span>
           <span
-            v-if="item.path === '/seller/chat' && chatStore.sellerUnread > 0"
+            v-if="menuBadge(item.path) > 0"
             class="menu-unread-badge"
           >
-            {{ chatStore.sellerUnread > 99 ? '99+' : chatStore.sellerUnread }}
+            {{ menuBadge(item.path) > 99 ? '99+' : menuBadge(item.path) }}
           </span>
         </el-menu-item>
       </el-menu>
@@ -110,6 +126,17 @@ async function handleLogout() {
           <h1>{{ pageTitle }}</h1>
         </div>
         <div class="admin-header-actions">
+          <router-link
+            :to="isSellerWorkspace ? { name: 'seller-notifications' } : { name: 'admin-notifications' }"
+            class="admin-notice-link"
+            :class="{ active: route.name === 'seller-notifications' || route.name === 'admin-notifications' }"
+            title="消息通知"
+          >
+            🔔
+            <span v-if="notificationStore.unreadCount > 0" class="notice-badge">
+              {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
+            </span>
+          </router-link>
           <el-button plain round size="small" @click="router.push('/')">返回商城</el-button>
           <div class="admin-user">
             <span class="avatar">{{ firstChar(auth.displayName) }}</span>
@@ -130,6 +157,43 @@ async function handleLogout() {
 </template>
 
 <style scoped>
+.admin-notice-link {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #efe3db;
+  border-radius: 50%;
+  background: #fff;
+  font-size: 16px;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.admin-notice-link:hover,
+.admin-notice-link.active {
+  border-color: #f5bda7;
+  background: #fff4ee;
+}
+
+.notice-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #f4511e;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .menu-unread-badge {
   display: inline-grid;
   place-items: center;

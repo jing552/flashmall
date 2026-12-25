@@ -4,12 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listCategoriesApi, listProductsApi } from '../api/catalog'
 import type { ProductSort } from '../api/catalog'
+import { listPublicSiteContentsApi } from '../api/content'
 import { ApiError, getErrorMessage } from '../api/http'
 import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
 import { formatMoney } from '../utils/format'
-import type { Category, Product } from '../types'
+import type { Category, Product, SiteContent } from '../types'
 
 const PAGE_SIZE = 10
 const HOT_PAGE_SIZE = 4
@@ -132,6 +133,7 @@ const cart = useCartStore()
 const categories = ref<Category[]>([])
 const categoriesLoading = ref(true)
 const categoriesError = ref('')
+const dynamicBanners = ref<SiteContent[]>([])
 const products = ref<Product[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -254,6 +256,31 @@ function clearHistory() {
   ElMessage.success('已清空搜索历史')
 }
 
+async function loadPublicBanners() {
+  try {
+    dynamicBanners.value = await listPublicSiteContentsApi('BANNER')
+  } catch {
+    dynamicBanners.value = []
+  }
+}
+
+function dynamicBannerStyle(banner: SiteContent): Record<string, string> | undefined {
+  if (!banner.imageUrl) return undefined
+  return {
+    backgroundImage: `linear-gradient(90deg, rgba(28, 18, 12, 0.78) 0%, rgba(28, 18, 12, 0.44) 55%, rgba(28, 18, 12, 0.12) 100%), url(${banner.imageUrl})`,
+  }
+}
+
+function openDynamicBanner(banner: SiteContent) {
+  const link = (banner.linkUrl ?? '').trim()
+  if (!link) return
+  if (link.startsWith('http://') || link.startsWith('https://')) {
+    window.open(link, '_blank', 'noopener,noreferrer')
+  } else if (link.startsWith('/')) {
+    void router.push(link)
+  }
+}
+
 async function loadCategories() {
   categoriesLoading.value = true
   categoriesError.value = ''
@@ -339,6 +366,7 @@ watch(
 
 onMounted(() => {
   void loadCategories()
+  void loadPublicBanners()
   void loadHotProducts()
 })
 
@@ -472,7 +500,45 @@ async function quickAdd(product: Product) {
 <template>
   <div class="home-view page-container">
     <section class="banner-section" aria-label="商城专题">
-      <el-carousel height="244px" :interval="5200" arrow="hover" indicator-position="none">
+      <el-carousel
+        v-if="dynamicBanners.length > 0"
+        height="244px"
+        :interval="5200"
+        arrow="hover"
+        indicator-position="none"
+      >
+        <el-carousel-item v-for="banner in dynamicBanners" :key="`dynamic-${banner.id}`">
+          <div
+            class="banner-slide dynamic-banner"
+            :class="{
+              'has-image': Boolean(banner.imageUrl),
+              clickable: Boolean(banner.linkUrl),
+            }"
+            :style="dynamicBannerStyle(banner)"
+            @click="openDynamicBanner(banner)"
+          >
+            <div class="banner-copy">
+              <span class="banner-eyebrow">FlashMall 精选专题</span>
+              <h1>{{ banner.title }}</h1>
+              <p v-if="banner.subtitle">{{ banner.subtitle }}</p>
+              <el-button
+                v-if="banner.linkUrl"
+                class="banner-cta"
+                round
+                @click.stop="openDynamicBanner(banner)"
+              >
+                {{ banner.linkText || '立即查看' }} →
+              </el-button>
+            </div>
+            <div v-if="!banner.imageUrl" class="banner-art" aria-hidden="true">
+              <span class="banner-orb orb-one"></span>
+              <span class="banner-orb orb-two"></span>
+              <span class="banner-emoji">🛍️</span>
+            </div>
+          </div>
+        </el-carousel-item>
+      </el-carousel>
+      <el-carousel v-else height="244px" :interval="5200" arrow="hover" indicator-position="none">
         <el-carousel-item v-for="banner in BANNERS" :key="banner.eyebrow">
           <div class="banner-slide" :class="banner.theme">
             <div class="banner-copy">
@@ -805,6 +871,25 @@ async function quickAdd(product: Product) {
 
 .banner-coffee {
   background: linear-gradient(120deg, #a8673f 0%, #854a2b 52%, #61331c 100%);
+}
+
+.dynamic-banner {
+  background-color: #d84314;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+.dynamic-banner.clickable {
+  cursor: pointer;
+}
+
+.dynamic-banner.has-image .banner-copy {
+  max-width: 620px;
+}
+
+.dynamic-banner.has-image .banner-copy h1 {
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
 }
 
 .banner-copy {

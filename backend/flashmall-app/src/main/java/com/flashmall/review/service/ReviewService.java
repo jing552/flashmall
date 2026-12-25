@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
 import com.flashmall.order.enums.OrderStatus;
@@ -21,6 +22,8 @@ import com.flashmall.review.mapper.ReviewMapper;
 import com.flashmall.review.vo.ProductReviewsView;
 import com.flashmall.review.vo.PublicReviewView;
 import com.flashmall.review.vo.ReviewView;
+import com.flashmall.shop.entity.Shop;
+import com.flashmall.shop.mapper.ShopMapper;
 import com.flashmall.user.entity.User;
 import com.flashmall.user.mapper.UserMapper;
 import java.math.BigDecimal;
@@ -43,15 +46,20 @@ public class ReviewService {
     private final UserMapper userMapper;
     private final ProductMapper productMapper;
     private final ProductService productService;
+    private final ShopMapper shopMapper;
+    private final NotificationService notificationService;
 
     public ReviewService(ReviewMapper reviewMapper, OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                         UserMapper userMapper, ProductMapper productMapper, ProductService productService) {
+                         UserMapper userMapper, ProductMapper productMapper, ProductService productService,
+                         ShopMapper shopMapper, NotificationService notificationService) {
         this.reviewMapper = reviewMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.userMapper = userMapper;
         this.productMapper = productMapper;
         this.productService = productService;
+        this.shopMapper = shopMapper;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -87,6 +95,14 @@ public class ReviewService {
             reviewMapper.insert(review);
         } catch (DuplicateKeyException ex) {
             throw new BusinessException(ErrorCode.CONFLICT, "该商品已评价");
+        }
+        Product product = productMapper.selectById(item.getProductId());
+        if (product != null && product.getShopId() != null) {
+            Shop shop = shopMapper.selectById(product.getShopId());
+            if (shop != null && !shop.getSellerUserId().equals(userId)) {
+                notificationService.notifyReviewReceived(shop.getSellerUserId(), product.getId(),
+                        item.getProductName(), review.getId(), request.rating(), review.getContent());
+            }
         }
         return toView(review, item.getProductName(), userMapper.selectById(userId));
     }
@@ -187,13 +203,21 @@ public class ReviewService {
     }
 
     private ReviewView applyReply(Review review, Long actorId, ReplyReviewRequest request) {
+        String previousReply = review.getReplyContent();
+        String content = request.content().trim();
         LocalDateTime now = LocalDateTime.now();
-        review.setReplyContent(request.content().trim());
+        review.setReplyContent(content);
         review.setRepliedAt(now);
         review.setRepliedBy(actorId);
         review.setUpdatedAt(now);
         reviewMapper.updateById(review);
-        return adminView(review);
+        Product product = productMapper.selectById(review.getProductId());
+        String productName = product == null ? "" : product.getName();
+        if ((previousReply == null || previousReply.isBlank()) && !review.getUserId().equals(actorId)) {
+            notificationService.notifyReviewReply(review.getUserId(), review.getProductId(), productName,
+                    review.getId(), content);
+        }
+        return toView(review, productName, userMapper.selectById(review.getUserId()));
     }
 
     @Transactional

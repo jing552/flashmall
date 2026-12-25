@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M7 用户中心 + M8 商城展示体验 + M9 评价回复与运营后台 + M10 多卖家与实时聊天已完成并部署到云端**（个人中心/收藏/地址与再次购买；首页 Banner、专题、热销、筛选与销量；评价回复、近 7 日销售看板；买家/卖家双登录入口、多店铺商品与评价隔离、WebSocket STOMP 实时聊天）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端验证，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
+> 当前阶段：**M7–M11 已完成并部署到云端**（M7 用户中心、M8 商城展示体验、M9 评价回复与运营看板、M10 多卖家与 WebSocket 实时聊天、M11 站内通知中心与公告/Banner/弹窗内容运营）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端验证，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
 
 ## 在线演示
 
@@ -75,7 +75,34 @@
   - 卖家后台 `/seller/chat`：会话列表（买家、商品、最后消息、未读角标），后台菜单显示聊天未读总数，同样支持实时收发。
   - 消息校验：去除首尾空白后 1–1000 字；只有会话参与者可读写；文本使用 Vue 插值展示防 XSS。
 - **范围说明**：本期多卖家聚焦店铺/商品/评价/聊天的归属隔离与商品上架；下单与履约仍沿用平台统一订单（一次结算生成一个订单，平台管理员统一发货），尚未按店铺拆单或提供卖家订单/结算面板，后续可继续扩展。
-- **部署变化**：nginx 新增 `/ws` 反向代理（`Upgrade`/`Connection` 头、3600s 读写超时）；Vite 开发代理新增 `/ws`（`ws: true`）。
+- **启动/部署变化**：`V7__create_notifications_and_site_contents.sql` 创建通知与运营内容表并预置 3 个 Banner、1 条顶部公告、1 个欢迎弹窗；Vite 代理新增 `/ws`，云端 nginx 新增 `/ws` WebSocket 反代；本地 5 个开发测试数据已整理为完整演示商品（数码 / 影音数码 / 运动户外 / 箱包服饰；机械键盘 Pro / 无线降噪耳机 / 便携充电宝 / 轻量运动跑鞋 / 简约双肩包；真实描述、价格与评价文案）。
+- **范围说明**：本期多卖家聚焦店铺/商品/评价/聊天的归属隔离与商品上架；下单与履约仍沿用平台统一订单（一次结算生成一个订单，平台管理员统一发货），尚未按店铺拆单或提供卖家订单/结算面板，后续可继续扩展。
+
+## 消息通知与运营内容（M11 扩展）
+
+- **站内通知中心（Flyway V7 新增 `notifications`）**：
+  - 通知类型：订单支付 `ORDER_PAID`、订单发货 `ORDER_SHIPPED`、订单取消 `ORDER_CANCELLED`（用户取消 / 超时自动取消区分文案）、订单完成 `ORDER_COMPLETED`、新评价 `REVIEW_RECEIVED`（通知卖家）、评价回复 `REVIEW_REPLY`（通知买家，仅首次回复生成，编辑回复不重复打扰）、聊天离线消息 `CHAT_MESSAGE`。
+  - 触发时机：`PaymentService` 支付成功、`OrderService` 发货/确认收货、`OrderCancellationService` 取消订单、`ReviewService` 创建评价/首次回复评价、`ChatService` 发送消息时若接收方当前没有 WebSocket 会话在线则生成离线提醒；同一会话的未读聊天提醒合并为一条并更新为最新消息；买家/卖家调用会话已读接口时自动将该会话对应的聊天通知标为已读。
+  - 接口（任意已登录用户，仅能操作自己的通知）：
+    - `GET /api/notifications?page=&size=&unreadOnly=`：分页（按创建时间倒序，可选仅未读）
+    - `GET /api/notifications/unread-count`：未读总数
+    - `POST /api/notifications/{id}/read`：单条标已读（幂等；他人/不存在返回 404「通知不存在」）
+    - `POST /api/notifications/read-all`：全部标已读并返回更新条数
+  - 前端页面：
+    - 商城顶部导航新增「通知」与未读角标，用户菜单新增「消息通知」；买家聊天入口文案改为「聊天」，避免与通知混淆。
+    - 买家 `/notifications`、卖家 `/seller/notifications`、管理员 `/admin/notifications` 共用 `NotificationsView`：全部/未读标签切换、全部标为已读、分页、空态/错误重试、点击通知自动标已读并按 `link` 跳转（内部路径用 router，外链新窗口打开）。
+    - 卖家后台菜单新增「消息通知」并显示未读数；卖家/管理员后台顶栏新增 🔔 通知入口与角标；头部徽标每 15 秒刷新并在路由切换、角色变化时刷新。
+- **运营内容管理（Flyway V7 新增 `site_contents`）**：
+  - 内容类型：`BANNER`（首页轮播）、`ANNOUNCEMENT`（顶部公告）、`POPUP`（欢迎弹窗）；字段包含标题（≤100）、副标题（≤150）、正文（≤2000）、图片地址、链接地址/文字、排序值（0–9999）、启用状态、生效开始/结束时间。
+  - 校验：类型白名单；标题必填；公告/弹窗正文必填；链接/图片需以 `/`、`http://` 或 `https://` 开头；开始时间不能晚于结束时间；不存在返回 404「内容不存在」。
+  - 公开接口（无需登录）：`GET /api/site-contents?type=BANNER|ANNOUNCEMENT|POPUP`，仅返回启用且在生效时间窗口内的内容，按 `sortOrder` 升序、`id` 倒序。
+  - 管理接口（仅 `ADMIN`）：`GET/POST /api/admin/site-contents`、`GET/PUT/DELETE /api/admin/site-contents/{id}`、`PATCH /api/admin/site-contents/{id}/status`，支持类型/启用状态/关键字分页筛选。
+  - 后台页面 `/admin/contents`（菜单「内容运营」）：内容列表、图片缩略图、链接、生效时间、状态与排序展示；新建/编辑弹窗含类型切换、图片预览、日期范围选择与校验；支持启用/停用与删除确认。
+  - 前台联动：
+    - 首页 Banner 优先读取后台启用的 `BANNER` 内容（图片背景 + 渐变遮罩 + 标题/副标题/按钮文字），接口无数据或失败时自动回退到原有内置静态专题轮播。
+    - 商城顶部新增公告条，展示首条公告标题与公告数量，点击弹窗查看所有公告正文及可选跳转链接。
+    - 买家进入商城后按 `POPUP` 内容弹出欢迎弹窗（标题、正文、可选图片与按钮），同一浏览器每天只展示一次（`localStorage` 按弹窗 ID + 日期记录）。
+  - V7 预置内容：3 个 Banner（机械键盘 / 无线降噪耳机 / 便携充电宝，使用本地商品图并链接到对应商品详情）、1 条顶部公告、1 个欢迎弹窗。
 
 ## 首期 MVP 范围
 
@@ -182,9 +209,9 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口（默认 1 分钟）上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏，V4 商品销量与列表筛选索引，V5 评价商家回复，V6 多卖家店铺、商品归属与聊天表）。
+Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏，V4 商品销量与列表筛选索引，V5 评价商家回复，V6 多卖家店铺、商品归属与聊天表，V7 站内通知与运营内容表）。
 
-### 接口一览（M3–M10）
+### 接口一览（M3–M11）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -245,6 +272,14 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
 | POST | `/api/seller/chat/conversations/{id}/read` | 卖家或管理员 | 卖家侧标记已读 |
 | GET | `/api/seller/chat/unread-count` | 卖家或管理员 | 本店铺未读消息总数 |
 | WS | `/ws`（STOMP） | JWT in CONNECT header | 订阅 `/user/queue/chat` 接收 `MESSAGE` / `READ` 实时事件 |
+| GET | `/api/notifications?page=&size=&unreadOnly=` | 登录 | 我的通知分页（可按未读筛选，按时间倒序） |
+| GET | `/api/notifications/unread-count` | 登录 | 我的未读通知总数 |
+| POST | `/api/notifications/{id}/read` | 登录（仅本人通知） | 单条标为已读（幂等；他人通知 404「通知不存在」） |
+| POST | `/api/notifications/read-all` | 登录 | 全部标为已读，返回 `updated` 条数 |
+| GET | `/api/site-contents?type=BANNER\|ANNOUNCEMENT\|POPUP` | 公开 | 获取启用且在生效期内的 Banner / 公告 / 弹窗内容 |
+| GET / POST | `/api/admin/site-contents` | 管理员 | 运营内容分页（类型/启用状态/关键字）/ 新建内容 |
+| GET / PUT / DELETE | `/api/admin/site-contents/{id}` | 管理员 | 内容详情 / 编辑 / 删除 |
+| PATCH | `/api/admin/site-contents/{id}/status` | 管理员 | 启用 / 停用内容 |
 | GET | `/actuator/prometheus` | 公开 | Prometheus 指标（自定义 `flashmall_*` 指标 + JVM/HTTP/Redis/RabbitMQ 指标） |
 | GET | `/actuator/metrics`、`/actuator/health` | 公开 | Micrometer 指标查询与健康检查 |
 
@@ -279,14 +314,15 @@ pnpm dev
 
 打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`、`/ws` WebSocket 代理到 `ws://localhost:18080`，需先启动后端和 Docker 基础设施。买家登录入口 `/login/buyer`，卖家登录入口 `/login/seller`。
 
-前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验 + M9 评价回复与运营后台 + M10 多卖家与实时聊天）：
+前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验 + M9 评价回复与运营后台 + M10 多卖家与实时聊天 + M11 通知与内容运营）：
 
 - **商城前台**（暖橙红主题，桌面优先并支持基础窄屏布局）
-  - 首页 `/`：Banner 专题轮播、分类直达、热门专题入口、热门搜索与本地搜索历史、热销推荐、排序/价格区间/仅看有货筛选（URL 同步）、分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
+  - 首页 `/`：后台动态 Banner 专题轮播（无配置时回退内置专题）、顶部公告条与公告弹窗、每日一次的欢迎弹窗、分类直达、热门专题入口、热门搜索与本地搜索历史、热销推荐、排序/价格区间/仅看有货筛选（URL 同步）、分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
   - 商品详情 `/products/:id`：店铺标签、商品信息、已售件数、加购、立即购买、收藏/取消收藏、💬 联系卖家（发起/复用会话）、公开评价列表（含商家回复）
   - 登录 `/login/buyer`（买家登录）、`/login/seller`（卖家登录）：双入口标签页切换，共用登录接口并按角色校验入口；`/login` 默认跳转买家登录；登录状态保持 7 天
   - 注册 `/register`：仅买家自助注册；卖家账号由平台管理员创建
   - 我的消息 `/messages`：买家与卖家双栏实时聊天（会话列表、STOMP 实时消息、未读/已读、历史消息、Enter 发送）
+  - 消息通知 `/notifications`：全部/未读筛选、未读角标、全部标为已读、点击通知自动标已读并跳转订单/商品/聊天等关联页面
   - 购物车 `/cart`：勾选、改数量、删除、清空
   - 结算 `/checkout`：支持购物车选中项结算（`?productIds=1,2`）与立即购买（`?productId=..&quantity=..`）；自动加载常用收货地址并可切换
   - 我的订单 `/orders`：按状态筛选与分页，支持模拟支付、取消订单、确认收货、评价已完成的订单商品、再次购买
@@ -296,6 +332,8 @@ pnpm dev
   - `/seller/products`：本店铺商品列表、新增（默认下架）、编辑、调整库存、直接上架/下架
   - `/seller/reviews`：本店铺商品评价与回复状态筛选、发布/编辑/删除商家回复
   - `/seller/chat`：本店铺买家会话列表、未读角标、实时聊天回复
+  - `/seller/notifications`：卖家消息通知中心（新评价、离线买家咨询、会话已读联动）
+  - 顶栏 🔔 通知入口与未读角标；菜单「聊天消息」「消息通知」分别展示未读数
 - **平台管理后台** `/admin`（仅 `ADMIN` 角色可访问，卖家与普通用户会被拦回各自首页）
   - `/admin/dashboard`：后台默认首页；销售/订单/用户/评价指标卡、待处理事项、近 7 日销售趋势柱状图、可点击的订单状态分布、热销商品 Top 5、商品与评价概况
   - `/admin/orders`：订单筛选（支持 `?status=...` 深链带入）、详情抽屉、为已支付订单发货
@@ -303,6 +341,8 @@ pnpm dev
   - `/admin/categories`：分类新增 / 编辑 / 删除（分类下有商品时展示后端 409 提示）
   - `/admin/reviews`：按商品、评分、回复状态（支持 `?replied=false/true`）、关键字筛选；发布/编辑/删除商家回复
   - `/admin/sellers`：卖家/店铺列表与关键字查询、新建卖家账号与店铺
+  - `/admin/contents`：运营内容管理（Banner / 顶部公告 / 欢迎弹窗的新增、编辑、启停、排序、生效时间与删除）
+  - `/admin/notifications`：管理员消息通知中心（顶栏 🔔 入口）
 
 本地演示账号：管理员 `admin / admin123`（从卖家登录入口也可进入后台）；默认卖家 `seller / seller123`（从卖家登录入口进入 `/seller/products`）；买家可在 `/register` 注册或使用已有买家账号从买家登录入口进入。管理员登录后默认进入 `/admin/dashboard`。商品图片为空或加载失败时统一显示暖色占位图。结算提交订单会自动附带 `Idempotency-Key` 并轮询异步创建结果，创建完成后跳转订单详情。
 
@@ -323,7 +363,7 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=10000 /scri
 docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scripts/order-submit.js
 ```
 
-当前自动化测试：后端 `mvn -B -ntp test` 共 21 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏、评价回复与看板聚合、多卖家创建与商品/评价隔离、买卖聊天与 STOMP 鉴权），全部通过。
+当前自动化测试：后端 `mvn -B -ntp test` 共 23 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏、评价回复与看板聚合、多卖家创建与商品/评价隔离、买卖聊天与 STOMP 鉴权、运营内容 CRUD 与公开生效窗口、通知中心订单/评价/离线聊天与已读联动），全部通过。
 
 ## 云服务器部署（当前 4C8G）与本地监控
 

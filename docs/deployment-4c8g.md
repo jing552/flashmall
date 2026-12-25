@@ -87,6 +87,7 @@ java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
 | 展示体验（M8） | 2026-12-25 再次升级后端 jar 与前端 dist，Flyway 自动执行 V4 迁移为 `products` 增加 `sales_count` 及列表筛选组合索引；云端只读 API 验证排序、价格区间、仅看有货与非法参数校验通过，新首页资源已上线 |
 | 评价回复与看板（M9） | 2026-12-25 升级后端 jar 与前端 dist，Flyway 自动执行 V5 为 `reviews` 增加 `reply_content`、`replied_at`、`replied_by`（外键关联用户）；云端只读验证 `/api/admin/dashboard/overview` 鉴权与聚合返回、评价回复接口 404 校验、后台新资源上线 |
 | 多卖家与聊天（M10） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V6 创建 `shops`、`chat_conversations`、`chat_messages` 并为 `products` 增加 `shop_id`；`/opt/flashmall/flashmall.env` 增加 `SELLER_*` 变量预置默认卖家 `seller`；12 个演示商品归属「闪电优选店」；nginx 新增 `/ws` WebSocket 反代；云端验证卖家/管理员权限、卖家商品 12 件、管理员卖家列表、公开商品店铺名及 STOMP 实际连接订阅成功 |
+| 通知与内容（M11） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V7 创建 `notifications`、`site_contents` 并预置 3 个 Banner/1 条公告/1 个欢迎弹窗；云端无需新增 nginx 规则；验证公开运营内容、管理员内容管理接口、通知接口鉴权与 SPA 新资源上线 |
 | Swap | 创建 2G `/swapfile` 并写入 `/etc/fstab` |
 | 监控/压测 | 本地电脑运行 Prometheus/Grafana；k6 同时在本地经 SSH 隧道及临时上传到云端本机两种方式复测，测试后已清理临时 k6 与压测数据 |
 

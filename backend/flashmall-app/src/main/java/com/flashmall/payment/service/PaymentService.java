@@ -3,6 +3,7 @@ package com.flashmall.payment.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.config.OrderProperties;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
@@ -41,12 +42,14 @@ public class PaymentService {
     private final OrderProperties orderProperties;
     private final ProductMapper productMapper;
     private final ProductCacheService productCacheService;
+    private final NotificationService notificationService;
     private final TransactionTemplate transactionTemplate;
 
     public PaymentService(OrderMapper orderMapper, OrderItemMapper orderItemMapper, PaymentMapper paymentMapper,
                           OrderQueryService orderQueryService, OrderCancellationService orderCancellationService,
                           OrderProperties orderProperties, ProductMapper productMapper,
-                          ProductCacheService productCacheService, PlatformTransactionManager transactionManager) {
+                          ProductCacheService productCacheService, NotificationService notificationService,
+                          PlatformTransactionManager transactionManager) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.paymentMapper = paymentMapper;
@@ -55,6 +58,7 @@ public class PaymentService {
         this.orderProperties = orderProperties;
         this.productMapper = productMapper;
         this.productCacheService = productCacheService;
+        this.notificationService = notificationService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -101,6 +105,7 @@ public class PaymentService {
                 productMapper.increaseSales(item.getProductId(), item.getQuantity());
             }
             bumpProductCacheAfterCommit();
+            notificationService.notifyOrderPaid(userId, orderId, order.getOrderNo());
             return PaymentView.from(payment);
         }
 

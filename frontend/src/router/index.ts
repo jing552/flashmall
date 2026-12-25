@@ -26,6 +26,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '我的消息', requiresAuth: true, requiresBuyer: true },
       },
       {
+        path: 'notifications',
+        name: 'notifications',
+        component: () => import('../views/NotificationsView.vue'),
+        meta: { title: '消息通知', requiresAuth: true },
+      },
+      {
         path: 'cart',
         name: 'cart',
         component: () => import('../views/CartView.vue'),
@@ -123,6 +129,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../views/admin/SellerChatView.vue'),
         meta: { title: '聊天消息', requiresSeller: true },
       },
+      {
+        path: 'notifications',
+        name: 'seller-notifications',
+        component: () => import('../views/NotificationsView.vue'),
+        meta: { title: '消息通知', requiresSeller: true },
+      },
     ],
   },
   {
@@ -169,6 +181,18 @@ const routes: RouteRecordRaw[] = [
         name: 'admin-sellers',
         component: () => import('../views/admin/AdminSellersView.vue'),
         meta: { title: '卖家管理' },
+      },
+      {
+        path: 'contents',
+        name: 'admin-site-contents',
+        component: () => import('../views/admin/AdminSiteContentsView.vue'),
+        meta: { title: '内容运营' },
+      },
+      {
+        path: 'notifications',
+        name: 'admin-notifications',
+        component: () => import('../views/NotificationsView.vue'),
+        meta: { title: '消息通知' },
       },
     ],
   },

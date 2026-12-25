@@ -267,6 +267,32 @@
 - 本地 5 个开发测试商品已统一为完整演示商品：分类改名为 数码 / 影音数码 / 运动户外 / 箱包服饰，商品改名为 机械键盘 Pro / 无线降噪耳机 / 便携充电宝 / 轻量运动跑鞋 / 简约双肩包，并补齐真实商品描述与合理价格（229 / 399 / 129 / 329 / 189）；本地评价用户昵称与 `Real API verification review` 等测试文案也替换为真实买家昵称与评价内容（保留原订单、评价、收藏、聊天关系与商家回复）。
 - 更新数据库 `products.image_url` 后同步递增 Redis 商品缓存版本（本地与云端执行 `INCR flashmall:cache:product:version`），公开列表/详情缓存即时生效；本地 Vite 与云端 nginx 均返回 `200 image/jpeg`，本地首页热销推荐与云端商品接口均已验证显示本地图片 URL。
 
+## 2026-12-25：M11 站内通知中心与运营内容
+
+按用户选择扩展“消息通知与运营内容包”：
+
+- **数据库（Flyway V7）**：新增 `notifications`（用户、类型、标题、内容、跳转链接、业务 ID、`read_at`、时间索引）与 `site_contents`（类型 `BANNER/ANNOUNCEMENT/POPUP`、标题/副标题/正文、图片/链接及文字、排序、启用、生效开始/结束时间，类型检查约束）；预置 3 个首页 Banner、1 条顶部公告、1 个欢迎弹窗（使用本地商品图并链接到商品详情）。
+- **站内通知后端（`com.flashmall.notification`）**：
+  - `NotificationService` 提供统一创建与业务通知方法；`NotificationController` 提供分页（`unreadOnly`）、未读数、单条已读、全部已读接口，所有查询/更新限制在当前登录用户；他人/不存在通知返回 404「通知不存在」。
+  - 触发接入：`PaymentService` 支付成功 → `ORDER_PAID`；`OrderService.ship` → `ORDER_SHIPPED`；`OrderService.confirm` → `ORDER_COMPLETED`；`OrderCancellationService.tryCancel` → `ORDER_CANCELLED`（区分用户取消/超时取消文案）；`ReviewService.create` → 通知商品所属店铺卖家 `REVIEW_RECEIVED`；`ReviewService.applyReply` 仅首次回复（原回复为空）通知评价作者 `REVIEW_REPLY`，编辑回复不重复打扰。
+  - 聊天离线提醒：`ChatService` 注入 `SimpUserRegistry`，发送消息时若接收方当前没有 WebSocket 会话连接，则创建 `CHAT_MESSAGE` 通知（买家通知链接 `/messages?conversationId=...`，卖家通知链接 `/seller/chat?conversationId=...`）；同一会话未读聊天通知合并更新为最新消息，不重复堆积；买卖双方调用会话已读接口时自动将对应聊天通知标为已读。
+  - 通知内容使用文本截断生成摘要；所有通知在业务事务内落库，随业务事务提交/回滚。
+- **运营内容后端（`com.flashmall.content`）**：
+  - `SiteContentService` 提供公开列表（仅 `enabled=true` 且当前时间在开始/结束时间窗口内，按 `sortOrder ASC, id DESC`）与后台分页/详情/创建/更新/启停/删除。
+  - 校验：类型白名单、公告/弹窗正文必填、图片/链接格式（`/`、`http://`、`https://`）、开始时间不得晚于结束时间；错误返回 400，不存在返回 404「内容不存在」。
+  - 接口：公开 `GET /api/site-contents?type=`；管理员 `GET/POST /api/admin/site-contents`、`GET/PUT/DELETE /api/admin/site-contents/{id}`、`PATCH /api/admin/site-contents/{id}/status`。SecurityConfig 放行公开 GET，管理接口受 `/api/admin/**` 保护。
+- **前端通知中心与前台运营内容**：
+  - 新增 Pinia `notifications` store 与 `NotificationsView.vue`；买家 `/notifications`、卖家 `/seller/notifications`、管理员 `/admin/notifications` 复用同一页面：全部/仅看未读切换、未读数、全部标为已读、分页、点击自动标已读并按 `link` 跳转（内部 `router.push`、外链新窗口）。
+  - 商城顶部导航新增「通知」与未读角标，用户下拉新增「消息通知」；买家原「消息」聊天入口文案调整为「聊天」；卖家菜单新增「消息通知」并显示未读角标；后台顶栏新增 🔔 通知入口与角标；StoreLayout/AdminLayout 每 15 秒、路由切换与角色变化时刷新未读。
+  - 新增 `AdminSiteContentsView.vue`（`/admin/contents`，管理员菜单「内容运营」）：筛选、分页、图片缩略图、启停、删除确认、新建/编辑弹窗（类型、标题/副标题/正文、图片预览、链接、排序、生效时间范围、启用开关与校验）。
+  - 首页 `HomeView` 优先加载后台启用的 `BANNER` 作为动态轮播（本地/网络图片背景 + 渐变遮罩 + 标题/副标题/按钮文字，支持内链/外链跳转），无配置或失败时回退原有内置专题；`StoreLayout` 新增顶部公告条与公告弹窗、每日一次的欢迎弹窗（`localStorage` 按弹窗 ID + 日期记录已展示）。
+- **验证**：
+  - 新增 `NotificationContentIntegrationTest`（2 个集成测试）：① 运营内容公开列表、管理员权限、创建/校验（标题、类型、正文、链接、时间倒置）、未来生效/已过期内容不公开、更新、启停、筛选、404 与删除；② 通知中心覆盖订单支付/发货/完成/取消、评价新评价通知卖家、首次回复通知买家且编辑不重复、聊天离线提醒与合并、重复发送更新最新内容、会话已读自动已读通知、单条/全部已读、未读筛选、越权已读 404 与分页校验。
+  - 后端全量 `mvn -B -ntp test` 共 23 个测试全部通过；前端 `pnpm build` 通过。
+  - 本地浏览器联调：首次打开首页弹出「欢迎来到 FlashMall」弹窗（带本地书籍图、每日一次记录），关闭后可见后台下发的动态 Banner 轮播与顶部公告条；买家登录后顶部显示「通知」未读角标；通过卖家 API 回复聊天后，买家产生离线聊天通知，进入 `/notifications` 显示 1 条未读聊天通知，点击后自动标已读并跳转 `/messages?conversationId=2`，聊天消息正常显示且通知角标归零；管理员登录进入 `/admin/contents`，列表展示 5 条预置内容（3 Banner + 1 公告 + 1 弹窗）及图片缩略图、链接、排序、状态与编辑/停用/删除操作，新建内容弹窗字段与日期选择器正常渲染。
+  - 云端部署：升级 jar 与 dist 后 Flyway V7 执行成功；`site_contents` 预置 3 Banner / 1 公告 / 1 弹窗，公开接口返回中文标题与本地图片/链接；`/api/notifications/unread-count` 未登录返回 401；SPA `/notifications` 可访问且新前端 chunk（NotificationsView、AdminSiteContentsView）已上线。
+- **范围说明**：通知采用前台轮询/路由切换刷新未读数（发送消息、订单、回复等业务动作即时落库），未额外为通知建立第二条 WebSocket 推送通道；弹窗展示频率为每天一次/浏览器；欢迎弹窗与公告内容由管理员在后台配置，可随时启停或设定生效时间。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -282,3 +308,4 @@
 | M8 商城展示体验包 | 首页 Banner/专题/热销、排序与价格/库存筛选、搜索热词与历史、销量统计 | 完成（已部署云端并验证） |
 | M9 评价回复与运营后台 | 商家回复/编辑/删除、公开评价展示回复、运营数据看板、待处理快捷入口与深链筛选 | 完成（已部署云端并验证） |
 | M10 多卖家与实时聊天 | 买家/卖家双登录入口、多店铺商品与评价隔离、卖家管理、WebSocket/STOMP 实时聊天与未读 | 完成（已部署云端并验证） |
+| M11 通知中心与运营内容 | 订单/评价/离线聊天站内通知与已读角标、Banner/公告/弹窗后台配置与前台展示 | 完成（已部署云端并验证） |

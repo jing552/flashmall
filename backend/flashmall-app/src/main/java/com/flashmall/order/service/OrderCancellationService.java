@@ -3,6 +3,7 @@ package com.flashmall.order.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
 import com.flashmall.order.enums.OrderStatus;
@@ -27,15 +28,17 @@ public class OrderCancellationService {
     private final InventoryMapper inventoryMapper;
     private final OrderQueryService orderQueryService;
     private final StockService stockService;
+    private final NotificationService notificationService;
 
     public OrderCancellationService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                                     InventoryMapper inventoryMapper, OrderQueryService orderQueryService,
-                                    StockService stockService) {
+                                    StockService stockService, NotificationService notificationService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.inventoryMapper = inventoryMapper;
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -67,6 +70,10 @@ public class OrderCancellationService {
     }
 
     private boolean tryCancel(Long orderId, String reason, LocalDateTime now) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            return false;
+        }
         int updated = orderMapper.update(null, Wrappers.<Order>lambdaUpdate()
                 .eq(Order::getId, orderId)
                 .eq(Order::getStatus, OrderStatus.PENDING_PAYMENT.name())
@@ -86,6 +93,8 @@ public class OrderCancellationService {
             }
             stockService.increaseAfterCommit(item.getProductId(), item.getQuantity());
         }
+        notificationService.notifyOrderCancelled(order.getUserId(), orderId, order.getOrderNo(),
+                REASON_TIMEOUT.equals(reason));
         return true;
     }
 }

@@ -13,6 +13,7 @@ import com.flashmall.chat.vo.ChatMessageView;
 import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.notification.service.NotificationService;
 import com.flashmall.product.entity.Product;
 import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.ProductMapper;
@@ -27,6 +28,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -47,16 +49,21 @@ public class ChatService {
     private final ShopMapper shopMapper;
     private final UserMapper userMapper;
     private final SimpMessagingTemplate messagingTemplate;
+    private final NotificationService notificationService;
+    private final SimpUserRegistry simpUserRegistry;
 
     public ChatService(ChatConversationMapper conversationMapper, ChatMessageMapper messageMapper,
                        ProductMapper productMapper, ShopMapper shopMapper, UserMapper userMapper,
-                       SimpMessagingTemplate messagingTemplate) {
+                       SimpMessagingTemplate messagingTemplate, NotificationService notificationService,
+                       SimpUserRegistry simpUserRegistry) {
         this.conversationMapper = conversationMapper;
         this.messageMapper = messageMapper;
         this.productMapper = productMapper;
         this.shopMapper = shopMapper;
         this.userMapper = userMapper;
         this.messagingTemplate = messagingTemplate;
+        this.notificationService = notificationService;
+        this.simpUserRegistry = simpUserRegistry;
     }
 
     @Transactional
@@ -188,6 +195,7 @@ public class ChatService {
         }
         ChatConversation updated = conversationMapper.selectById(conversation.getId());
         pushMessage(updated, message);
+        notifyOfflineRecipient(updated, senderRole, content);
         return ChatMessageView.from(message);
     }
 
@@ -197,6 +205,7 @@ public class ChatService {
         LocalDateTime now = LocalDateTime.now();
         conversationMapper.markBuyerRead(conversation.getId(), now);
         messageMapper.markReadByOtherSide(conversation.getId(), ROLE_BUYER, now);
+        notificationService.markChatRead(buyerId, conversation.getId());
         ChatConversation updated = conversationMapper.selectById(conversation.getId());
         ChatConversationView view = toView(updated, true);
         afterCommit(() -> pushSafely(updated.getBuyerId(), new ChatEventView(EVENT_READ, view, null)));
@@ -213,6 +222,7 @@ public class ChatService {
         ChatConversationView view = toView(updated, false);
         Shop shop = shopMapper.selectById(shopId);
         if (shop != null) {
+            notificationService.markChatRead(shop.getSellerUserId(), conversation.getId());
             afterCommit(() -> pushSafely(shop.getSellerUserId(), new ChatEventView(EVENT_READ, view, null)));
         }
         return view;
@@ -240,6 +250,42 @@ public class ChatService {
                 pushSafely(sellerUserId, new ChatEventView(EVENT_MESSAGE, sellerView, messageView));
             }
         });
+    }
+
+    private void notifyOfflineRecipient(ChatConversation conversation, String senderRole, String content) {
+        Shop shop = shopMapper.selectById(conversation.getShopId());
+        if (shop == null) {
+            return;
+        }
+        if (ROLE_BUYER.equals(senderRole)) {
+            Long sellerUserId = shop.getSellerUserId();
+            if (sellerUserId == null || isOnline(sellerUserId)) {
+                return;
+            }
+            User buyer = userMapper.selectById(conversation.getBuyerId());
+            String buyerLabel = buyer == null
+                    ? "买家"
+                    : (buyer.getNickname() == null || buyer.getNickname().isBlank()
+                            ? buyer.getUsername()
+                            : buyer.getNickname());
+            notificationService.notifyChatMessage(sellerUserId, ROLE_SELLER, conversation.getId(),
+                    buyerLabel, content);
+        } else {
+            Long buyerId = conversation.getBuyerId();
+            if (buyerId == null || isOnline(buyerId)) {
+                return;
+            }
+            notificationService.notifyChatMessage(buyerId, ROLE_BUYER, conversation.getId(),
+                    shop.getName(), content);
+        }
+    }
+
+    private boolean isOnline(Long userId) {
+        try {
+            return simpUserRegistry.getUser(String.valueOf(userId)) != null;
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 
     private void pushSafely(Long userId, ChatEventView event) {

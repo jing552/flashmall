@@ -1,35 +1,105 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listCategoriesApi } from '../api/catalog'
+import { listPublicSiteContentsApi } from '../api/content'
+import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
 import { useChatStore } from '../stores/chat'
+import { useNotificationStore } from '../stores/notifications'
 import { confirmDialog } from '../utils/dialog'
 import { firstChar } from '../utils/format'
-import type { Category } from '../types'
+import type { Category, SiteContent } from '../types'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const cart = useCartStore()
 const chatStore = useChatStore()
+const notificationStore = useNotificationStore()
 
 const categories = ref<Category[]>([])
 const searchText = ref('')
+const announcements = ref<SiteContent[]>([])
+const announcementDialogVisible = ref(false)
+const popup = ref<SiteContent | null>(null)
+const popupVisible = ref(false)
 
 let unreadTimer: number | undefined
+let popupTimer: number | undefined
 
-function refreshBuyerUnread() {
-  if (auth.isLoggedIn && auth.isBuyer) {
+const isNotificationRoute = computed(() =>
+  ['notifications', 'seller-notifications', 'admin-notifications'].includes(String(route.name)),
+)
+
+function refreshHeaderBadges() {
+  if (!auth.isLoggedIn) {
+    notificationStore.setUnread(0)
+    chatStore.setBuyerUnread(0)
+    return
+  }
+  void notificationStore.fetchUnread()
+  if (auth.isBuyer) {
     void chatStore.fetchBuyerUnread()
   }
 }
 
+async function loadSiteContents() {
+  try {
+    const [announcementList, popupList] = await Promise.all([
+      listPublicSiteContentsApi('ANNOUNCEMENT'),
+      listPublicSiteContentsApi('POPUP'),
+    ])
+    announcements.value = announcementList
+    const candidate = popupList[0]
+    if (candidate) {
+      popup.value = candidate
+      const day = new Date().toISOString().slice(0, 10)
+      const seenKey = `flashmall_popup_seen_${candidate.id}_${day}`
+      let seen = false
+      try {
+        seen = localStorage.getItem(seenKey) === '1'
+      } catch {
+        seen = false
+      }
+      if (!seen) {
+        popupTimer = window.setTimeout(() => {
+          popupVisible.value = true
+          try {
+            localStorage.setItem(seenKey, '1')
+          } catch {
+            // 忽略本地存储异常
+          }
+        }, 700)
+      }
+    }
+  } catch {
+    // 运营内容加载失败不阻塞商城浏览
+  }
+}
+
+function openLink(link?: string) {
+  const target = (link ?? '').trim()
+  if (!target) return
+  if (target.startsWith('http://') || target.startsWith('https://')) {
+    window.open(target, '_blank', 'noopener,noreferrer')
+  } else if (target.startsWith('/')) {
+    router.push(target)
+  }
+}
+
+function openPopupLink() {
+  const link = popup.value?.linkUrl
+  popupVisible.value = false
+  openLink(link)
+}
+
 onMounted(async () => {
-  refreshBuyerUnread()
-  unreadTimer = window.setInterval(refreshBuyerUnread, 15000)
+  refreshHeaderBadges()
+  unreadTimer = window.setInterval(refreshHeaderBadges, 15000)
+  void loadSiteContents()
   try {
     categories.value = await listCategoriesApi()
   } catch {
@@ -39,6 +109,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (unreadTimer !== undefined) window.clearInterval(unreadTimer)
+  if (popupTimer !== undefined) window.clearTimeout(popupTimer)
 })
 
 watch(
@@ -47,14 +118,14 @@ watch(
     if (route.name === 'home') {
       searchText.value = typeof route.query.keyword === 'string' ? route.query.keyword : ''
     }
-    refreshBuyerUnread()
+    refreshHeaderBadges()
   },
   { immediate: true },
 )
 
 watch(
   () => [auth.isLoggedIn, auth.user?.role],
-  () => refreshBuyerUnread(),
+  () => refreshHeaderBadges(),
 )
 
 function submitSearch() {
@@ -83,6 +154,7 @@ async function handleLogout() {
   if (!ok) return
   await auth.logout()
   chatStore.reset()
+  notificationStore.reset()
   ElMessage.success('已退出登录')
   if (route.meta.requiresAuth || route.meta.requiresAdmin || route.meta.requiresSeller) {
     router.replace({ name: 'home' })
@@ -101,6 +173,8 @@ function handleUserCommand(command: string | number | object) {
     router.push({ name: 'cart' })
   } else if (value === 'messages') {
     router.push({ name: 'messages' })
+  } else if (value === 'notifications') {
+    router.push({ name: 'notifications' })
   } else if (value === 'seller') {
     router.push({ name: 'seller-products' })
   } else if (value === 'admin') {
@@ -180,12 +254,24 @@ function handleUserCommand(command: string | number | object) {
               class="store-nav-link store-cart-link"
               :class="{ active: route.name === 'messages' }"
             >
-              消息
+              聊天
               <span v-if="chatStore.buyerUnread > 0" class="cart-badge">
                 {{ chatStore.buyerUnread > 99 ? '99+' : chatStore.buyerUnread }}
               </span>
             </router-link>
           </template>
+
+          <router-link
+            v-if="auth.isLoggedIn"
+            :to="{ name: 'notifications' }"
+            class="store-nav-link store-cart-link"
+            :class="{ active: isNotificationRoute }"
+          >
+            通知
+            <span v-if="notificationStore.unreadCount > 0" class="cart-badge">
+              {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
+            </span>
+          </router-link>
 
           <el-dropdown v-if="auth.isLoggedIn" trigger="click" @command="handleUserCommand">
             <span class="store-user">
@@ -198,7 +284,8 @@ function handleUserCommand(command: string | number | object) {
                 <template v-if="auth.isBuyer">
                   <el-dropdown-item command="account">个人中心</el-dropdown-item>
                   <el-dropdown-item command="favorites">我的收藏</el-dropdown-item>
-                  <el-dropdown-item command="messages">我的消息</el-dropdown-item>
+                  <el-dropdown-item command="messages">我的聊天</el-dropdown-item>
+                  <el-dropdown-item command="notifications">消息通知</el-dropdown-item>
                   <el-dropdown-item command="orders" divided>我的订单</el-dropdown-item>
                   <el-dropdown-item command="cart">购物车</el-dropdown-item>
                   <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
@@ -208,7 +295,8 @@ function handleUserCommand(command: string | number | object) {
                   <el-dropdown-item v-if="auth.isAdmin" command="admin" :divided="auth.canAccessSeller">
                     平台管理后台
                   </el-dropdown-item>
-                  <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+                  <el-dropdown-item command="notifications" divided>消息通知</el-dropdown-item>
+                  <el-dropdown-item command="logout">退出登录</el-dropdown-item>
                 </template>
               </el-dropdown-menu>
             </template>
@@ -224,6 +312,19 @@ function handleUserCommand(command: string | number | object) {
       </div>
     </header>
 
+    <div v-if="announcements.length > 0" class="announcement-bar">
+      <div class="announcement-inner">
+        <button type="button" class="announcement-trigger" @click="announcementDialogVisible = true">
+          <span class="announcement-icon">📢</span>
+          <span class="announcement-text">
+            {{ announcements[0].title }}
+            <span v-if="announcements.length > 1">等 {{ announcements.length }} 条公告</span>
+          </span>
+          <span class="announcement-more">查看详情 →</span>
+        </button>
+      </div>
+    </div>
+
     <main class="store-main">
       <router-view />
     </main>
@@ -234,5 +335,176 @@ function handleUserCommand(command: string | number | object) {
         <span>高并发电商作品集 · 模拟支付，仅供演示</span>
       </div>
     </footer>
+
+    <el-dialog v-model="announcementDialogVisible" title="站点公告" width="580px">
+      <div class="announcement-dialog-list">
+        <article v-for="item in announcements" :key="item.id" class="announcement-dialog-item">
+          <h4>{{ item.title }}</h4>
+          <p>{{ item.content }}</p>
+          <el-button
+            v-if="item.linkUrl"
+            link
+            type="primary"
+            @click="announcementDialogVisible = false; openLink(item.linkUrl)"
+          >
+            {{ item.linkText || '查看详情' }} →
+          </el-button>
+        </article>
+      </div>
+    </el-dialog>
+
+    <el-dialog v-model="popupVisible" width="460px" append-to-body>
+      <div v-if="popup" class="welcome-popup">
+        <div v-if="popup.imageUrl" class="welcome-popup-image">
+          <ProductImage :src="popup.imageUrl" :alt="popup.title" />
+        </div>
+        <div class="welcome-popup-body">
+          <span class="popup-kicker">🎉 FlashMall</span>
+          <h3>{{ popup.title }}</h3>
+          <p>{{ popup.content }}</p>
+          <div class="popup-actions">
+            <el-button round @click="popupVisible = false">随便逛逛</el-button>
+            <el-button v-if="popup.linkUrl" type="primary" round @click="openPopupLink">
+              {{ popup.linkText || '立即查看' }}
+            </el-button>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.announcement-bar {
+  border-bottom: 1px solid #f7e3d6;
+  background: linear-gradient(90deg, #fff5ed, #fff9f4);
+}
+
+.announcement-inner {
+  width: min(1200px, calc(100% - 40px));
+  margin: 0 auto;
+}
+
+.announcement-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 2px;
+  border: none;
+  background: transparent;
+  color: #8a4a2c;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.announcement-icon {
+  flex: 0 0 auto;
+  font-size: 15px;
+}
+
+.announcement-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.announcement-more {
+  flex: 0 0 auto;
+  color: #e2591f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.announcement-dialog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.announcement-dialog-item {
+  padding: 14px 16px;
+  border: 1px solid #f3e5dc;
+  border-radius: 12px;
+  background: #fffaf7;
+}
+
+.announcement-dialog-item h4 {
+  margin: 0 0 6px;
+  color: #2c2320;
+  font-size: 15px;
+}
+
+.announcement-dialog-item p {
+  margin: 0 0 6px;
+  color: #6b5e56;
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.welcome-popup {
+  overflow: hidden;
+  margin: -10px -10px 0;
+  border-radius: 14px;
+}
+
+.welcome-popup-image {
+  height: 170px;
+  overflow: hidden;
+}
+
+.welcome-popup-body {
+  padding: 18px 6px 4px;
+}
+
+.popup-kicker {
+  display: inline-block;
+  padding: 3px 10px;
+  margin-bottom: 8px;
+  border-radius: 999px;
+  background: #fff1e8;
+  color: #d9531e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.welcome-popup-body h3 {
+  margin: 0 0 8px;
+  color: #2c2320;
+  font-size: 21px;
+}
+
+.welcome-popup-body p {
+  margin: 0 0 18px;
+  color: #6b5e56;
+  font-size: 13.5px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.popup-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .announcement-inner {
+    width: calc(100% - 24px);
+  }
+
+  .announcement-more {
+    font-size: 11px;
+  }
+}
+</style>

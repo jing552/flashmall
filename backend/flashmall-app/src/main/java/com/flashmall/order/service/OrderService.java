@@ -3,6 +3,7 @@ package com.flashmall.order.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.enums.OrderStatus;
 import com.flashmall.order.mapper.OrderMapper;
@@ -16,10 +17,13 @@ public class OrderService {
 
     private final OrderMapper orderMapper;
     private final OrderQueryService orderQueryService;
+    private final NotificationService notificationService;
 
-    public OrderService(OrderMapper orderMapper, OrderQueryService orderQueryService) {
+    public OrderService(OrderMapper orderMapper, OrderQueryService orderQueryService,
+                        NotificationService notificationService) {
         this.orderMapper = orderMapper;
         this.orderQueryService = orderQueryService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -47,6 +51,7 @@ public class OrderService {
             }
             throw new BusinessException(ErrorCode.CONFLICT, "订单状态已变化，请刷新后重试");
         }
+        notificationService.notifyOrderShipped(order.getUserId(), orderId, order.getOrderNo());
         return orderQueryService.toView(orderMapper.selectById(orderId));
     }
 
@@ -74,6 +79,7 @@ public class OrderService {
             }
             throw new BusinessException(ErrorCode.CONFLICT, "订单状态已变化，请刷新后重试");
         }
+        notificationService.notifyOrderCompleted(order.getUserId(), orderId, order.getOrderNo());
         return orderQueryService.toView(orderMapper.selectById(orderId));
     }
 }
