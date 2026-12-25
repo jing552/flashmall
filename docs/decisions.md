@@ -264,7 +264,7 @@
 
 - 从 Pexels 免费图库收集 12 张对应品类的商品图，按 900×675（4:3）裁剪压缩后放到 `frontend/public/demo-products/`，构建时随 `frontend/dist/demo-products/` 部署，商品 `image_url` 使用相对路径 `/demo-products/xxx.jpg`，商品列表、热销推荐、详情页、购物车/订单/Favorites 等所有 `ProductImage` 场景统一展示，不依赖运行时外网图片 CDN。
 - 12 张图片与云端 12 个演示商品一一对应：机械键盘、无线降噪耳机、便携充电宝、北欧风台灯、纯棉四件套、桌面收纳套装、简约双肩包、轻量运动跑鞋、精品挂耳咖啡、高山乌龙茶、精装手账本、《设计中的设计》；完整来源清单见 `docs/demo-images.md`。
-- 本地 5 个开发测试商品映射：机械键盘 Pro → keyboard、RealTest dec6e09c → headphones、M4 联调测试商品 → power-bank、RealTest 3d81f55a → running-shoes、RealTest 3c751775 → backpack。
+- 本地 5 个开发测试商品已统一为完整演示商品：分类改名为 数码 / 影音数码 / 运动户外 / 箱包服饰，商品改名为 机械键盘 Pro / 无线降噪耳机 / 便携充电宝 / 轻量运动跑鞋 / 简约双肩包，并补齐真实商品描述与合理价格（229 / 399 / 129 / 329 / 189）；本地评价用户昵称与 `Real API verification review` 等测试文案也替换为真实买家昵称与评价内容（保留原订单、评价、收藏、聊天关系与商家回复）。
 - 更新数据库 `products.image_url` 后同步递增 Redis 商品缓存版本（本地与云端执行 `INCR flashmall:cache:product:version`），公开列表/详情缓存即时生效；本地 Vite 与云端 nginx 均返回 `200 image/jpeg`，本地首页热销推荐与云端商品接口均已验证显示本地图片 URL。
 
 ## 里程碑
