@@ -36,10 +36,6 @@ const announcementDismissed = ref(false)
 let unreadTimer: number | undefined
 let searchBlurTimer: number | undefined
 
-const isNotificationRoute = computed(() =>
-  ['notifications', 'seller-notifications', 'admin-notifications'].includes(String(route.name)),
-)
-
 const hasAccountBadge = computed(() => {
   if (!auth.isLoggedIn) return false
   if (auth.isBuyer) {
@@ -319,17 +315,6 @@ function handleUserCommand(command: string | number | object) {
               领券中心
             </router-link>
 
-            <router-link
-              v-if="auth.isLoggedIn"
-              :to="{ name: 'notifications' }"
-              class="store-nav-link store-cart-link"
-              :class="{ active: isNotificationRoute }"
-            >
-              通知
-              <span v-if="notificationStore.unreadCount > 0" class="cart-badge">
-                {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
-              </span>
-            </router-link>
           </nav>
         </div>
 
