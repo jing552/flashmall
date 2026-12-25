@@ -231,7 +231,7 @@ async function submitReply() {
 async function handleDeleteReply(review: AdminReview) {
   if (!review.replyContent || deletingId.value !== null) return
   const confirmed = await confirmDialog(
-    '确定删除这条商家回复吗？删除后买家将在商品详情中看不到该回复。',
+    '确定删除这条商家回复吗？删除后买家将看不到该回复。',
     '删除回复',
     'warning',
   )

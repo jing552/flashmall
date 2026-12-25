@@ -111,7 +111,7 @@ function handleAppPageChange(nextPage: number) {
 async function handleApprove(row: SellerApplicationView) {
   if (appActingId.value !== null) return
   const ok = await confirmDialog(
-    `确认通过「${row.shopName}」的开店申请吗？通过后该账号将获得卖家资格，并可继续在商城购物。`,
+    `确认通过「${row.shopName}」的开店申请吗？`,
     '通过开店申请',
     'success',
   )

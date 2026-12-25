@@ -208,8 +208,25 @@ img {
 }
 
 .el-message-box {
+  width: min(380px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
+  padding: 16px 18px;
   border-radius: 16px;
+  --el-messagebox-font-size: 16px;
+  --el-messagebox-content-font-size: 13px;
+}
+
+.el-message-box__title {
+  font-size: 16px;
+}
+
+.el-message-box__content {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.el-message-box__message p {
+  line-height: 1.6;
 }
 
 .el-message {

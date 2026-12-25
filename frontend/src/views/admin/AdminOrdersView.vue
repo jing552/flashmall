@@ -106,7 +106,7 @@ function handlePageChange(nextPage: number) {
 async function handleShip(order: OrderView) {
   if (shippingId.value !== null) return
   const ok = await confirmDialog(
-    `确认为订单 ${order.orderNo} 发货吗？发货后用户即可确认收货。`,
+    '确认该订单已发货吗？发货后买家可确认收货。',
     '订单发货',
     'info',
   )

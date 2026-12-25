@@ -123,15 +123,15 @@ function goDetail(orderId: number) {
 async function handlePay(order: OrderView) {
   if (actingKey.value) return
   const ok = await confirmDialog(
-    `确认支付订单 ${order.orderNo} 吗？应付金额 ${formatMoney(order.totalAmount)}（模拟支付）`,
+    `确认支付 ${formatMoney(order.totalAmount)} 吗？`,
     '模拟支付',
     'info',
   )
   if (!ok) return
   actingKey.value = `pay-${order.id}`
   try {
-    const payment = await payOrderApi(order.id)
-    ElMessage.success({ message: `支付成功！支付流水号：${payment.paymentNo}`, duration: 4000 })
+    await payOrderApi(order.id)
+    ElMessage.success('支付成功')
     await loadOrders()
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '支付失败，请稍后重试'))
@@ -144,7 +144,7 @@ async function handlePay(order: OrderView) {
 async function handleCancel(order: OrderView) {
   if (actingKey.value) return
   const ok = await confirmDialog(
-    `确定取消订单 ${order.orderNo} 吗？取消后库存将释放，订单不可恢复。`,
+    '确认取消订单吗？取消后不可恢复。',
     '取消订单',
     'warning',
   )
@@ -165,7 +165,7 @@ async function handleCancel(order: OrderView) {
 async function handleConfirm(order: OrderView) {
   if (actingKey.value) return
   const ok = await confirmDialog(
-    `确认已收到订单 ${order.orderNo} 的商品吗？确认后订单将完成。`,
+    '确认已收到商品吗？确认后订单将完成。',
     '确认收货',
     'info',
   )

@@ -151,7 +151,7 @@ async function handleSetDefault(address: AddressView) {
 async function handleDelete(address: AddressView) {
   if (actingId.value !== null) return
   const ok = await confirmDialog(
-    `确定删除收货地址「${address.receiverName} ${address.receiverAddress}」吗？`,
+    `确定删除「${address.receiverName}」的收货地址吗？`,
     '删除收货地址',
     'warning',
   )

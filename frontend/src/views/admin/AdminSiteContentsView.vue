@@ -304,7 +304,7 @@ async function handleToggleStatus(content: SiteContent) {
 
 async function handleDelete(content: SiteContent) {
   const ok = await confirmDialog(
-    `确定删除「${content.title}」吗？删除后前台将不再展示该内容。`,
+    `确定删除「${content.title}」吗？`,
     '删除内容',
     'warning',
   )

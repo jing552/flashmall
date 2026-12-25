@@ -108,7 +108,7 @@ async function saveCategory() {
 async function handleDelete(category: Category) {
   if (deletingId.value !== null) return
   const ok = await confirmDialog(
-    `确定删除分类「${category.name}」吗？该分类下存在商品时将无法删除。`,
+    `确定删除分类「${category.name}」吗？`,
     '删除分类',
     'warning',
   )

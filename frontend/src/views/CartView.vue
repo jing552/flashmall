@@ -68,7 +68,7 @@ async function handleQuantityChange(item: CartItemView, raw: number | undefined)
 
 async function handleRemove(item: CartItemView) {
   if (removingId.value !== null || updatingId.value !== null || clearing.value) return
-  const ok = await confirmDialog(`确定从购物车删除「${item.name}」吗？`, '删除商品', 'warning')
+  const ok = await confirmDialog(`确定从购物车移除「${item.name}」吗？`, '移除商品', 'warning')
   if (!ok) return
   removingId.value = item.productId
   try {
@@ -84,7 +84,7 @@ async function handleRemove(item: CartItemView) {
 
 async function handleClear() {
   if (clearing.value || cart.items.length === 0) return
-  const ok = await confirmDialog('确定清空购物车中的全部商品吗？', '清空购物车', 'warning')
+  const ok = await confirmDialog('确定清空购物车吗？', '清空购物车', 'warning')
   if (!ok) return
   clearing.value = true
   try {

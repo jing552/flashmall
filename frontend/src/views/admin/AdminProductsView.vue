@@ -327,8 +327,8 @@ async function handleToggleStatus(product: Product) {
   const isOnSale = nextStatus === 'ON_SALE'
   const ok = await confirmDialog(
     isOnSale
-      ? `确定上架商品「${product.name}」吗？上架后将在前台商城展示。`
-      : `确定下架商品「${product.name}」吗？下架后前台将不可购买。`,
+      ? '确定上架该商品吗？上架后将在商城展示。'
+      : '确定下架该商品吗？下架后买家将无法购买。',
     isOnSale ? '上架商品' : '下架商品',
     isOnSale ? 'info' : 'warning',
   )
