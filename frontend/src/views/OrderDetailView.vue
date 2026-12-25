@@ -420,8 +420,17 @@ async function handleReviewed() {
         </div>
 
         <div class="items-total">
-          <span>订单总额</span>
-          <strong>{{ formatMoney(order.totalAmount) }}</strong>
+          <div class="total-lines">
+            <span>商品金额 {{ formatMoney(order.originalAmount ?? order.totalAmount) }}</span>
+            <span v-if="Number(order.discountAmount ?? 0) > 0" class="total-discount">
+              优惠券{{ order.couponName ? `「${order.couponName}」` : '' }}
+              -{{ formatMoney(order.discountAmount) }}
+            </span>
+          </div>
+          <div class="total-pay">
+            <span>实付金额</span>
+            <strong>{{ formatMoney(order.totalAmount) }}</strong>
+          </div>
         </div>
       </section>
     </div>
@@ -635,12 +644,32 @@ async function handleReviewed() {
 
 .items-total {
   display: flex;
-  align-items: baseline;
-  justify-content: flex-end;
-  gap: 10px;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
   padding-top: 16px;
   color: #6f645d;
   font-size: 14px;
+}
+
+.total-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.total-discount {
+  color: #e24a17;
+  font-weight: 600;
+}
+
+.total-pay {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-left: auto;
 }
 
 .items-total strong {

@@ -3,6 +3,7 @@ package com.flashmall.payment.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.coupon.service.CouponService;
 import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.config.OrderProperties;
 import com.flashmall.order.entity.Order;
@@ -43,13 +44,14 @@ public class PaymentService {
     private final ProductMapper productMapper;
     private final ProductCacheService productCacheService;
     private final NotificationService notificationService;
+    private final CouponService couponService;
     private final TransactionTemplate transactionTemplate;
 
     public PaymentService(OrderMapper orderMapper, OrderItemMapper orderItemMapper, PaymentMapper paymentMapper,
                           OrderQueryService orderQueryService, OrderCancellationService orderCancellationService,
                           OrderProperties orderProperties, ProductMapper productMapper,
                           ProductCacheService productCacheService, NotificationService notificationService,
-                          PlatformTransactionManager transactionManager) {
+                          CouponService couponService, PlatformTransactionManager transactionManager) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.paymentMapper = paymentMapper;
@@ -59,6 +61,7 @@ public class PaymentService {
         this.productMapper = productMapper;
         this.productCacheService = productCacheService;
         this.notificationService = notificationService;
+        this.couponService = couponService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -99,6 +102,9 @@ public class PaymentService {
             payment.setCreatedAt(now);
             payment.setUpdatedAt(now);
             paymentMapper.insert(payment);
+            if (order.getUserCouponId() != null) {
+                couponService.markUsed(order.getUserCouponId(), orderId, now);
+            }
             List<OrderItem> items = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
                     .eq(OrderItem::getOrderId, orderId));
             for (OrderItem item : items) {

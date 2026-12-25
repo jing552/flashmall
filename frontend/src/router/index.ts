@@ -26,6 +26,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '销量榜' },
       },
       {
+        path: 'campaign/year-end',
+        name: 'campaign-year-end',
+        component: () => import('../views/CampaignView.vue'),
+        meta: { title: '年终好物节' },
+      },
+      {
         path: 'search',
         name: 'search',
         component: () => import('../views/SearchResultsView.vue'),
@@ -96,6 +102,12 @@ const routes: RouteRecordRaw[] = [
             name: 'account-favorites',
             component: () => import('../views/account/FavoritesView.vue'),
             meta: { title: '我的收藏', requiresAuth: true },
+          },
+          {
+            path: 'coupons',
+            name: 'account-coupons',
+            component: () => import('../views/account/AccountCouponsView.vue'),
+            meta: { title: '我的优惠券', requiresAuth: true },
           },
           {
             path: 'seller-application',
@@ -209,6 +221,12 @@ const routes: RouteRecordRaw[] = [
         name: 'admin-site-contents',
         component: () => import('../views/admin/AdminSiteContentsView.vue'),
         meta: { title: '内容运营' },
+      },
+      {
+        path: 'coupons',
+        name: 'admin-coupons',
+        component: () => import('../views/admin/AdminCouponsView.vue'),
+        meta: { title: '优惠券管理' },
       },
       {
         path: 'notifications',

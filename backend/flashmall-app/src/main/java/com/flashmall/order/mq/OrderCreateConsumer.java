@@ -2,6 +2,7 @@ package com.flashmall.order.mq;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flashmall.common.exception.BusinessException;
+import com.flashmall.coupon.service.CouponService;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.service.OrderPersistenceService;
 import com.flashmall.order.service.OrderSubmissionTracker;
@@ -26,15 +27,17 @@ public class OrderCreateConsumer {
     private final OrderSubmissionTracker submissionTracker;
     private final StockService stockService;
     private final MeterRegistry meterRegistry;
+    private final CouponService couponService;
 
     public OrderCreateConsumer(ObjectMapper objectMapper, OrderPersistenceService orderPersistenceService,
                                OrderSubmissionTracker submissionTracker, StockService stockService,
-                               MeterRegistry meterRegistry) {
+                               MeterRegistry meterRegistry, CouponService couponService) {
         this.objectMapper = objectMapper;
         this.orderPersistenceService = orderPersistenceService;
         this.submissionTracker = submissionTracker;
         this.stockService = stockService;
         this.meterRegistry = meterRegistry;
+        this.couponService = couponService;
     }
 
     @RabbitListener(queues = RabbitOrderConfig.CREATE_QUEUE, containerFactory = "orderCreateContainerFactory")
@@ -108,6 +111,14 @@ public class OrderCreateConsumer {
             }
         }
         stockService.compensate(quantities);
+        if (message.userCouponId() != null) {
+            try {
+                couponService.releaseByOrderNo(message.orderNo());
+            } catch (RuntimeException couponEx) {
+                log.warn("Failed to release coupon after async order failure, orderNo={}: {}",
+                        message.orderNo(), couponEx.getMessage());
+            }
+        }
         try {
             submissionTracker.markFailed(message.orderNo(), message.userId(), reason);
         } catch (RuntimeException trackingEx) {

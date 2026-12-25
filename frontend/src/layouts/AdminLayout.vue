@@ -32,6 +32,7 @@ const adminMenuItems = [
   { path: '/admin/reviews', label: '评价管理' },
   { path: '/admin/sellers', label: '卖家管理' },
   { path: '/admin/contents', label: '内容运营' },
+  { path: '/admin/coupons', label: '优惠券管理' },
 ]
 
 function menuBadge(path: string): number {

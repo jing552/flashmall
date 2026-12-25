@@ -11,6 +11,7 @@ export interface CreateOrderPayload {
   receiverName: string
   receiverPhone: string
   receiverAddress: string
+  userCouponId?: number
 }
 
 export interface OrderQuery {

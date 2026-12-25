@@ -32,6 +32,7 @@ const searchHistory = ref<string[]>(readSearchHistory())
 const hotSearchKeywords = ref<string[]>([...HOT_KEYWORDS])
 const announcements = ref<SiteContent[]>([])
 const announcementDialogVisible = ref(false)
+const announcementDismissed = ref(false)
 const popup = ref<SiteContent | null>(null)
 const popupVisible = ref(false)
 
@@ -62,6 +63,7 @@ async function loadSiteContents() {
       listPublicSiteContentsApi('POPUP'),
     ])
     announcements.value = announcementList
+    announcementDismissed.value = isAnnouncementDismissed(announcementList[0])
     const candidate = popupList[0]
     if (candidate) {
       popup.value = candidate
@@ -96,6 +98,46 @@ function openLink(link?: string) {
     window.open(target, '_blank', 'noopener,noreferrer')
   } else if (target.startsWith('/')) {
     router.push(target)
+  }
+}
+
+function localDayKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+function announcementDismissKey(announcement?: SiteContent): string {
+  return `flashmall_announcement_closed_${announcement?.id ?? 'default'}_${localDayKey(new Date())}`
+}
+
+function isAnnouncementDismissed(announcement?: SiteContent): boolean {
+  if (!announcement) return false
+  try {
+    return localStorage.getItem(announcementDismissKey(announcement)) === '1'
+  } catch {
+    return false
+  }
+}
+
+function handleAnnouncementClick() {
+  const first = announcements.value[0]
+  if (!first) return
+  if (first.linkUrl && first.linkUrl.trim()) {
+    openLink(first.linkUrl)
+    return
+  }
+  announcementDialogVisible.value = true
+}
+
+function closeAnnouncement() {
+  const first = announcements.value[0]
+  announcementDismissed.value = true
+  if (!first) return
+  try {
+    localStorage.setItem(announcementDismissKey(first), '1')
+  } catch {
+    // 忽略本地存储异常
   }
 }
 
@@ -228,6 +270,8 @@ function handleUserCommand(command: string | number | object) {
     router.push({ name: 'account-profile' })
   } else if (value === 'favorites') {
     router.push({ name: 'account-favorites' })
+  } else if (value === 'coupons') {
+    router.push({ name: 'account-coupons' })
   } else if (value === 'orders') {
     router.push({ name: 'orders' })
   } else if (value === 'cart') {
@@ -355,6 +399,14 @@ function handleUserCommand(command: string | number | object) {
             销量榜
           </router-link>
 
+          <router-link
+            :to="{ name: 'campaign-year-end' }"
+            class="store-nav-link store-campaign-link"
+            :class="{ active: route.name === 'campaign-year-end' }"
+          >
+            领券中心
+          </router-link>
+
           <template v-if="!auth.isLoggedIn || auth.isBuyer">
             <router-link
               :to="{ name: 'orders' }"
@@ -411,6 +463,7 @@ function handleUserCommand(command: string | number | object) {
                 <template v-if="auth.isBuyer">
                   <el-dropdown-item command="account">个人中心</el-dropdown-item>
                   <el-dropdown-item command="favorites">我的收藏</el-dropdown-item>
+                  <el-dropdown-item command="coupons">我的优惠券</el-dropdown-item>
                   <el-dropdown-item command="messages">我的聊天</el-dropdown-item>
                   <el-dropdown-item command="notifications">消息通知</el-dropdown-item>
                   <el-dropdown-item command="orders" divided>我的订单</el-dropdown-item>
@@ -443,15 +496,24 @@ function handleUserCommand(command: string | number | object) {
       </div>
     </header>
 
-    <div v-if="announcements.length > 0" class="announcement-bar">
+    <div v-if="!announcementDismissed && announcements.length > 0" class="announcement-bar">
       <div class="announcement-inner">
-        <button type="button" class="announcement-trigger" @click="announcementDialogVisible = true">
+        <button type="button" class="announcement-trigger" @click="handleAnnouncementClick">
           <span class="announcement-icon">📢</span>
           <span class="announcement-text">
             {{ announcements[0].title }}
             <span v-if="announcements.length > 1">等 {{ announcements.length }} 条公告</span>
           </span>
           <span class="announcement-more">查看详情 →</span>
+        </button>
+        <button
+          type="button"
+          class="announcement-close"
+          aria-label="关闭公告"
+          title="今日不再显示"
+          @click="closeAnnouncement"
+        >
+          ×
         </button>
       </div>
     </div>
@@ -512,15 +574,19 @@ function handleUserCommand(command: string | number | object) {
 }
 
 .announcement-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: min(1200px, calc(100% - 40px));
   margin: 0 auto;
 }
 
 .announcement-trigger {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  min-width: 0;
   padding: 9px 2px;
   border: none;
   background: transparent;
@@ -549,6 +615,28 @@ function handleUserCommand(command: string | number | object) {
   color: #e2591f;
   font-size: 12px;
   font-weight: 600;
+}
+
+.announcement-close {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #b08065;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.announcement-close:hover {
+  background: #ffe8dc;
+  color: #d9531e;
 }
 
 .announcement-dialog-list {

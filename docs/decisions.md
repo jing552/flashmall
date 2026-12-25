@@ -369,6 +369,28 @@
   - 后端新增 `CoreApiIntegrationTest.hotSearchMergesRedisRankingWithFallback`：覆盖无数据时兜底、关键词校验、Redis 计数排序与兜底补齐、公开响应仅含关键词字符串、limit 范围校验；后端全量 `mvn -B -ntp test`：26 个测试全部通过。
   - 已统一推送 `main` 并部署最新后端 jar 与前端 dist 到云端；云端核对 22 个在售商品（每页 12）、推荐接口关键词排序（咖啡优先精品挂耳咖啡）、热搜关键词列表、搜索结果/分类/销量榜 SPA 路由及 22 张商品图片资源均正常，本地后端 `18080` 与前端 `5173` 保持运行。
 
+## 2026-12-25：M14 优惠券与年终好物节
+
+按用户确认的方案 B 落地优惠券与年终好物节活动：
+
+- **优惠券模型（Flyway V9）**：
+  - `coupons`：优惠券模板，`threshold_amount = 0` 表示无门槛券，`discount_amount` 为优惠金额；含总发行量 `total_quantity` 与已领计数 `claimed_count`、领取与使用起止时间、说明、状态 `ENABLED/DISABLED`。
+  - `user_coupons`：用户券，状态 `UNUSED/LOCKED/USED/EXPIRED`，记录 `order_id`、`locked_order_no`、领取/使用时间；唯一约束 `(user_id, coupon_id)` 保证每人每券限领 1 张，索引支持按用户/券/订单查询。
+  - `orders` 增加 `original_amount`（商品金额）、`discount_amount`（优惠金额）、`user_coupon_id`、`coupon_name`；`total_amount` 语义调整为实付金额，历史订单按 `original_amount = total_amount` 回填。
+  - V10 将 `site_contents` 中年终好物节公告的 `link_url` 更新为 `/campaign/year-end`，并预置 3 张演示券（满 100 减 15、满 200 减 30、无门槛 5 元）。
+- **领券并发控制**：`CouponService.claim` 先查数据库重复领取与时间窗；随后通过 Redis Lua 原子完成「库存键懒初始化（按数据库 `total_quantity - claimed_count`）→ 校验用户限领集合 → 扣减库存并记录用户」，返回售罄/重复；Redis 异常时降级为数据库校验。数据库侧仍使用 `UPDATE coupons SET claimed_count = claimed_count + 1 WHERE id = ? AND status = 'ENABLED' AND claimed_count < total_quantity` 条件更新与唯一索引兜底；任一步失败通过补偿脚本删除库存键并移除限领标记，下一次领取按数据库剩余量重新初始化，确保不超发、不重领。管理员修改发行量或启停后删除库存键触发重新初始化。
+- **订单联动**：
+  - `OrderSubmissionService` 在库存预扣前调用 `CouponService.reserveForOrder` 将券 `UNUSED -> LOCKED` 并绑定 `orderNo`，计算 `discount = min(discountAmount, originalAmount)` 与 `payable = originalAmount - discount`；后续库存预扣/消息投递失败时在 catch 中按 `orderNo` 释放锁定。
+  - `OrderCreateMessage` 携带 `originalAmount / discountAmount / totalAmount / couponName / userCouponId`；`OrderPersistenceService` 落库订单与优惠快照后按 `orderNo` 将锁定券关联 `order_id`；`OrderCreateConsumer` 在落库失败补偿时释放该券。
+  - `PaymentService` 支付事务内调用 `markUsed` 将锁定券核销为 `USED` 并写入使用时间，支付金额取订单实付金额。
+  - `OrderCancellationService` 在手动取消与超时取消的同一取消事务内调用 `releaseOnCancel`，将 `LOCKED` 且订单匹配的券返还为 `UNUSED` 并清空订单关联；重复取消/重复超时不会重复操作。
+- **接口与页面**：
+  - 公开 `GET /api/coupons` 仅返回展示所需字段与领取状态，不暴露总发行量/已领数量；登录接口提供领券、我的优惠券、结算可用券；管理员接口提供分页、新建、编辑、启停。
+  - 公告条复用现有 `ANNOUNCEMENT`：有 `linkUrl` 时点击直接跳转对应站内页面，右侧新增独立关闭按钮，使用 `localStorage` 键 `flashmall_announcement_closed_{id}_{yyyy-MM-dd}`（按本地日期）当天隐藏、次日恢复。
+  - 新增 `/campaign/year-end` 活动页、`/account/coupons` 我的优惠券、`/admin/coupons` 后台管理；顶部导航新增「领券中心」，用户下拉与个人中心菜单新增「我的优惠券」；`/checkout` 新增优惠券选择与实付金额试算；`/orders/:id` 展示商品金额/优惠券抵扣/实付金额。
+  - 页面文案保持自然委婉并带「请」，买家端不展示库存、销量、发行量等内部数字。
+- **验证**：新增 `CouponIntegrationTest` 3 个集成测试（领券限领/库存/结算可用状态、下单锁券/不可复用/支付核销/取消与超时返还后再次使用、6 人并发抢 3 张恰好 3 人成功）；后端全量 30 个测试通过，前端 `pnpm build` 通过；本地浏览器联调公告跳转/关闭、活动页领券、我的优惠券、结算选券、订单详情和后台优惠券管理；提交推送并部署云端。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -387,3 +409,4 @@
 | M11 通知中心与运营内容 | 订单/评价/离线聊天站内通知与已读角标、Banner/公告/弹窗后台配置与前台展示 | 完成（已部署云端并验证） |
 | M12 统一账号与卖家资格 | 统一登录入口、买家在线申请开店、管理员审核/驳回、卖家保留买家能力、禁止购买/咨询自有店铺 | 完成（已部署云端并验证） |
 | M13 首页改版与演示目录扩充 | 首页发现页（Banner/热销 Top3/个性化推荐）、独立分类/搜索/销量榜页、Redis 热搜榜（动态+兜底）、6 卖家 22 商品 | 完成（已部署云端并验证） |
+| M14 优惠券与年终好物节 | 公告条关闭与活动跳转、年终好物节活动页、领券/我的优惠券/结算选券/订单优惠、后台优惠券管理、Redis Lua 领券防超发与下单锁券核销返还 | 完成（已部署云端并验证） |

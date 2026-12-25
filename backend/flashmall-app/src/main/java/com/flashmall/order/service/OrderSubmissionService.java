@@ -2,6 +2,7 @@ package com.flashmall.order.service;
 
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.coupon.service.CouponService;
 import com.flashmall.order.dto.CreateOrderRequest;
 import com.flashmall.order.dto.OrderItemRequest;
 import com.flashmall.order.mq.OrderCreateItem;
@@ -59,11 +60,12 @@ public class OrderSubmissionService {
     private final OrderCreatePublisher orderCreatePublisher;
     private final MeterRegistry meterRegistry;
     private final ShopMapper shopMapper;
+    private final CouponService couponService;
 
     public OrderSubmissionService(ProductMapper productMapper, OrderQueryService orderQueryService,
                                   StockService stockService, OrderSubmissionTracker submissionTracker,
                                   OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry,
-                                  ShopMapper shopMapper) {
+                                  ShopMapper shopMapper, CouponService couponService) {
         this.productMapper = productMapper;
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
@@ -71,6 +73,7 @@ public class OrderSubmissionService {
         this.orderCreatePublisher = orderCreatePublisher;
         this.meterRegistry = meterRegistry;
         this.shopMapper = shopMapper;
+        this.couponService = couponService;
     }
 
     public CreateOrderResponse submit(Long userId, CreateOrderRequest request, String rawIdempotencyKey) {
@@ -95,8 +98,18 @@ public class OrderSubmissionService {
             }
         }
 
+        CouponService.ReservedCoupon couponUsage = null;
         try {
             OrderSnapshot snapshot = buildSnapshot(userId, quantities);
+            BigDecimal originalAmount = snapshot.totalAmount();
+            if (request.userCouponId() != null) {
+                couponUsage = couponService.reserveForOrder(userId, request.userCouponId(),
+                        originalAmount, orderNo);
+            }
+            BigDecimal discountAmount = couponUsage == null ? ZERO_AMOUNT : couponUsage.discountAmount();
+            BigDecimal payableAmount = originalAmount.subtract(discountAmount)
+                    .max(ZERO_AMOUNT)
+                    .setScale(2, RoundingMode.HALF_UP);
             submissionTracker.initSubmission(orderNo, userId);
             ReserveOutcome outcome = stockService.reserve(quantities);
             if (outcome.status() == ReserveOutcome.Status.INSUFFICIENT) {
@@ -114,7 +127,11 @@ public class OrderSubmissionService {
                     orderNo,
                     userId,
                     snapshot.items(),
-                    snapshot.totalAmount(),
+                    originalAmount,
+                    discountAmount,
+                    payableAmount,
+                    couponUsage == null ? "" : couponUsage.couponName(),
+                    couponUsage == null ? null : couponUsage.userCouponId(),
                     request.receiverName().trim(),
                     request.receiverPhone().trim(),
                     request.receiverAddress().trim(),
@@ -131,6 +148,13 @@ public class OrderSubmissionService {
             recordSubmitted("accepted");
             return new CreateOrderResponse(null, orderNo, STATUS_CREATING);
         } catch (RuntimeException ex) {
+            if (couponUsage != null) {
+                try {
+                    couponService.releaseByOrderNo(orderNo);
+                } catch (RuntimeException couponEx) {
+                    log.warn("Failed to release coupon for orderNo={}: {}", orderNo, couponEx.getMessage());
+                }
+            }
             safeDeleteState(orderNo);
             if (idempotencyKey != null) {
                 submissionTracker.releaseIdempotency(userId, idempotencyKey, token, orderNo);

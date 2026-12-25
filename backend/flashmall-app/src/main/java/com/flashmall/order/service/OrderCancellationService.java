@@ -3,6 +3,7 @@ package com.flashmall.order.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.coupon.service.CouponService;
 import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
@@ -29,16 +30,19 @@ public class OrderCancellationService {
     private final OrderQueryService orderQueryService;
     private final StockService stockService;
     private final NotificationService notificationService;
+    private final CouponService couponService;
 
     public OrderCancellationService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                                     InventoryMapper inventoryMapper, OrderQueryService orderQueryService,
-                                    StockService stockService, NotificationService notificationService) {
+                                    StockService stockService, NotificationService notificationService,
+                                    CouponService couponService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.inventoryMapper = inventoryMapper;
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
         this.notificationService = notificationService;
+        this.couponService = couponService;
     }
 
     @Transactional
@@ -92,6 +96,9 @@ public class OrderCancellationService {
                 throw new IllegalStateException("Inventory missing while cancelling order " + orderId);
             }
             stockService.increaseAfterCommit(item.getProductId(), item.getQuantity());
+        }
+        if (order.getUserCouponId() != null) {
+            couponService.releaseOnCancel(order.getUserCouponId(), orderId, now);
         }
         notificationService.notifyOrderCancelled(order.getUserId(), orderId, order.getOrderNo(),
                 REASON_TIMEOUT.equals(reason));

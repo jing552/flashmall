@@ -17,6 +17,7 @@ const menus = [
   { name: 'account-profile', label: '个人资料', icon: '👤', desc: '昵称与登录密码' },
   { name: 'account-addresses', label: '收货地址', icon: '📍', desc: '常用收货信息' },
   { name: 'account-favorites', label: '我的收藏', icon: '❤️', desc: '心愿单商品' },
+  { name: 'account-coupons', label: '我的优惠券', icon: '🎟️', desc: '查看可用与历史优惠券' },
   { name: 'account-seller-application', label: '卖家资格', icon: '🏪', desc: '申请开店或进入卖家后台' },
 ]
 </script>
@@ -26,7 +27,7 @@ const menus = [
     <div class="page-heading">
       <div>
         <h1>个人中心</h1>
-        <p>管理个人资料、收货地址、收藏商品与卖家资格</p>
+        <p>管理个人资料、收货地址、收藏商品、优惠券与卖家资格</p>
       </div>
     </div>
 

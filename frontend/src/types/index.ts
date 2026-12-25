@@ -93,7 +93,11 @@ export interface OrderView {
   userId: number
   username?: string
   status: OrderStatus | string
+  originalAmount?: number
+  discountAmount?: number
   totalAmount: number
+  couponName?: string
+  userCouponId?: number
   receiverName: string
   receiverPhone: string
   receiverAddress: string
@@ -250,6 +254,62 @@ export interface SellerView {
   status: string
   productCount: number
   createdAt: string
+}
+
+export interface CouponView {
+  id: number
+  name: string
+  thresholdAmount: number
+  discountAmount: number
+  description?: string
+  claimStart: string
+  claimEnd: string
+  validStart: string
+  validEnd: string
+  claimed: boolean
+  claimState: 'AVAILABLE' | 'CLAIMED' | 'SOLD_OUT' | 'NOT_STARTED' | 'ENDED' | string
+}
+
+export interface UserCouponView {
+  id: number
+  couponId: number
+  name: string
+  thresholdAmount: number
+  discountAmount: number
+  description?: string
+  status: 'UNUSED' | 'LOCKED' | 'USED' | 'EXPIRED' | string
+  validStart: string
+  validEnd: string
+  claimedAt: string
+  usedAt?: string
+}
+
+export interface CheckoutCouponView {
+  userCouponId: number
+  couponId: number
+  name: string
+  thresholdAmount: number
+  discountAmount: number
+  validEnd: string
+  usable: boolean
+}
+
+export interface AdminCouponView {
+  id: number
+  name: string
+  thresholdAmount: number
+  discountAmount: number
+  totalQuantity: number
+  claimedCount: number
+  usedCount: number
+  claimStart: string
+  claimEnd: string
+  validStart: string
+  validEnd: string
+  description?: string
+  status: string
+  createdAt: string
+  updatedAt: string
 }
 
 export interface SellerApplicationView {

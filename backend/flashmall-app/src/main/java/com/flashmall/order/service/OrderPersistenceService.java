@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.flashmall.cart.entity.CartItem;
 import com.flashmall.cart.mapper.CartItemMapper;
 import com.flashmall.common.exception.BusinessException;
+import com.flashmall.coupon.service.CouponService;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
@@ -32,15 +33,17 @@ public class OrderPersistenceService {
     private final CartItemMapper cartItemMapper;
     private final InventoryMapper inventoryMapper;
     private final OrderTimeoutPublisher orderTimeoutPublisher;
+    private final CouponService couponService;
 
     public OrderPersistenceService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                                    CartItemMapper cartItemMapper, InventoryMapper inventoryMapper,
-                                   OrderTimeoutPublisher orderTimeoutPublisher) {
+                                   OrderTimeoutPublisher orderTimeoutPublisher, CouponService couponService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.cartItemMapper = cartItemMapper;
         this.inventoryMapper = inventoryMapper;
         this.orderTimeoutPublisher = orderTimeoutPublisher;
+        this.couponService = couponService;
     }
 
     @Transactional
@@ -51,12 +54,19 @@ public class OrderPersistenceService {
         order.setUserId(message.userId());
         order.setStatus(OrderStatus.PENDING_PAYMENT.name());
         order.setTotalAmount(message.totalAmount());
+        order.setOriginalAmount(message.originalAmount() == null ? message.totalAmount() : message.originalAmount());
+        order.setDiscountAmount(message.discountAmount() == null ? new java.math.BigDecimal("0.00") : message.discountAmount());
+        order.setUserCouponId(message.userCouponId());
+        order.setCouponName(message.couponName() == null ? "" : message.couponName());
         order.setReceiverName(message.receiverName());
         order.setReceiverPhone(message.receiverPhone());
         order.setReceiverAddress(message.receiverAddress());
         order.setCreatedAt(createdAt);
         order.setUpdatedAt(createdAt);
         orderMapper.insert(order);
+        if (message.userCouponId() != null) {
+            couponService.attachOrder(message.orderNo(), order.getId());
+        }
 
         List<Long> productIds = new ArrayList<>();
         for (OrderCreateItem itemMessage : message.items()) {

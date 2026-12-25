@@ -77,6 +77,13 @@
 | GET / POST | `/api/admin/site-contents` | 管理员 | 运营内容分页（类型/启用状态/关键字）/ 新建内容 |
 | GET / PUT / DELETE | `/api/admin/site-contents/{id}` | 管理员 | 内容详情 / 编辑 / 删除 |
 | PATCH | `/api/admin/site-contents/{id}/status` | 管理员 | 启用 / 停用内容 |
+| GET | `/api/coupons` | 公开（登录后附带已领状态） | 年终活动优惠券列表：返回名称、门槛、优惠金额、领取/使用有效期、`claimed`、`claimState`（不返回发行/已领数量等内部数据） |
+| POST | `/api/coupons/{id}/claim` | 登录 | 领取优惠券（每人每券限 1 张；Redis Lua 防超发与限领 + 数据库条件更新/唯一索引兜底） |
+| GET | `/api/coupons/mine` | 登录 | 我的优惠券（含 `UNUSED/LOCKED/USED/EXPIRED` 状态、使用时间） |
+| GET | `/api/coupons/checkout?amount=` | 登录 | 结算页可用券列表与 `usable` 门槛标记（按可用与优惠金额倒序） |
+| GET / POST | `/api/admin/coupons` | 管理员 | 优惠券分页（状态/关键字）/ 新建优惠券 |
+| PUT | `/api/admin/coupons/{id}` | 管理员 | 编辑优惠券（发行数量不可小于已领数量，更新后重置库存缓存） |
+| PATCH | `/api/admin/coupons/{id}/status` | 管理员 | 启用 / 停用优惠券（`ENABLED` / `DISABLED`） |
 | GET | `/actuator/prometheus` | 公开 | Prometheus 指标（自定义 `flashmall_*` 指标 + JVM/HTTP/Redis/RabbitMQ 指标） |
 | GET | `/actuator/metrics`、`/actuator/health` | 公开 | Micrometer 指标查询与健康检查 |
 
@@ -100,3 +107,4 @@
 - 已支付订单首期不支持取消 / 退款；取消仅限待支付订单。
 - 支付流水、订单商品名称与价格均为下单/支付时快照，后续商品改价不影响历史订单。
 - 评价仅已完成订单可提交，`order_item_id` 唯一约束保证每个订单商品只能评价一次。
+- **优惠券（M14）**：全场通用、一单限用一张、每人每券限领一张；状态机 `UNUSED → LOCKED（下单锁定并绑定订单号）→ USED（支付成功核销）`，`LOCKED` 在取消/超时取消或异步落库失败时释放回 `UNUSED`；未使用且超过有效期的券对外展示为 `EXPIRED`。`POST /api/orders` 可选 `userCouponId`，服务端校验归属、状态、有效期与使用门槛（商品金额，不含运费），优惠金额不超过商品金额，订单保存 `originalAmount / discountAmount / totalAmount / couponName` 快照，支付金额为实付金额。
