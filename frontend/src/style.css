@@ -212,6 +212,25 @@ img {
   border-radius: 16px;
 }
 
+.el-message {
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 9px 13px;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(44, 35, 32, 0.12);
+}
+
+.el-message .el-message__icon {
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.el-message .el-message__content {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .el-drawer {
   max-width: 100vw;
 }

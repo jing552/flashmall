@@ -263,13 +263,13 @@ async function submitOrder() {
     }
     if (orderId === null) {
       pendingIdempotencyKey = ''
-      ElMessage.warning({ message: '订单仍在处理中，请稍后在「我的订单」中查看', duration: 4500 })
+      ElMessage.warning({ message: '订单处理中，请稍后在「我的订单」查看', duration: 4000 })
       cart.fetchCart().catch(() => undefined)
       await router.replace({ name: 'orders' })
       return
     }
     pendingIdempotencyKey = ''
-    ElMessage.success({ message: '下单成功，请在 30 分钟内完成支付', duration: 3500 })
+    ElMessage.success({ message: '下单成功，请在 30 分钟内支付', duration: 3000 })
     cart.fetchCart().catch(() => undefined)
     await router.replace({ name: 'order-detail', params: { id: String(orderId) } })
   } catch (error) {

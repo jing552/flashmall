@@ -203,7 +203,7 @@ async function handleReorder(order: OrderView) {
     }
     if (failedNames.length > 0) {
       ElMessage.warning({
-        message: `部分商品暂时无法购买（可能已下架或库存不足）：${failedNames.join('、')}，其余商品已加入购物车，请前往购物车确认`,
+        message: `部分商品暂时无法购买：${failedNames.join('、')}，其余已加入购物车`,
         duration: 4500,
       })
     } else {
