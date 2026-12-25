@@ -11,6 +11,12 @@ import { useChatStore } from '../stores/chat'
 import { useNotificationStore } from '../stores/notifications'
 import { confirmDialog } from '../utils/dialog'
 import { firstChar } from '../utils/format'
+import {
+  HOT_KEYWORDS,
+  clearSearchHistory,
+  readSearchHistory,
+  rememberSearchHistory,
+} from '../utils/searchHistory'
 import type { Category, SiteContent } from '../types'
 
 const route = useRoute()
@@ -22,6 +28,8 @@ const notificationStore = useNotificationStore()
 
 const categories = ref<Category[]>([])
 const searchText = ref('')
+const searchFocused = ref(false)
+const searchHistory = ref<string[]>(readSearchHistory())
 const announcements = ref<SiteContent[]>([])
 const announcementDialogVisible = ref(false)
 const popup = ref<SiteContent | null>(null)
@@ -29,6 +37,7 @@ const popupVisible = ref(false)
 
 let unreadTimer: number | undefined
 let popupTimer: number | undefined
+let searchBlurTimer: number | undefined
 
 const isNotificationRoute = computed(() =>
   ['notifications', 'seller-notifications', 'admin-notifications'].includes(String(route.name)),
@@ -110,13 +119,18 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (unreadTimer !== undefined) window.clearInterval(unreadTimer)
   if (popupTimer !== undefined) window.clearTimeout(popupTimer)
+  if (searchBlurTimer !== undefined) window.clearTimeout(searchBlurTimer)
 })
 
 watch(
   () => route.fullPath,
   () => {
     if (route.name === 'home') {
-      searchText.value = typeof route.query.keyword === 'string' ? route.query.keyword : ''
+      const keyword = typeof route.query.keyword === 'string' ? route.query.keyword.trim() : ''
+      searchText.value = keyword
+      if (keyword) {
+        searchHistory.value = rememberSearchHistory(keyword)
+      }
     }
     refreshHeaderBadges()
   },
@@ -128,9 +142,42 @@ watch(
   () => refreshHeaderBadges(),
 )
 
+function openSearchPanel() {
+  if (searchBlurTimer !== undefined) {
+    window.clearTimeout(searchBlurTimer)
+    searchBlurTimer = undefined
+  }
+  searchHistory.value = readSearchHistory()
+  searchFocused.value = true
+}
+
+function closeSearchPanelSoon() {
+  if (searchBlurTimer !== undefined) window.clearTimeout(searchBlurTimer)
+  searchBlurTimer = window.setTimeout(() => {
+    searchFocused.value = false
+    searchBlurTimer = undefined
+  }, 150)
+}
+
 function submitSearch() {
   const keyword = searchText.value.trim()
+  if (keyword) {
+    searchHistory.value = rememberSearchHistory(keyword)
+  }
+  searchFocused.value = false
   router.push({ name: 'home', query: keyword ? { keyword } : {} })
+}
+
+function searchByKeyword(term: string) {
+  searchText.value = term
+  searchHistory.value = rememberSearchHistory(term)
+  searchFocused.value = false
+  router.push({ name: 'home', query: { keyword: term } })
+}
+
+function handleClearHistory() {
+  clearSearchHistory()
+  searchHistory.value = []
 }
 
 function handleClear() {
@@ -206,12 +253,53 @@ function handleUserCommand(command: string | number | object) {
             v-model="searchText"
             placeholder="搜索商品名称，例如：键盘"
             clearable
+            @focus="openSearchPanel"
+            @blur="closeSearchPanelSoon"
             @clear="handleClear"
           >
             <template #append>
               <el-button native-type="submit" type="primary">搜索</el-button>
             </template>
           </el-input>
+          <transition name="search-panel-fade">
+            <div v-if="searchFocused" class="search-suggest-panel" @mousedown.prevent>
+              <div class="search-suggest-group">
+                <span class="search-suggest-label">热门搜索</span>
+                <div class="search-suggest-chips">
+                  <button
+                    v-for="term in HOT_KEYWORDS"
+                    :key="term"
+                    type="button"
+                    class="search-suggest-chip"
+                    :class="{ active: searchText.trim() === term }"
+                    @click="searchByKeyword(term)"
+                  >
+                    {{ term }}
+                  </button>
+                </div>
+              </div>
+              <div v-if="searchHistory.length > 0" class="search-suggest-group history-group">
+                <div class="search-suggest-head">
+                  <span class="search-suggest-label">最近搜索</span>
+                  <button type="button" class="search-suggest-clear" @click="handleClearHistory">
+                    清空
+                  </button>
+                </div>
+                <div class="search-suggest-chips">
+                  <button
+                    v-for="term in searchHistory"
+                    :key="term"
+                    type="button"
+                    class="search-suggest-chip"
+                    :class="{ active: searchText.trim() === term }"
+                    @click="searchByKeyword(term)"
+                  >
+                    {{ term }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </transition>
         </form>
 
         <nav class="store-nav">

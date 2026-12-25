@@ -12,10 +12,8 @@ import { useCartStore } from '../stores/cart'
 import { formatMoney } from '../utils/format'
 import type { Category, Product, SiteContent } from '../types'
 
-const PAGE_SIZE = 10
-const HOT_PAGE_SIZE = 4
-const HISTORY_KEY = 'flashmall_search_history'
-const HISTORY_LIMIT = 8
+const PAGE_SIZE = 12
+const HOT_PAGE_SIZE = 3
 
 const SORT_OPTIONS: Array<{ value: ProductSort; label: string }> = [
   { value: 'default', label: '综合排序' },
@@ -25,7 +23,6 @@ const SORT_OPTIONS: Array<{ value: ProductSort; label: string }> = [
   { value: 'price_desc', label: '价格从高到低' },
 ]
 const SORT_VALUES = new Set<string>(SORT_OPTIONS.map((item) => item.value))
-const HOT_KEYWORDS = ['机械键盘', '耳机', '咖啡', '台灯', '双肩包', '跑鞋']
 
 interface TopicEntry {
   title: string
@@ -33,6 +30,7 @@ interface TopicEntry {
   emoji: string
   categoryName: string
   keyword: string
+  image?: string
   tone: string
 }
 
@@ -93,34 +91,38 @@ const BANNERS: BannerSlide[] = [
 const TOPICS: TopicEntry[] = [
   {
     title: '数码焕新',
-    subtitle: '键盘 · 耳机 · 充电',
+    subtitle: '键盘 · 耳机 · 桌面装备',
     emoji: '🎧',
     categoryName: '数码',
     keyword: '耳机',
+    image: '/demo-products/headphones.jpg',
     tone: 'tone-orange',
   },
   {
     title: '居家好物',
-    subtitle: '台灯 · 床品 · 收纳',
+    subtitle: '台灯 · 床品 · 香氛',
     emoji: '🏠',
     categoryName: '家居生活',
     keyword: '台灯',
+    image: '/demo-products/table-lamp.jpg',
     tone: 'tone-green',
   },
   {
     title: '穿搭出行',
-    subtitle: '跑鞋 · 双肩包',
+    subtitle: '跑鞋 · 双肩包 · 托特包',
     emoji: '👟',
     categoryName: '服饰鞋包',
     keyword: '跑鞋',
+    image: '/demo-products/backpack.jpg',
     tone: 'tone-blue',
   },
   {
     title: '咖啡茶饮',
-    subtitle: '挂耳咖啡 · 乌龙茶',
+    subtitle: '挂耳咖啡 · 乌龙茶 · 手账',
     emoji: '☕',
     categoryName: '食品饮料',
     keyword: '咖啡',
+    image: '/demo-products/drip-coffee.jpg',
     tone: 'tone-brown',
   },
 ]
@@ -142,7 +144,6 @@ const addingId = ref<number | null>(null)
 const hotProducts = ref<Product[]>([])
 const priceMinInput = ref('')
 const priceMaxInput = ref('')
-const searchHistory = ref<string[]>(readHistory())
 
 let requestSeq = 0
 
@@ -218,43 +219,6 @@ const isDefaultLanding = computed(
 )
 
 const showHotSection = computed(() => hotProducts.value.length > 0 && isDefaultLanding.value)
-
-function readHistory(): string[] {
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : []
-    if (!Array.isArray(parsed)) return []
-    return parsed
-      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-      .slice(0, HISTORY_LIMIT)
-  } catch {
-    return []
-  }
-}
-
-function persistHistory() {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(searchHistory.value))
-  } catch {
-    // 本地存储不可用时仅保留当前会话内的搜索历史
-  }
-}
-
-function rememberSearch(value: string) {
-  const term = value.trim()
-  if (!term) return
-  searchHistory.value = [
-    term,
-    ...searchHistory.value.filter((item) => item !== term),
-  ].slice(0, HISTORY_LIMIT)
-  persistHistory()
-}
-
-function clearHistory() {
-  searchHistory.value = []
-  persistHistory()
-  ElMessage.success('已清空搜索历史')
-}
 
 async function loadPublicBanners() {
   try {
@@ -340,16 +304,6 @@ watch(
   () => {
     if (route.name === 'home') {
       void loadProducts()
-    }
-  },
-  { immediate: true },
-)
-
-watch(
-  keyword,
-  (value) => {
-    if (route.name === 'home' && value) {
-      rememberSearch(value)
     }
   },
   { immediate: true },
@@ -464,11 +418,6 @@ function goTopic(entry: Pick<TopicEntry, 'categoryName' | 'keyword'>) {
   }
 }
 
-function searchByKeyword(term: string) {
-  rememberSearch(term)
-  router.push({ name: 'home', query: { keyword: term } })
-}
-
 function goDetail(id: number) {
   router.push({ name: 'product-detail', params: { id: String(id) } })
 }
@@ -499,10 +448,10 @@ async function quickAdd(product: Product) {
 
 <template>
   <div class="home-view page-container">
-    <section class="banner-section" aria-label="商城专题">
+    <section v-if="isDefaultLanding" class="banner-section" aria-label="商城专题">
       <el-carousel
         v-if="dynamicBanners.length > 0"
-        height="244px"
+        height="200px"
         :interval="5200"
         arrow="hover"
         indicator-position="none"
@@ -538,7 +487,7 @@ async function quickAdd(product: Product) {
           </div>
         </el-carousel-item>
       </el-carousel>
-      <el-carousel v-else height="244px" :interval="5200" arrow="hover" indicator-position="none">
+      <el-carousel v-else height="200px" :interval="5200" arrow="hover" indicator-position="none">
         <el-carousel-item v-for="banner in BANNERS" :key="banner.eyebrow">
           <div class="banner-slide" :class="banner.theme">
             <div class="banner-copy">
@@ -592,69 +541,43 @@ async function quickAdd(product: Product) {
       </div>
     </section>
 
-    <section class="topics-section">
-      <div class="topics-head">
-        <h2>热门专题</h2>
-        <span>按场景快速发现好物</span>
+    <section v-if="isDefaultLanding" class="scene-section" aria-label="按场景逛">
+      <div class="section-head scene-head">
+        <div>
+          <h2>按场景逛</h2>
+          <p>从喜欢的生活方式出发，快速发现心仪好物</p>
+        </div>
       </div>
-      <div class="topic-grid">
+      <div class="scene-grid">
         <button
           v-for="topic in TOPICS"
           :key="topic.title"
           type="button"
-          class="topic-card"
+          class="scene-card"
           :class="topic.tone"
           @click="goTopic(topic)"
         >
-          <span class="topic-emoji">{{ topic.emoji }}</span>
-          <span class="topic-text">
-            <strong>{{ topic.title }}</strong>
-            <small>{{ topic.subtitle }}</small>
+          <div class="scene-media">
+            <ProductImage :src="topic.image" :alt="topic.title" />
+          </div>
+          <span class="scene-overlay"></span>
+          <span class="scene-content">
+            <span class="scene-emoji">{{ topic.emoji }}</span>
+            <span class="scene-text">
+              <strong>{{ topic.title }}</strong>
+              <small>{{ topic.subtitle }}</small>
+            </span>
+            <span class="scene-arrow">→</span>
           </span>
-          <span class="topic-arrow">→</span>
         </button>
-      </div>
-    </section>
-
-    <section class="search-discovery fm-card" aria-label="搜索发现">
-      <div class="discovery-row">
-        <span class="discovery-label">🔥 热门搜索</span>
-        <div class="discovery-chips">
-          <button
-            v-for="term in HOT_KEYWORDS"
-            :key="term"
-            type="button"
-            class="discovery-chip"
-            :class="{ active: keyword === term }"
-            @click="searchByKeyword(term)"
-          >
-            {{ term }}
-          </button>
-        </div>
-      </div>
-      <div v-if="searchHistory.length > 0" class="discovery-row history-row">
-        <span class="discovery-label">🕘 最近搜索</span>
-        <div class="discovery-chips">
-          <button
-            v-for="term in searchHistory"
-            :key="term"
-            type="button"
-            class="discovery-chip"
-            :class="{ active: keyword === term }"
-            @click="searchByKeyword(term)"
-          >
-            {{ term }}
-          </button>
-          <button type="button" class="clear-history" @click="clearHistory">清空历史</button>
-        </div>
       </div>
     </section>
 
     <section v-if="showHotSection" class="hot-section">
       <div class="section-head">
         <div>
-          <h2>热销推荐</h2>
-          <p>大家都在买 · 按累计销量精选</p>
+          <h2>热销榜</h2>
+          <p>近期人气好物 · 按累计销量精选</p>
         </div>
         <el-button text type="primary" @click="updateQuery({ sort: 'sales_desc', page: 1 })">
           查看销量榜 →
@@ -672,13 +595,13 @@ async function quickAdd(product: Product) {
             <span class="hot-rank" :class="{ top: index < 3 }">TOP {{ index + 1 }}</span>
           </div>
           <div class="hot-body">
-            <h3>{{ product.name }}</h3>
             <div class="hot-meta">
               <span class="hot-cat">{{ product.categoryName || '未分类' }}</span>
               <span class="hot-sales">已售 {{ product.salesCount ?? 0 }} 件</span>
             </div>
+            <h3>{{ product.name }}</h3>
             <div class="hot-footer">
-              <span class="product-price">{{ formatMoney(product.price) }}</span>
+              <span class="hot-price">{{ formatMoney(product.price) }}</span>
               <el-button
                 type="primary"
                 size="small"
@@ -854,9 +777,9 @@ async function quickAdd(product: Product) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 20px;
   height: 100%;
-  padding: 26px 42px;
+  padding: 20px 36px;
   overflow: hidden;
   color: #fff;
 }
@@ -900,8 +823,8 @@ async function quickAdd(product: Product) {
 
 .banner-eyebrow {
   display: inline-block;
-  padding: 4px 12px;
-  margin-bottom: 10px;
+  padding: 3px 11px;
+  margin-bottom: 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.18);
   font-size: 12px;
@@ -910,8 +833,8 @@ async function quickAdd(product: Product) {
 }
 
 .banner-copy h1 {
-  margin: 0 0 8px;
-  font-size: 32px;
+  margin: 0 0 6px;
+  font-size: 28px;
   line-height: 1.25;
   font-weight: 800;
   letter-spacing: 0.5px;
@@ -922,9 +845,9 @@ async function quickAdd(product: Product) {
 }
 
 .banner-copy p {
-  margin: 0 0 16px;
-  font-size: 14px;
-  line-height: 1.7;
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
   color: rgba(255, 255, 255, 0.9);
 }
 
@@ -944,8 +867,8 @@ async function quickAdd(product: Product) {
 
 .banner-art {
   position: relative;
-  flex: 0 0 210px;
-  height: 170px;
+  flex: 0 0 190px;
+  height: 150px;
   display: grid;
   place-items: center;
 }
@@ -957,13 +880,13 @@ async function quickAdd(product: Product) {
 }
 
 .orb-one {
-  width: 156px;
-  height: 156px;
+  width: 136px;
+  height: 136px;
 }
 
 .orb-two {
-  width: 92px;
-  height: 92px;
+  width: 80px;
+  height: 80px;
   right: 10px;
   bottom: 6px;
   background: rgba(255, 255, 255, 0.2);
@@ -972,7 +895,7 @@ async function quickAdd(product: Product) {
 .banner-emoji {
   position: relative;
   z-index: 1;
-  font-size: 82px;
+  font-size: 70px;
   line-height: 1;
   filter: drop-shadow(0 10px 16px rgba(30, 14, 4, 0.28));
   transform: rotate(-6deg);
@@ -983,7 +906,7 @@ async function quickAdd(product: Product) {
   right: 8px;
   bottom: 4px;
   z-index: 2;
-  font-size: 38px;
+  font-size: 32px;
   line-height: 1;
   filter: drop-shadow(0 6px 10px rgba(30, 14, 4, 0.22));
   transform: rotate(8deg);
@@ -1046,80 +969,99 @@ async function quickAdd(product: Product) {
   color: #d93a12;
 }
 
-/* ---------- 热门专题 ---------- */
-.topics-section {
-  margin-bottom: 18px;
+/* ---------- 按场景逛 ---------- */
+.scene-section {
+  margin-bottom: 24px;
 }
 
-.topics-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 10px;
+.scene-head {
+  margin-bottom: 12px;
 }
 
-.topics-head h2 {
-  margin: 0;
-  font-size: 20px;
-  color: #2c2320;
-}
-
-.topics-head span {
-  font-size: 13px;
-  color: #9a8f88;
-}
-
-.topic-grid {
+.scene-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
 }
 
-.topic-card {
+.scene-card {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: flex-end;
   width: 100%;
-  padding: 13px 15px;
-  border: 1px solid var(--fm-border);
-  border-radius: 16px;
-  background: #fff;
+  height: 150px;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #ff7a2f, #d93a12);
   text-align: left;
   cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  box-shadow: 0 8px 22px rgba(120, 70, 40, 0.12);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-.topic-card:hover {
-  transform: translateY(-2px);
-  border-color: #f5bda7;
-  box-shadow: 0 10px 22px rgba(120, 70, 40, 0.1);
+.scene-card.tone-green {
+  background: linear-gradient(135deg, #3f9a84, #235f51);
 }
 
-.topic-emoji {
+.scene-card.tone-blue {
+  background: linear-gradient(135deg, #5578d8, #334e9e);
+}
+
+.scene-card.tone-brown {
+  background: linear-gradient(135deg, #b07a4e, #6f4226);
+}
+
+.scene-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 30px rgba(120, 70, 40, 0.2);
+}
+
+.scene-media {
+  position: absolute;
+  inset: 0;
+}
+
+.scene-media :deep(.fm-image img) {
+  transition: transform 0.4s ease;
+}
+
+.scene-card:hover .scene-media :deep(.fm-image img) {
+  transform: scale(1.06);
+}
+
+.scene-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(28, 18, 12, 0.02) 25%, rgba(28, 18, 12, 0.82) 100%);
+}
+
+.scene-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  color: #fff;
+}
+
+.scene-emoji {
   display: grid;
   place-items: center;
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
   border-radius: 12px;
-  background: #fff1ea;
-  font-size: 22px;
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 20px;
   line-height: 1;
+  backdrop-filter: blur(4px);
 }
 
-.topic-card.tone-green .topic-emoji {
-  background: #e9f6f1;
-}
-
-.topic-card.tone-blue .topic-emoji {
-  background: #eaf2ff;
-}
-
-.topic-card.tone-brown .topic-emoji {
-  background: #f8eee5;
-}
-
-.topic-text {
+.scene-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1127,96 +1069,31 @@ async function quickAdd(product: Product) {
   min-width: 0;
 }
 
-.topic-text strong {
-  font-size: 15px;
-  color: #2c2320;
+.scene-text strong {
+  font-size: 16px;
+  line-height: 1.3;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
-.topic-text small {
+.scene-text small {
   overflow: hidden;
-  color: #9a8f88;
+  color: rgba(255, 255, 255, 0.82);
   font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.topic-arrow {
-  color: #c5b8b0;
+.scene-arrow {
+  flex: 0 0 auto;
+  color: rgba(255, 255, 255, 0.78);
   font-weight: 700;
+  font-size: 18px;
   transition: transform 0.18s ease, color 0.18s ease;
 }
 
-.topic-card:hover .topic-arrow {
-  color: #f4511e;
+.scene-card:hover .scene-arrow {
+  color: #fff;
   transform: translateX(3px);
-}
-
-/* ---------- 搜索发现 ---------- */
-.search-discovery {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 13px 18px;
-  margin-bottom: 22px;
-}
-
-.discovery-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.discovery-label {
-  flex: 0 0 92px;
-  padding-top: 5px;
-  color: #5c4a40;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.discovery-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.discovery-chip {
-  padding: 4px 12px;
-  border: 1px solid #f0e1d8;
-  border-radius: 999px;
-  background: #fffaf7;
-  color: #5c4a40;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-
-.discovery-chip:hover,
-.discovery-chip.active {
-  border-color: #f4511e;
-  background: #fff3ec;
-  color: #f4511e;
-}
-
-.history-row {
-  padding-top: 10px;
-  border-top: 1px dashed #f1e6df;
-}
-
-.clear-history {
-  margin-left: 2px;
-  padding: 4px 6px;
-  border: none;
-  background: transparent;
-  color: #a39891;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.clear-history:hover {
-  color: #f4511e;
 }
 
 /* ---------- 区块标题 ---------- */
@@ -1240,18 +1117,21 @@ async function quickAdd(product: Product) {
   color: #9a8f88;
 }
 
-/* ---------- 热销推荐 ---------- */
+/* ---------- 热销榜 ---------- */
 .hot-section {
   margin-bottom: 26px;
 }
 
 .hot-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .hot-card {
+  display: flex;
+  align-items: stretch;
+  min-height: 116px;
   overflow: hidden;
   cursor: pointer;
   transition: transform 0.18s ease, box-shadow 0.18s ease;
@@ -1264,7 +1144,8 @@ async function quickAdd(product: Product) {
 
 .hot-thumb {
   position: relative;
-  aspect-ratio: 16 / 10;
+  flex: 0 0 38%;
+  min-width: 112px;
   overflow: hidden;
 }
 
@@ -1278,14 +1159,14 @@ async function quickAdd(product: Product) {
 
 .hot-rank {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  top: 8px;
+  left: 8px;
   z-index: 1;
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: rgba(44, 35, 32, 0.76);
   color: #fff;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.3px;
   backdrop-filter: blur(4px);
@@ -1297,14 +1178,18 @@ async function quickAdd(product: Product) {
 }
 
 .hot-body {
-  padding: 12px 14px 14px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px 12px;
 }
 
 .hot-body h3 {
-  margin: 0 0 6px;
+  margin: 4px 0 8px;
   overflow: hidden;
   color: #2c2320;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.4;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1315,18 +1200,17 @@ async function quickAdd(product: Product) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
 }
 
 .hot-cat {
   color: #d9531e;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
 }
 
 .hot-sales {
   color: #9a8f88;
-  font-size: 12px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -1335,6 +1219,19 @@ async function quickAdd(product: Product) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-top: auto;
+}
+
+.hot-price {
+  color: #f4511e;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.hot-footer :deep(.el-button) {
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
 /* ---------- 筛选工具栏 ---------- */
@@ -1535,35 +1432,38 @@ async function quickAdd(product: Product) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .topic-grid,
-  .hot-grid {
+  .scene-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 820px) {
   .banner-slide {
-    padding: 22px 26px;
+    padding: 18px 24px;
   }
 
   .banner-copy h1 {
-    font-size: 28px;
+    font-size: 24px;
   }
 
   .banner-art {
-    flex-basis: 170px;
+    flex-basis: 150px;
   }
 
   .banner-emoji {
-    font-size: 64px;
+    font-size: 56px;
   }
 
   .banner-accent {
-    font-size: 30px;
+    font-size: 26px;
   }
 
   .product-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hot-grid {
+    grid-template-columns: 1fr;
   }
 
   .category-bar {
@@ -1582,47 +1482,37 @@ async function quickAdd(product: Product) {
 
 @media (max-width: 620px) {
   .banner-slide {
-    padding: 20px 22px;
+    padding: 16px 20px;
   }
 
   .banner-copy h1 {
-    font-size: 24px;
+    font-size: 22px;
   }
 
   .banner-copy p {
-    margin-bottom: 12px;
+    margin-bottom: 10px;
     font-size: 12.5px;
-    line-height: 1.55;
+    line-height: 1.5;
   }
 
   .banner-art {
     display: none;
   }
-
-  .discovery-row {
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .discovery-label {
-    flex: none;
-    padding-top: 0;
-  }
 }
 
 @media (max-width: 520px) {
   .product-grid,
+  .scene-grid,
   .hot-grid {
     grid-template-columns: 1fr;
   }
 
-  .product-thumb {
-    aspect-ratio: 16 / 9;
+  .scene-card {
+    height: 136px;
   }
 
-  .topics-head {
-    flex-direction: column;
-    gap: 2px;
+  .product-thumb {
+    aspect-ratio: 16 / 9;
   }
 
   .filter-toolbar {

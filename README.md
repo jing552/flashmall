@@ -2,13 +2,13 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M7–M12 已完成并部署到云端**（M7 用户中心、M8 商城展示体验、M9 评价回复与运营看板、M10 多卖家与 WebSocket 实时聊天、M11 站内通知中心与公告/Banner/弹窗内容运营、M12 统一账号与卖家资格申请）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端验证，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
+> 当前阶段：**M7–M13 已完成并部署到云端**（M7 用户中心、M8 商城展示体验、M9 评价回复与运营看板、M10 多卖家与 WebSocket 实时聊天、M11 站内通知中心与公告/Banner/弹窗内容运营、M12 统一账号与卖家资格申请、M13 场景导购首页与演示目录扩充）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端验证，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
 
 ## 在线演示
 
 - 前端商城 + 后端 API：<http://47.115.218.199>（4C8G 阿里云服务器，nginx 80 端口提供静态前端并反向代理 `/api`、`/actuator`；HTTP 演示地址，后续可绑定域名并配置 HTTPS）
-- 已初始化 5 个分类、12 个演示商品，并配置 12 张本地静态商品图 `/demo-products/*.jpg`（位于 `frontend/public/demo-products/`，来源与映射见 [docs/demo-images.md](docs/demo-images.md)）；管理员密码保存在云端 `/opt/flashmall/flashmall.env`（不提交到仓库，部署后请按需修改）
-- 本地 MySQL 中的 5 个开发测试商品也已映射对应图片，本地与云端共用同一套静态图片资源
+- 已初始化 5 个分类、6 个卖家店铺、18 个演示商品，并配置 18 张本地静态商品图 `/demo-products/*.jpg`（位于 `frontend/public/demo-products/`，来源与映射见 [docs/demo-images.md](docs/demo-images.md)）；管理员密码保存在云端 `/opt/flashmall/flashmall.env`（不提交到仓库，部署后请按需修改）
+- 本地 MySQL 也已整理为 5 个分类、6 个卖家店铺、18 个演示商品，并与云端共用同一套静态图片资源
 - 压测基线、限制与后续优化见 [bench/README.md](bench/README.md)；云端实际部署记录见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)
 
 ## 用户中心（M7 扩展）
@@ -125,6 +125,19 @@
   - `GET /api/admin/seller-applications?page=&size=&status=&keyword=`：管理员申请分页与筛选
   - `POST /api/admin/seller-applications/{id}/approve`：通过申请并开通店铺
   - `POST /api/admin/seller-applications/{id}/reject`：驳回申请（`reviewRemark` 必填）
+
+## 场景导购首页与演示目录扩充（M13 扩展）
+
+- **首页按方案 C「场景导购平衡型」改版**：
+  - 默认首页顺序：紧凑 Banner 轮播（200px）→ 商品分类胶囊 → 「按场景逛」4 个图文场景卡（数码焕新 / 居家好物 / 穿搭出行 / 咖啡茶饮，使用本地商品图并直达对应分类）→ 「热销榜」Top3 横排紧凑卡片 → 筛选工具栏 + 商品网格。
+  - 热门搜索与最近搜索从首页独立区块移入顶部搜索框：聚焦搜索框显示下拉面板（热门搜索 + 本地搜索历史 + 清空），提交搜索或点击词条自动写入历史；搜索/分类筛选状态下隐藏 Banner、场景与热销区，结果直接展示。
+  - 热销榜由 4 个大卡缩为 Top3 横排小卡（销量前三、仅在有货商品中取），商品列表每页由 10 个提升为 12 个，首页可展示更多商品。
+  - 响应式：≤1080px 场景 2 列，≤820px 热销 1 列、商品 2 列，≤520px 场景/热销/商品单列。
+- **演示卖家和商品扩充（本地 + 云端一致）**：
+  - 新增 6 张 Pexels 演示图：鼠标、蓝牙音箱、智能手表、香薰蜡烛、保温随行杯、帆布托特包（详见 [docs/demo-images.md](docs/demo-images.md)）。
+  - 新增 2 个卖家账号：`seller2 / seller123`（潮流数码二店：无线静音鼠标、桌面蓝牙音箱、轻智能运动手表）与 `seller_lifestyle / seller123`（慢生活杂货铺：香薰蜡烛、不锈钢保温随行杯、简约帆布托特包）。
+  - 本地补齐居家生活馆 3 个商品、咖啡文创馆 4 个商品，并将本地分类统一为 5 个（数码 / 家居生活 / 服饰鞋包 / 食品饮料 / 图书文创）；本地与云端共 6 个卖家店铺、18 个在售商品，演示销量也已补齐，热销榜可展示多店铺商品。
+- **验证**：前端 `pnpm build` 通过；本地浏览器验证首页 200px Banner、4 个场景卡、3 个热销卡、18 件商品（每页 12）、5 个分类；搜索框聚焦下拉展示热门词与历史并写入最近搜索；后端全量 25 个测试通过；云端同步部署并核对商品/卖家数据。
 
 ## 首期 MVP 范围
 
@@ -341,10 +354,10 @@ pnpm dev
 
 打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`、`/ws` WebSocket 代理到 `ws://localhost:18080`，需先启动后端和 Docker 基础设施。统一登录入口为 `/login`（旧路径 `/login/buyer`、`/login/seller` 自动重定向）。
 
-前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验 + M9 评价回复与运营后台 + M10 多卖家与实时聊天 + M11 通知与内容运营 + M12 统一账号与卖家资格）：
+前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验 + M9 评价回复与运营后台 + M10 多卖家与实时聊天 + M11 通知与内容运营 + M12 统一账号与卖家资格 + M13 场景导购首页）：
 
 - **商城前台**（暖橙红主题，桌面优先并支持基础窄屏布局）
-  - 首页 `/`：后台动态 Banner 专题轮播（无配置时回退内置专题）、顶部公告条与公告弹窗、每日一次的欢迎弹窗、分类直达、热门专题入口、热门搜索与本地搜索历史、热销推荐、排序/价格区间/仅看有货筛选（URL 同步）、分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
+  - 首页 `/`：后台动态 Banner 专题轮播（紧凑 200px，无配置时回退内置专题）、顶部公告条与公告弹窗、每日一次的欢迎弹窗、分类直达、「按场景逛」4 个图文场景卡、热销榜 Top3 横排小卡、排序/价格区间/仅看有货筛选（URL 同步）、分类筛选、关键字搜索、分页商品列表（每页 12 件）；搜索框聚焦展示热门搜索与最近搜索下拉面板；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
   - 商品详情 `/products/:id`：店铺标签、商品信息、已售件数、加购、立即购买、收藏/取消收藏、💬 联系卖家（发起/复用会话）、公开评价列表（含商家回复）
   - 统一登录 `/login`：一个入口登录全部账号；商家/买家身份自动识别，管理员进入平台管理后台，其余账号进入商城；登录状态保持 7 天
   - 注册 `/register`：注册默认买家账号，可随时在个人中心申请卖家资格；卖家后台入口按账号是否具备卖家资格显示
@@ -371,7 +384,7 @@ pnpm dev
   - `/admin/contents`：运营内容管理（Banner / 顶部公告 / 欢迎弹窗的新增、编辑、启停、排序、生效时间与删除）
   - `/admin/notifications`：管理员消息通知中心（顶栏 🔔 入口）
 
-本地演示账号：统一登录入口 `/login`。管理员 `admin / admin123` 登录后进入 `/admin/dashboard`；默认卖家 `seller / seller123` 登录后进入商城 `/`，可从顶部用户菜单进入「卖家后台」；买家可在 `/register` 注册后购物，也可在个人中心 `/account/seller-application` 提交开店申请。商品图片为空或加载失败时统一显示暖色占位图。结算提交订单会自动附带 `Idempotency-Key` 并轮询异步创建结果，创建完成后跳转订单详情。
+本地演示账号：统一登录入口 `/login`。管理员 `admin / admin123` 登录后进入 `/admin/dashboard`；默认卖家 `seller / seller123`、`seller2 / seller123`、`seller_lifestyle / seller123` 等卖家账号登录后进入商城 `/`，可从顶部用户菜单进入「卖家后台」；买家可在 `/register` 注册后购物，也可在个人中心 `/account/seller-application` 提交开店申请。商品图片为空或加载失败时统一显示暖色占位图。结算提交订单会自动附带 `Idempotency-Key` 并轮询异步创建结果，创建完成后跳转订单详情。
 
 ## 验证
 
@@ -402,4 +415,4 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scrip
   - Prometheus：<http://localhost:9090>（默认抓取本机后端；抓取云服务器时修改 `deploy/monitoring/prometheus.yml` 的 target，推荐走 SSH 隧道）
   - Grafana：<http://localhost:3000>（`admin / admin123`），已预置 **FlashMall 高并发总览** 仪表盘（QPS、P95/P99、5xx 错误率、缓存命中率、受理/落库、库存预扣、限流拒绝、JVM 堆等）
   - 已在本机实际启动验证：Prometheus 目标 UP，Grafana 数据源与 10 个面板的仪表盘自动加载；国内网络拉取镜像可用 `$env:MONITORING_REGISTRY='docker.m.daocloud.io'`（见 [deploy/monitoring/README.md](deploy/monitoring/README.md)）。
-- **当前本机运行服务**：Docker Desktop 中 `flashmall-mysql/redis/rabbitmq`（基础设施）、`flashmall-prometheus`、`flashmall-grafana` 运行中；本地后端（`http://localhost:18080`）与 Vite 开发服务器（`http://localhost:5173`）保持运行供试用。统一登录入口 `/login`，本地演示账号：管理员 `admin / admin123`、卖家 `seller / seller123`、示例买家 `chatbuyer_2ft517 / pass1234`（也可自行注册买家并在个人中心申请开店）；本地原有 5 个演示商品已归属默认卖家「闪电优选店」便于试用。
+- **当前本机运行服务**：Docker Desktop 中 `flashmall-mysql/redis/rabbitmq`（基础设施）、`flashmall-prometheus`、`flashmall-grafana` 运行中；本地后端（`http://localhost:18080`）与 Vite 开发服务器（`http://localhost:5173`）保持运行供试用。统一登录入口 `/login`，本地演示账号：管理员 `admin / admin123`、卖家 `seller / seller123`、`seller2 / seller123`、`seller_lifestyle / seller123`、示例买家 `chatbuyer_2ft517 / pass1234`（也可自行注册买家并在个人中心申请开店）；本地 5 个分类、6 个卖家店铺、18 个演示商品已整理完毕，便于调试首页与交易流程。
