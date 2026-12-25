@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listPublicSiteContentsApi } from '../api/content'
 import { listHotSearchApi, recordSearchApi } from '../api/search'
-import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
 import { useChatStore } from '../stores/chat'
@@ -33,11 +32,8 @@ const hotSearchKeywords = ref<string[]>([...HOT_KEYWORDS])
 const announcements = ref<SiteContent[]>([])
 const announcementDialogVisible = ref(false)
 const announcementDismissed = ref(false)
-const popup = ref<SiteContent | null>(null)
-const popupVisible = ref(false)
 
 let unreadTimer: number | undefined
-let popupTimer: number | undefined
 let searchBlurTimer: number | undefined
 
 const isNotificationRoute = computed(() =>
@@ -58,34 +54,9 @@ function refreshHeaderBadges() {
 
 async function loadSiteContents() {
   try {
-    const [announcementList, popupList] = await Promise.all([
-      listPublicSiteContentsApi('ANNOUNCEMENT'),
-      listPublicSiteContentsApi('POPUP'),
-    ])
+    const announcementList = await listPublicSiteContentsApi('ANNOUNCEMENT')
     announcements.value = announcementList
     announcementDismissed.value = isAnnouncementDismissed(announcementList[0])
-    const candidate = popupList[0]
-    if (candidate) {
-      popup.value = candidate
-      const day = new Date().toISOString().slice(0, 10)
-      const seenKey = `flashmall_popup_seen_${candidate.id}_${day}`
-      let seen = false
-      try {
-        seen = localStorage.getItem(seenKey) === '1'
-      } catch {
-        seen = false
-      }
-      if (!seen) {
-        popupTimer = window.setTimeout(() => {
-          popupVisible.value = true
-          try {
-            localStorage.setItem(seenKey, '1')
-          } catch {
-            // 忽略本地存储异常
-          }
-        }, 700)
-      }
-    }
   } catch {
     // 运营内容加载失败不阻塞商城浏览
   }
@@ -141,12 +112,6 @@ function closeAnnouncement() {
   }
 }
 
-function openPopupLink() {
-  const link = popup.value?.linkUrl
-  popupVisible.value = false
-  openLink(link)
-}
-
 onMounted(async () => {
   refreshHeaderBadges()
   unreadTimer = window.setInterval(refreshHeaderBadges, 15000)
@@ -156,7 +121,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (unreadTimer !== undefined) window.clearInterval(unreadTimer)
-  if (popupTimer !== undefined) window.clearTimeout(popupTimer)
   if (searchBlurTimer !== undefined) window.clearTimeout(searchBlurTimer)
 })
 
@@ -545,25 +509,6 @@ function handleUserCommand(command: string | number | object) {
         </article>
       </div>
     </el-dialog>
-
-    <el-dialog v-model="popupVisible" width="460px" append-to-body>
-      <div v-if="popup" class="welcome-popup">
-        <div v-if="popup.imageUrl" class="welcome-popup-image">
-          <ProductImage :src="popup.imageUrl" :alt="popup.title" />
-        </div>
-        <div class="welcome-popup-body">
-          <span class="popup-kicker">🎉 FlashMall</span>
-          <h3>{{ popup.title }}</h3>
-          <p>{{ popup.content }}</p>
-          <div class="popup-actions">
-            <el-button round @click="popupVisible = false">随便逛逛</el-button>
-            <el-button v-if="popup.linkUrl" type="primary" round @click="openPopupLink">
-              {{ popup.linkText || '立即查看' }}
-            </el-button>
-          </div>
-        </div>
-      </div>
-    </el-dialog>
   </div>
 </template>
 
@@ -667,54 +612,6 @@ function handleUserCommand(command: string | number | object) {
   line-height: 1.75;
   white-space: pre-wrap;
   word-break: break-word;
-}
-
-.welcome-popup {
-  overflow: hidden;
-  margin: -10px -10px 0;
-  border-radius: 14px;
-}
-
-.welcome-popup-image {
-  height: 170px;
-  overflow: hidden;
-}
-
-.welcome-popup-body {
-  padding: 18px 6px 4px;
-}
-
-.popup-kicker {
-  display: inline-block;
-  padding: 3px 10px;
-  margin-bottom: 8px;
-  border-radius: 999px;
-  background: #fff1e8;
-  color: #d9531e;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.welcome-popup-body h3 {
-  margin: 0 0 8px;
-  color: #2c2320;
-  font-size: 21px;
-}
-
-.welcome-popup-body p {
-  margin: 0 0 18px;
-  color: #6b5e56;
-  font-size: 13.5px;
-  line-height: 1.8;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.popup-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 @media (max-width: 560px) {

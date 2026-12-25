@@ -20,7 +20,7 @@ const PAGE_SIZE = 10
 const typeOptions: Array<{ value: SiteContentPayload['type']; label: string; desc: string }> = [
   { value: 'BANNER', label: '首页 Banner', desc: '展示在商城首页顶部轮播图' },
   { value: 'ANNOUNCEMENT', label: '顶部公告', desc: '展示在商城顶部公告条，点击查看全文' },
-  { value: 'POPUP', label: '欢迎弹窗', desc: '买家进入商城时弹出，每天展示一次' },
+  { value: 'POPUP', label: '欢迎弹窗', desc: '预留内容类型，前台暂不展示' },
 ]
 
 const typeMeta: Record<string, { label: string; className: string; icon: string }> = {
