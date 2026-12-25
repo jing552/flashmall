@@ -46,6 +46,7 @@ const addresses = ref<AddressView[]>([])
 const selectedAddressId = ref<number | null>(null)
 
 const formRef = ref<FormInstance>()
+const saveAsDefault = ref(false)
 const form = reactive({
   receiverName: '',
   receiverPhone: '',
@@ -273,6 +274,7 @@ async function load(silent = false) {
 
 function applyAddress(address: AddressView) {
   selectedAddressId.value = address.id
+  saveAsDefault.value = false
   form.receiverName = address.receiverName
   form.receiverPhone = address.receiverPhone
   form.receiverAddress = address.receiverAddress
@@ -281,6 +283,7 @@ function applyAddress(address: AddressView) {
 
 function useNewAddress() {
   selectedAddressId.value = null
+  saveAsDefault.value = false
   form.receiverName = ''
   form.receiverPhone = ''
   form.receiverAddress = ''
@@ -291,25 +294,27 @@ function clearSelectedAddress() {
   if (selectedAddressId.value !== null) selectedAddressId.value = null
 }
 
-async function saveNewAddressToBook(): Promise<boolean> {
+type AddressSaveResult = 'saved' | 'skipped' | 'failed'
+
+async function saveNewAddressToBook(): Promise<AddressSaveResult> {
   const receiverName = form.receiverName.trim()
   const receiverPhone = form.receiverPhone.trim()
   const receiverAddress = form.receiverAddress.trim()
-  if (!receiverName || !receiverPhone || !receiverAddress) return true
-  if (selectedAddressId.value !== null) return true
+  if (!receiverName || !receiverPhone || !receiverAddress) return 'skipped'
+  if (selectedAddressId.value !== null) return 'skipped'
   const exists = addresses.value.some(
     (item) =>
       item.receiverName === receiverName &&
       item.receiverPhone === receiverPhone &&
       item.receiverAddress === receiverAddress,
   )
-  if (exists) return true
+  if (exists) return 'skipped'
   try {
     const created = await createAddressApi({
       receiverName,
       receiverPhone,
       receiverAddress,
-      isDefault: addresses.value.length === 0,
+      isDefault: addresses.value.length === 0 || saveAsDefault.value,
     })
     addresses.value = [
       created,
@@ -318,9 +323,10 @@ async function saveNewAddressToBook(): Promise<boolean> {
       ),
     ]
     selectedAddressId.value = created.id
-    return true
+    saveAsDefault.value = false
+    return 'saved'
   } catch {
-    return false
+    return 'failed'
   }
 }
 
@@ -396,7 +402,7 @@ async function submitOrder() {
       },
       ensureIdempotencyKey(),
     )
-    const addressSaved = await saveNewAddressToBook()
+    const addressSaveResult = await saveNewAddressToBook()
     let orderId = typeof submission.id === 'number' ? submission.id : null
     if (orderId === null) {
       orderId = await waitForOrderCreation(submission.orderNo)
@@ -404,7 +410,9 @@ async function submitOrder() {
     if (orderId === null) {
       pendingIdempotencyKey = ''
       ElMessage.warning({ message: '订单处理中，请稍后在「我的订单」查看', duration: 4000 })
-      if (!addressSaved) {
+      if (addressSaveResult === 'saved') {
+        ElMessage.success({ message: '新地址已保存到地址簿，可在个人中心管理', duration: 3500 })
+      } else if (addressSaveResult === 'failed') {
         ElMessage.warning({ message: '新地址暂未保存到地址簿，请稍后在个人中心手动添加', duration: 4000 })
       }
       cart.fetchCart().catch(() => undefined)
@@ -412,8 +420,14 @@ async function submitOrder() {
       return
     }
     pendingIdempotencyKey = ''
-    ElMessage.success({ message: '下单成功，请在 30 分钟内支付', duration: 3000 })
-    if (!addressSaved) {
+    ElMessage.success({
+      message:
+        addressSaveResult === 'saved'
+          ? '下单成功，新地址已保存到地址簿，请在 30 分钟内支付'
+          : '下单成功，请在 30 分钟内支付',
+      duration: 3500,
+    })
+    if (addressSaveResult === 'failed') {
       ElMessage.warning({ message: '新地址暂未保存到地址簿，请稍后在个人中心手动添加', duration: 4000 })
     }
     cart.fetchCart().catch(() => undefined)
@@ -626,6 +640,13 @@ async function submitOrder() {
                 @input="clearSelectedAddress"
               />
             </el-form-item>
+            <el-checkbox
+              v-if="selectedAddressId === null && addresses.length > 0"
+              v-model="saveAsDefault"
+              class="save-default-check"
+            >
+              将新地址设为默认地址
+            </el-checkbox>
           </el-form>
         </section>
       </div>
@@ -732,6 +753,10 @@ async function submitOrder() {
   color: #a39891;
   font-size: 12px;
   line-height: 1.6;
+}
+
+.save-default-check {
+  margin: -8px 0 4px;
 }
 
 .saved-addresses {

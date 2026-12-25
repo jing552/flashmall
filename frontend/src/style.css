@@ -618,6 +618,7 @@ img {
 }
 
 .store-user {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -625,6 +626,40 @@ img {
   border-radius: 999px;
   cursor: pointer;
   transition: background 0.18s ease;
+}
+
+.avatar-dot {
+  position: absolute;
+  top: 3px;
+  left: 23px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #f4511e;
+}
+
+.store-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-width: 128px;
+}
+
+.store-menu-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f4511e;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
 }
 
 .store-user:hover {

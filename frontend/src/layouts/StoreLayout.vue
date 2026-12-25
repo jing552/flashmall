@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { listPublicSiteContentsApi } from '../api/content'
 import { listHotSearchApi, recordSearchApi } from '../api/search'
 import { useAuthStore } from '../stores/auth'
+import { useCartStore } from '../stores/cart'
 import { useChatStore } from '../stores/chat'
 import { useNotificationStore } from '../stores/notifications'
 import { confirmDialog } from '../utils/dialog'
@@ -20,6 +21,7 @@ import type { SiteContent } from '../types'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const cart = useCartStore()
 const chatStore = useChatStore()
 const notificationStore = useNotificationStore()
 
@@ -37,6 +39,18 @@ let searchBlurTimer: number | undefined
 const isNotificationRoute = computed(() =>
   ['notifications', 'seller-notifications', 'admin-notifications'].includes(String(route.name)),
 )
+
+const hasAccountBadge = computed(() => {
+  if (!auth.isLoggedIn) return false
+  if (auth.isBuyer) {
+    return (
+      cart.totalQuantity > 0 ||
+      chatStore.buyerUnread > 0 ||
+      notificationStore.unreadCount > 0
+    )
+  }
+  return notificationStore.unreadCount > 0
+})
 
 function refreshHeaderBadges() {
   if (!auth.isLoggedIn) {
@@ -396,6 +410,7 @@ function handleUserCommand(command: string | number | object) {
           <el-dropdown v-if="auth.isLoggedIn" trigger="click" @command="handleUserCommand">
             <span class="store-user">
               <span class="avatar">{{ firstChar(auth.displayName) }}</span>
+              <span v-if="hasAccountBadge" class="avatar-dot"></span>
               <span class="store-user-name">{{ auth.displayName }}</span>
               <span class="caret">▾</span>
             </span>
@@ -405,10 +420,31 @@ function handleUserCommand(command: string | number | object) {
                   <el-dropdown-item command="account">个人中心</el-dropdown-item>
                   <el-dropdown-item command="favorites">我的收藏</el-dropdown-item>
                   <el-dropdown-item command="coupons">我的优惠券</el-dropdown-item>
-                  <el-dropdown-item command="messages">我的聊天</el-dropdown-item>
-                  <el-dropdown-item command="notifications">消息通知</el-dropdown-item>
+                  <el-dropdown-item command="messages">
+                    <span class="store-menu-row">
+                      <span>我的聊天</span>
+                      <span v-if="chatStore.buyerUnread > 0" class="store-menu-badge">
+                        {{ chatStore.buyerUnread > 99 ? '99+' : chatStore.buyerUnread }}
+                      </span>
+                    </span>
+                  </el-dropdown-item>
+                  <el-dropdown-item command="notifications">
+                    <span class="store-menu-row">
+                      <span>消息通知</span>
+                      <span v-if="notificationStore.unreadCount > 0" class="store-menu-badge">
+                        {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
+                      </span>
+                    </span>
+                  </el-dropdown-item>
                   <el-dropdown-item command="orders" divided>我的订单</el-dropdown-item>
-                  <el-dropdown-item command="cart">购物车</el-dropdown-item>
+                  <el-dropdown-item command="cart">
+                    <span class="store-menu-row">
+                      <span>购物车</span>
+                      <span v-if="cart.totalQuantity > 0" class="store-menu-badge">
+                        {{ cart.totalQuantity > 99 ? '99+' : cart.totalQuantity }}
+                      </span>
+                    </span>
+                  </el-dropdown-item>
                   <el-dropdown-item v-if="!auth.canAccessSeller" command="seller-apply" divided>
                     申请成为卖家
                   </el-dropdown-item>
@@ -420,7 +456,12 @@ function handleUserCommand(command: string | number | object) {
                   平台管理后台
                 </el-dropdown-item>
                 <el-dropdown-item v-if="!auth.isBuyer" command="notifications" divided>
-                  消息通知
+                  <span class="store-menu-row">
+                    <span>消息通知</span>
+                    <span v-if="notificationStore.unreadCount > 0" class="store-menu-badge">
+                      {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
+                    </span>
+                  </span>
                 </el-dropdown-item>
                 <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>

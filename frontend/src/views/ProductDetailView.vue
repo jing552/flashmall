@@ -4,14 +4,16 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getProductApi } from '../api/catalog'
 import { startConversationApi } from '../api/chat'
+import { listCampaignCouponsApi } from '../api/coupon'
 import { ApiError, getErrorMessage } from '../api/http'
 import { listProductReviewsApi } from '../api/review'
+import { listSeckillActivitiesApi } from '../api/seckill'
 import { addFavoriteApi, getFavoriteStatusApi, removeFavoriteApi } from '../api/user'
 import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
 import { formatDateTime, formatMoney } from '../utils/format'
-import type { Product, ProductReviewsView } from '../types'
+import type { CouponView, Product, ProductReviewsView, SeckillActivityView } from '../types'
 
 const REVIEW_PAGE_SIZE = 5
 
@@ -30,6 +32,8 @@ const adding = ref(false)
 const favorited = ref(false)
 const favoriteLoading = ref(false)
 const contacting = ref(false)
+const seckillActivity = ref<SeckillActivityView | null>(null)
+const campaignCoupons = ref<CouponView[]>([])
 
 const reviews = ref<ProductReviewsView | null>(null)
 const reviewPage = ref(1)
@@ -51,6 +55,83 @@ const canBuy = computed(
     quantity.value <= (product.value?.stock ?? 0),
 )
 const averageRating = computed(() => Number(reviews.value?.averageRating ?? 0))
+
+const couponSummary = computed(() =>
+  campaignCoupons.value
+    .slice(0, 3)
+    .map((coupon) =>
+      Number(coupon.thresholdAmount) > 0
+        ? `满 ${Number(coupon.thresholdAmount)} 减 ${Number(coupon.discountAmount)}`
+        : `无门槛减 ${Number(coupon.discountAmount)}`,
+    )
+    .join(' / '),
+)
+
+const seckillStateLabel = computed(() => {
+  switch (seckillActivity.value?.status) {
+    case 'RUNNING':
+      return '进行中'
+    case 'UPCOMING':
+      return '即将开始'
+    case 'SOLD_OUT':
+      return '已抢光'
+    default:
+      return '已结束'
+  }
+})
+
+const seckillActionLabel = computed(() => {
+  const activity = seckillActivity.value
+  if (!activity) return ''
+  if (activity.status === 'RUNNING') {
+    return auth.isLoggedIn && !auth.isBuyer ? '仅限买家参与' : '立即抢购'
+  }
+  if (activity.status === 'UPCOMING') return '查看秒杀专区'
+  if (activity.status === 'SOLD_OUT') return '已抢光'
+  return '查看秒杀专区'
+})
+
+const seckillActionDisabled = computed(
+  () =>
+    Boolean(seckillActivity.value) &&
+    (seckillActivity.value?.status === 'SOLD_OUT' ||
+      seckillActivity.value?.status === 'ENDED' ||
+      (seckillActivity.value?.status === 'RUNNING' && auth.isLoggedIn && !auth.isBuyer)),
+)
+
+async function loadPromotions(id: number) {
+  const [seckillResult, couponResult] = await Promise.allSettled([
+    listSeckillActivitiesApi(),
+    listCampaignCouponsApi(),
+  ])
+  if (productId.value !== id) return
+  if (seckillResult.status === 'fulfilled') {
+    const phaseRank: Record<string, number> = { RUNNING: 0, UPCOMING: 1, SOLD_OUT: 2, ENDED: 3 }
+    const matches = seckillResult.value
+      .filter((activity) => activity.productId === id)
+      .sort(
+        (left, right) =>
+          (phaseRank[left.status] ?? 9) - (phaseRank[right.status] ?? 9),
+      )
+    seckillActivity.value = matches[0] ?? null
+  } else {
+    seckillActivity.value = null
+  }
+  campaignCoupons.value = couponResult.status === 'fulfilled' ? couponResult.value : []
+}
+
+function goSeckill() {
+  const activity = seckillActivity.value
+  if (!activity || seckillActionDisabled.value) return
+  if (activity.status === 'RUNNING') {
+    void router.push({
+      name: 'checkout',
+      query: { seckillId: String(activity.id), quantity: '1' },
+    })
+    return
+  }
+  void router.push({ name: 'seckill' })
+}
 
 async function loadReviews(page = reviewPage.value) {
   const id = productId.value
@@ -76,6 +157,8 @@ async function loadProduct() {
   notFound.value = false
   product.value = null
   favorited.value = false
+  seckillActivity.value = null
+  campaignCoupons.value = []
   reviews.value = null
   reviewPage.value = 1
   reviewSeq += 1
@@ -91,6 +174,7 @@ async function loadProduct() {
     if (productId.value !== id) return
     product.value = data
     quantity.value = 1
+    void loadPromotions(id)
     void loadFavoriteStatus(id)
     void loadReviews(1)
   } catch (error) {
@@ -274,6 +358,44 @@ async function contactSeller() {
             <span v-if="product.stock > 0" class="stock-ok">有货</span>
             <span v-else class="stock-empty">暂时缺货</span>
             <span class="sales-count">已售 {{ product.salesCount ?? 0 }} 件</span>
+          </div>
+
+          <div v-if="seckillActivity || campaignCoupons.length > 0" class="detail-promos">
+            <div v-if="seckillActivity" class="promo-banner seckill-banner">
+              <span class="promo-badge">⚡ 限时秒杀</span>
+              <div class="promo-info">
+                <div class="promo-price-row">
+                  <strong>{{ formatMoney(seckillActivity.seckillPrice) }}</strong>
+                  <span class="promo-origin">{{ formatMoney(product.price) }}</span>
+                  <span class="promo-state">{{ seckillStateLabel }}</span>
+                </div>
+                <span class="promo-desc">
+                  {{ seckillActivity.name }} · 每人限购 {{ seckillActivity.perUserLimit }} 件
+                </span>
+              </div>
+              <el-button
+                type="primary"
+                size="small"
+                round
+                :disabled="seckillActionDisabled"
+                @click="goSeckill"
+              >
+                {{ seckillActionLabel }}
+              </el-button>
+            </div>
+
+            <div v-if="campaignCoupons.length > 0" class="promo-banner coupon-banner">
+              <span class="promo-badge">🎟️ 年终好物节</span>
+              <div class="promo-info">
+                <div class="promo-price-row">
+                  <span class="promo-coupon-summary">领券下单更划算：{{ couponSummary }}</span>
+                </div>
+                <span class="promo-desc">全场通用，一单限用一张</span>
+              </div>
+              <el-button size="small" round @click="router.push({ name: 'campaign-year-end' })">
+                去领券
+              </el-button>
+            </div>
           </div>
 
           <div v-if="auth.isAdmin" class="admin-browse-note">
@@ -557,6 +679,94 @@ async function contactSeller() {
 .buy-limit {
   font-size: 13px;
   color: #a39891;
+}
+
+.detail-promos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.promo-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border: 1px solid #f6dfd0;
+  border-radius: 12px;
+  background: #fffaf6;
+}
+
+.promo-banner.seckill-banner {
+  border-color: #ffd6cb;
+  background: linear-gradient(120deg, #fff5f1, #fffaf7);
+}
+
+.promo-badge {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fff0e7;
+  color: #d9531e;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.seckill-banner .promo-badge {
+  background: linear-gradient(135deg, #ff6a2b, #e53935);
+  color: #fff;
+}
+
+.promo-info {
+  flex: 1;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.promo-price-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.promo-price-row strong {
+  color: #e53935;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.promo-origin {
+  color: #b3a8a0;
+  font-size: 12px;
+  text-decoration: line-through;
+}
+
+.promo-state {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ffe9e5;
+  color: #d93025;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.promo-coupon-summary {
+  color: #c2410c;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.promo-desc {
+  color: #9a8f88;
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 .admin-browse-note {

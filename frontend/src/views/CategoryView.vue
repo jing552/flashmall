@@ -451,6 +451,7 @@ onBeforeUnmount(() => {
 .category-side {
   position: sticky;
   top: 88px;
+  min-width: 0;
   padding: 14px 12px;
 }
 
@@ -633,7 +634,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 820px) {
   .category-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .category-side {
