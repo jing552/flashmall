@@ -15,7 +15,9 @@ import com.flashmall.order.mq.OrderCreatePublisher;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
 import com.flashmall.support.ApiTestSupport;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -225,6 +227,68 @@ class CoreApiIntegrationTest extends ApiTestSupport {
         mockMvc.perform(get("/actuator/prometheus"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("flashmall_cache_requests_total")));
+    }
+
+    @Test
+    void publicCatalogSupportsSortingPriceAndStockFilters() throws Exception {
+        String adminToken = adminToken();
+        long categoryId = okData(post("/api/admin/categories"), adminToken,
+                Map.of("name", "筛选分类-" + UUID.randomUUID().toString().substring(0, 8), "sortOrder", 1))
+                .get("id").asLong();
+
+        publishProduct(adminToken, categoryId, "低价有货", "30.00", 5);
+        publishProduct(adminToken, categoryId, "高价缺货", "300.00", 0);
+        publishProduct(adminToken, categoryId, "中价有货", "120.00", 3);
+
+        String base = "/api/products?categoryId=" + categoryId + "&size=10";
+        JsonNode defaultPage = okData(get(base), null, null);
+        assertThat(defaultPage.get("total").asLong()).isEqualTo(3);
+        assertThat(productNames(defaultPage)).containsExactly("中价有货", "高价缺货", "低价有货");
+        assertThat(defaultPage.get("records").get(0).get("salesCount").asInt()).isZero();
+
+        assertThat(productNames(okData(get(base + "&sort=price_asc"), null, null)))
+                .containsExactly("低价有货", "中价有货", "高价缺货");
+        assertThat(productNames(okData(get(base + "&sort=price_desc"), null, null)))
+                .containsExactly("高价缺货", "中价有货", "低价有货");
+        JsonNode newest = okData(get(base + "&sort=newest"), null, null);
+        assertThat(newest.get("total").asLong()).isEqualTo(3);
+        JsonNode sales = okData(get(base + "&sort=sales_desc"), null, null);
+        assertThat(sales.get("total").asLong()).isEqualTo(3);
+
+        JsonNode inStock = okData(get(base + "&inStockOnly=true"), null, null);
+        assertThat(inStock.get("total").asLong()).isEqualTo(2);
+        assertThat(productNames(inStock)).containsExactly("中价有货", "低价有货");
+
+        JsonNode priceRange = okData(get(base + "&minPrice=50&maxPrice=200"), null, null);
+        assertThat(priceRange.get("total").asLong()).isEqualTo(1);
+        assertThat(productNames(priceRange)).containsExactly("中价有货");
+
+        JsonNode exactPrice = okData(get(base + "&minPrice=30&maxPrice=30"), null, null);
+        assertThat(productNames(exactPrice)).containsExactly("低价有货");
+
+        JsonNode combined = okData(get(base + "&minPrice=20&maxPrice=200&inStockOnly=true&sort=price_desc"),
+                null, null);
+        assertThat(productNames(combined)).containsExactly("中价有货", "低价有货");
+
+        expectError(get(base + "&sort=hot"), null, 400, 40000, "不支持的排序方式: hot");
+        expectError(get(base + "&minPrice=200&maxPrice=100"), null, 400, 40000, "最低价不能高于最高价");
+        expectError(get(base + "&minPrice=-1"), null, 400, 40000, "最低价不能小于 0");
+    }
+
+    private long publishProduct(String adminToken, long categoryId, String name, String price, int stock)
+            throws Exception {
+        long productId = okData(post("/api/admin/products"), adminToken,
+                productBody(categoryId, name, "筛选测试商品", "", price, stock)).get("id").asLong();
+        JsonNode published = okData(patch("/api/admin/products/" + productId + "/status"), adminToken,
+                Map.of("status", "ON_SALE"));
+        assertThat(published.get("status").asText()).isEqualTo("ON_SALE");
+        return productId;
+    }
+
+    private List<String> productNames(JsonNode page) {
+        List<String> names = new ArrayList<>();
+        page.get("records").forEach(record -> names.add(record.get("name").asText()));
+        return names;
     }
 
     private Map<String, Object> productBody(long categoryId, String name, String description, String imageUrl,

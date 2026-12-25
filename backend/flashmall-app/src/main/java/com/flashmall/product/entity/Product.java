@@ -17,6 +17,7 @@ public class Product {
     private String imageUrl;
     private BigDecimal price;
     private String status;
+    private Integer salesCount;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -74,6 +75,14 @@ public class Product {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public Integer getSalesCount() {
+        return salesCount;
+    }
+
+    public void setSalesCount(Integer salesCount) {
+        this.salesCount = salesCount;
     }
 
     public LocalDateTime getCreatedAt() {

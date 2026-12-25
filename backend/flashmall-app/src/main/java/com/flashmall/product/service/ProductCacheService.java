@@ -4,6 +4,7 @@ import com.flashmall.config.CacheProperties;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
@@ -118,13 +119,20 @@ public class ProductCacheService {
         return PRODUCT_PREFIX + version + DETAIL_SEGMENT + productId;
     }
 
-    public String listKey(long version, long page, long size, Long categoryId, String keyword) {
+    public String listKey(long version, long page, long size, Long categoryId, String keyword,
+                          String sort, BigDecimal minPrice, BigDecimal maxPrice, boolean inStockOnly) {
         String normalized = keyword == null ? "" : keyword.trim();
         String keywordHash = normalized.isEmpty()
                 ? "none"
                 : DigestUtils.md5DigestAsHex(normalized.toLowerCase().getBytes(StandardCharsets.UTF_8));
         return PRODUCT_PREFIX + version + LIST_SEGMENT + page + ":" + size + ":"
-                + (categoryId == null ? "all" : categoryId) + ":" + keywordHash;
+                + (categoryId == null ? "all" : categoryId) + ":" + keywordHash
+                + ":" + sort + ":" + priceKey(minPrice) + ":" + priceKey(maxPrice)
+                + ":" + (inStockOnly ? "instock" : "all");
+    }
+
+    private static String priceKey(BigDecimal value) {
+        return value == null ? "any" : value.stripTrailingZeros().toPlainString();
     }
 
     public String categoriesKey() {

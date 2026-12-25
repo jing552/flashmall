@@ -82,6 +82,8 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         long categoryId = createCategory(adminToken, "数码");
         long keyboardId = createPublishedProduct(adminToken, categoryId, "机械键盘", "100.00", 10);
         long mouseId = createPublishedProduct(adminToken, categoryId, "无线鼠标", "50.00", 5);
+        JsonNode keyboardBeforePay = okData(get("/api/products/" + keyboardId), null, null);
+        assertThat(keyboardBeforePay.get("salesCount").asInt()).isZero();
 
         String username = registerUser();
         JsonNode loginData = login(username, "pass1234");
@@ -181,6 +183,12 @@ class TradeApiIntegrationTest extends ApiTestSupport {
 
         JsonNode paidOrder = okData(post("/api/orders/" + orderId + "/pay"), userToken, null);
         assertThat(paidOrder.get("paymentNo").asText()).isEqualTo(paymentNo);
+        assertThat(okData(get("/api/products/" + keyboardId), null, null).get("salesCount").asInt()).isEqualTo(2);
+        assertThat(okData(get("/api/products/" + mouseId), null, null).get("salesCount").asInt()).isEqualTo(1);
+        JsonNode bestSellers = okData(get("/api/products?categoryId=" + categoryId + "&sort=sales_desc"),
+                null, null);
+        assertThat(bestSellers.get("records").get(0).get("name").asText()).isEqualTo("机械键盘");
+        assertThat(bestSellers.get("records").get(1).get("name").asText()).isEqualTo("无线鼠标");
         JsonNode paidDetail = okData(get("/api/orders/" + orderId), userToken, null);
         assertThat(paidDetail.get("status").asText()).isEqualTo("PAID");
         assertThat(paidDetail.get("paidAt").isNull()).isFalse();

@@ -5,18 +5,25 @@ import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.order.config.OrderProperties;
 import com.flashmall.order.entity.Order;
+import com.flashmall.order.entity.OrderItem;
 import com.flashmall.order.enums.OrderStatus;
+import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
 import com.flashmall.order.service.OrderCancellationService;
 import com.flashmall.order.service.OrderQueryService;
 import com.flashmall.payment.entity.Payment;
 import com.flashmall.payment.mapper.PaymentMapper;
 import com.flashmall.payment.vo.PaymentView;
+import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.product.service.ProductCacheService;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
@@ -27,20 +34,27 @@ public class PaymentService {
     private static final String STATUS_SUCCESS = "SUCCESS";
 
     private final OrderMapper orderMapper;
+    private final OrderItemMapper orderItemMapper;
     private final PaymentMapper paymentMapper;
     private final OrderQueryService orderQueryService;
     private final OrderCancellationService orderCancellationService;
     private final OrderProperties orderProperties;
+    private final ProductMapper productMapper;
+    private final ProductCacheService productCacheService;
     private final TransactionTemplate transactionTemplate;
 
-    public PaymentService(OrderMapper orderMapper, PaymentMapper paymentMapper, OrderQueryService orderQueryService,
-                          OrderCancellationService orderCancellationService, OrderProperties orderProperties,
-                          PlatformTransactionManager transactionManager) {
+    public PaymentService(OrderMapper orderMapper, OrderItemMapper orderItemMapper, PaymentMapper paymentMapper,
+                          OrderQueryService orderQueryService, OrderCancellationService orderCancellationService,
+                          OrderProperties orderProperties, ProductMapper productMapper,
+                          ProductCacheService productCacheService, PlatformTransactionManager transactionManager) {
         this.orderMapper = orderMapper;
+        this.orderItemMapper = orderItemMapper;
         this.paymentMapper = paymentMapper;
         this.orderQueryService = orderQueryService;
         this.orderCancellationService = orderCancellationService;
         this.orderProperties = orderProperties;
+        this.productMapper = productMapper;
+        this.productCacheService = productCacheService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -81,6 +95,12 @@ public class PaymentService {
             payment.setCreatedAt(now);
             payment.setUpdatedAt(now);
             paymentMapper.insert(payment);
+            List<OrderItem> items = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
+                    .eq(OrderItem::getOrderId, orderId));
+            for (OrderItem item : items) {
+                productMapper.increaseSales(item.getProductId(), item.getQuantity());
+            }
+            bumpProductCacheAfterCommit();
             return PaymentView.from(payment);
         }
 
@@ -99,6 +119,20 @@ public class PaymentService {
             return PaymentView.from(payment);
         }
         throw new BusinessException(ErrorCode.CONFLICT, "当前订单状态不可支付");
+    }
+
+    private void bumpProductCacheAfterCommit() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    productCacheService.bumpProductVersion();
+                }
+            });
+        } else {
+            productCacheService.bumpProductVersion();
+        }
     }
 
     private boolean isExpired(Order order, LocalDateTime now) {

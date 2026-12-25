@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M7 用户中心增强包已完成并部署到云端**（个人资料/修改密码、收货地址簿、商品收藏、订单再次购买、结算页选择常用地址）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端 E2E，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
+> 当前阶段：**M7 用户中心 + M8 商城展示体验包已完成并部署到云端**（个人中心/收藏/地址与再次购买；首页 Banner 轮播、热门专题、热销推荐、排序与价格/库存筛选、搜索历史及商品销量统计）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端 E2E，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
 
 ## 在线演示
 
@@ -18,6 +18,17 @@
 - **结算页联动** `/checkout`：自动加载已保存地址并优先选中默认地址填充收货信息，可切换其他地址或「使用新地址」，提供「管理收货地址」入口。
 - **再次购买**：订单列表与订单详情页对已完成/已取消订单提供「再次购买」，逐项加入购物车（自动跳过已下架或库存不足商品并提示），成功后跳转购物车。
 - **顶部用户菜单**：新增「个人中心」「我的收藏」入口；数据库新增 Flyway V3 迁移（`user_addresses`、`product_favorites`）。
+
+## 商城展示体验（M8 扩展）
+
+- **首页 Banner 轮播**：3 个渐变专题（数码焕新 / 居家生活 / 午后咖啡）自动轮播，按钮按分类或关键词直达对应商品。
+- **热门专题与分类入口**：4 个场景专题卡片（数码焕新、居家好物、穿搭出行、咖啡茶饮）+ 顶部分类筛选条，支持分类/关键词联动。
+- **搜索发现**：展示热门搜索词；本地记录最近搜索（`localStorage` 键 `flashmall_search_history`，去重、最多 8 条、可一键清空），点击热词或历史词即可搜索。
+- **商品列表筛选**：排序（综合 / 销量优先 / 新品优先 / 价格升序 / 价格降序）、价格区间（最低价/最高价，闭区间）、仅看有货；所有筛选条件同步到 URL query，刷新/分享可还原。后端列表接口新增 `sort`、`minPrice`、`maxPrice`、`inStockOnly` 参数并参与缓存 key。
+- **热销推荐**：首页默认状态展示按累计销量排序的 Top 4 在售有货商品（TOP 角标），可一键查看销量榜；进入筛选/搜索/翻页后自动隐藏。
+- **商品销量统计**：Flyway V4 为 `products` 增加 `sales_count`（含价格/销量/上架时间组合索引），并从历史已支付/已发货/已完成订单回填；支付成功时按订单明细数量累加，重复支付幂等不重复累计；支付事务提交后统一失效商品缓存，列表/详情实时展示「已售 N 件」。
+- **展示交互**：商品卡片图片悬浮轻微放大、卡片抬升动效，热销榜卡片独立视觉；桌面 4 列、平板 3/2 列、窄屏单列响应式适配。
+- **数据与缓存注意**：「仅看有货」的命中集合来自数据库库存并进入商品列表缓存；库存降至 0 时仍以实时 Redis 库存合并展示，极端情况下该筛选的商品集合可能短暂滞后至列表缓存过期或版本失效。
 
 ## 首期 MVP 范围
 
@@ -120,9 +131,9 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口（默认 1 分钟）上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏）。
+Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏，V4 商品销量与列表筛选索引）。
 
-### 接口一览（M3–M7）
+### 接口一览（M3–M8）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -141,7 +152,7 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
 | POST / DELETE | `/api/favorites/{productId}` | 登录 | 收藏（需在售，重复收藏幂等）/ 取消收藏（幂等） |
 | GET | `/api/favorites/{productId}/status` | 登录 | 查询商品是否已收藏 |
 | GET | `/api/categories` | 公开 | 分类列表 |
-| GET | `/api/products?page=&size=&categoryId=&keyword=` | 公开 | 在售商品分页 |
+| GET | `/api/products?page=&size=&categoryId=&keyword=&sort=&minPrice=&maxPrice=&inStockOnly=` | 公开 | 在售商品分页；`sort` 支持 `default`/`newest`/`sales_desc`/`price_asc`/`price_desc`，价格为闭区间（≥0），`inStockOnly=true` 仅返回有货商品；返回含 `salesCount` |
 | GET | `/api/products/{id}` | 公开 | 在售商品详情 |
 | GET | `/api/admin/products?page=&size=&categoryId=&keyword=&status=` | 管理员 | 后台商品分页 |
 | POST / GET / PUT | `/api/admin/products`、`/api/admin/products/{id}` | 管理员 | 新增 / 查看 / 编辑商品（单规格） |
@@ -196,11 +207,11 @@ pnpm dev
 
 打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`，需先启动后端和 Docker 基础设施。
 
-前端页面包含（M4 基础 + M7 用户中心）：
+前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验）：
 
 - **商城前台**（暖橙红主题，桌面优先并支持基础窄屏布局）
-  - 首页 `/`：分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
-  - 商品详情 `/products/:id`：商品信息、加购、立即购买、收藏/取消收藏、公开评价列表
+  - 首页 `/`：Banner 专题轮播、分类直达、热门专题入口、热门搜索与本地搜索历史、热销推荐、排序/价格区间/仅看有货筛选（URL 同步）、分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
+  - 商品详情 `/products/:id`：商品信息、已售件数、加购、立即购买、收藏/取消收藏、公开评价列表
   - 登录 `/login`、注册 `/register`：登录状态保持 7 天（access token 过期自动用 refresh token 轮换；退出登录立即清除本地登录态）
   - 购物车 `/cart`：勾选、改数量、删除、清空
   - 结算 `/checkout`：支持购物车选中项结算（`?productIds=1,2`）与立即购买（`?productId=..&quantity=..`）；自动加载常用收货地址并可切换
@@ -232,7 +243,7 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=10000 /scri
 docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scripts/order-submit.js
 ```
 
-当前自动化测试：后端 `mvn -B -ntp test` 共 14 个测试（权限/目录、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏），全部通过。
+当前自动化测试：后端 `mvn -B -ntp test` 共 15 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏），全部通过。
 
 ## 云服务器部署（当前 4C8G）与本地监控
 

@@ -41,6 +41,7 @@ export interface Product {
   imageUrl?: string
   price: number
   stock: number
+  salesCount?: number
   status: string
   createdAt?: string
   updatedAt?: string

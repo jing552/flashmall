@@ -12,6 +12,7 @@ public record ProductView(
         String imageUrl,
         BigDecimal price,
         int stock,
+        int salesCount,
         String status,
         LocalDateTime createdAt,
         LocalDateTime updatedAt) {

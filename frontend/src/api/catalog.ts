@@ -1,11 +1,17 @@
 import type { Category, PageResult, Product } from '../types'
 import { apiRequest } from './http'
 
+export type ProductSort = 'default' | 'newest' | 'sales_desc' | 'price_asc' | 'price_desc'
+
 export interface ProductQuery {
   page?: number
   size?: number
   categoryId?: number
   keyword?: string
+  sort?: ProductSort
+  minPrice?: number
+  maxPrice?: number
+  inStockOnly?: boolean
 }
 
 export function listCategoriesApi(): Promise<Category[]> {

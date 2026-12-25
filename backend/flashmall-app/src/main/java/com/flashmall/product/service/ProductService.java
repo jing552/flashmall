@@ -22,7 +22,9 @@ import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.vo.InventoryView;
 import com.flashmall.product.vo.ProductView;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
@@ -36,6 +38,8 @@ public class ProductService {
 
     private static final int LOAD_LOCK_STRIPES = 64;
     private static final String DETAIL_NOT_FOUND_MESSAGE = "商品不存在或已下架";
+    private static final Set<String> PUBLIC_SORTS = Set.of(
+            "default", "newest", "sales_desc", "price_asc", "price_desc");
 
     private final ProductMapper productMapper;
     private final CategoryMapper categoryMapper;
@@ -121,10 +125,18 @@ public class ProductService {
         return new PageResult<>(toViews(result.getRecords()), result.getTotal(), page, size);
     }
 
-    public PageResult<ProductView> publicPage(long page, long size, Long categoryId, String keyword) {
+    public PageResult<ProductView> publicPage(long page, long size, Long categoryId, String keyword,
+                                              String sort, BigDecimal minPrice, BigDecimal maxPrice,
+                                              Boolean inStockOnly) {
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "最低价不能高于最高价");
+        }
+        String sortKey = normalizeSort(sort);
+        boolean onlyInStock = Boolean.TRUE.equals(inStockOnly);
         String normalizedKeyword = keyword == null ? "" : keyword.trim();
         long version = cacheService.currentVersion();
-        String cacheKey = cacheService.listKey(version, page, size, categoryId, normalizedKeyword);
+        String cacheKey = cacheService.listKey(version, page, size, categoryId, normalizedKeyword,
+                sortKey, minPrice, maxPrice, onlyInStock);
         JavaType pageType = objectMapper.getTypeFactory().constructParametricType(PageResult.class, ProductView.class);
 
         PageResult<ProductView> cached = readPageCache("product-list", cacheKey, pageType);
@@ -144,7 +156,11 @@ public class ProductService {
                     .eq(Product::getStatus, ProductStatus.ON_SALE.name())
                     .eq(categoryId != null, Product::getCategoryId, categoryId)
                     .like(!normalizedKeyword.isEmpty(), Product::getName, normalizedKeyword)
-                    .orderByDesc(Product::getId);
+                    .ge(minPrice != null, Product::getPrice, minPrice)
+                    .le(maxPrice != null, Product::getPrice, maxPrice)
+                    .apply(onlyInStock,
+                            "EXISTS (SELECT 1 FROM inventory i WHERE i.product_id = products.id AND i.stock > 0)");
+            applyPublicSort(query, sortKey);
             Page<Product> result = productMapper.selectPage(new Page<>(page, size), query);
             List<ProductView> baseRecords = toViews(result.getRecords()).stream()
                     .map(view -> withStock(view, 0))
@@ -273,9 +289,31 @@ public class ProductService {
                 view.imageUrl(),
                 view.price(),
                 stock,
+                view.salesCount(),
                 view.status(),
                 view.createdAt(),
                 view.updatedAt());
+    }
+
+    private static String normalizeSort(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return "default";
+        }
+        String value = sort.trim().toLowerCase(Locale.ROOT);
+        if (!PUBLIC_SORTS.contains(value)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的排序方式: " + sort.trim());
+        }
+        return value;
+    }
+
+    private static void applyPublicSort(LambdaQueryWrapper<Product> query, String sortKey) {
+        switch (sortKey) {
+            case "newest" -> query.orderByDesc(Product::getCreatedAt).orderByDesc(Product::getId);
+            case "sales_desc" -> query.orderByDesc(Product::getSalesCount).orderByDesc(Product::getId);
+            case "price_asc" -> query.orderByAsc(Product::getPrice).orderByDesc(Product::getId);
+            case "price_desc" -> query.orderByDesc(Product::getPrice).orderByDesc(Product::getId);
+            default -> query.orderByDesc(Product::getId);
+        }
     }
 
     private Product requireProduct(Long id) {
@@ -320,6 +358,7 @@ public class ProductService {
                 product.getImageUrl(),
                 product.getPrice(),
                 inventory == null ? 0 : inventory.getStock(),
+                product.getSalesCount() == null ? 0 : product.getSalesCount(),
                 product.getStatus(),
                 product.getCreatedAt(),
                 product.getUpdatedAt());

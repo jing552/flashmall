@@ -214,6 +214,7 @@ function buyNow() {
             <div class="detail-price">{{ formatMoney(product.price) }}</div>
             <span v-if="product.stock > 0" class="stock-ok">库存 {{ product.stock }} 件</span>
             <span v-else class="stock-empty">暂时缺货</span>
+            <span class="sales-count">已售 {{ product.salesCount ?? 0 }} 件</span>
           </div>
 
           <div class="detail-buy-row">
@@ -418,6 +419,16 @@ function buyNow() {
 .stock-empty {
   color: #c45656;
   font-size: 14px;
+  font-weight: 600;
+}
+
+.sales-count {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #8a6a58;
+  font-size: 13px;
   font-weight: 600;
 }
 
