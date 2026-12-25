@@ -315,7 +315,6 @@ function handleUserCommand(command: string | number | object) {
               </div>
 
               <div class="search-suggest-foot">
-                <span>按 Enter 直接搜索</span>
                 <span>最多保留 8 条历史</span>
               </div>
             </div>

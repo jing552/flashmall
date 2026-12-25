@@ -525,7 +525,7 @@ img {
 
 .search-suggest-foot {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
   padding-top: 9px;
