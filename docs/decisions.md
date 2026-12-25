@@ -423,6 +423,7 @@
 - **登录页**：`LoginView` 改为中心简洁卡片，仅保留品牌、标题、用户名/密码、登录按钮、注册与返回商城链接，移除原左侧宣传面板、卖点清单与管理员提示，减少首屏信息干扰；注册页保持原布局。
 - **管理员去卖家化**：`auth.canAccessSeller` 改为仅 `SELLER`；`StoreLayout` 不再向管理员展示卖家后台入口；`AccountView` 对管理员隐藏卖家资格及买家菜单；路由守卫对管理员访问 `/seller/**` 提示并跳转 `/admin/dashboard`，对需要买家身份的路由（购物车/结算/订单/地址/收藏/优惠券/聊天/卖家资格）提示并返回管理后台；后端 `/api/seller/**` 收紧为仅 `SELLER`（管理员访问 403），管理端 `/api/admin/**` 保持不变。
 - **管理员仅浏览商城**：`ProductDetailView` 对管理员隐藏购买数量、加购、立即购买、收藏与联系卖家操作并显示仅浏览提示；`ProductCard`、首页热销榜、销量榜、秒杀专区的购买按钮对管理员禁用并显示「仅浏览 / 仅限买家参与」；管理员仍可访问首页、分类、搜索、销量榜、秒杀、领券活动与商品详情等浏览页面。
+- **验证**：前端 `pnpm build` 通过；后端 `SellerApplicationIntegrationTest`、`SellerChatIntegrationTest` 定向 6 个测试通过（含管理员访问 `/api/seller/products` 403）；本地浏览器验证简洁登录卡片、管理员导航/菜单、商品详情仅浏览提示、`/seller/products` 与 `/cart` 拦截回管理后台；云端部署后入口 `index-WHDAbulK.js`，管理员访问卖家接口 403、卖家 200，管理端与公开商城接口及页面均正常。
 
 ## 里程碑
 
