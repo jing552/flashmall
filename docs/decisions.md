@@ -186,6 +186,40 @@
   - 本地浏览器实测：首页 Banner/专题/热销/搜索发现渲染正常；排序切换更新 URL 并重排；价格 50–200 筛选出 1 件；仅看有货开关叠加 `inStockOnly=1`；重置筛选回到 `/`；搜索“机械键盘”后写入最近搜索并支持清空；热门词点击可搜索；商品详情显示已售件数。
   - 云端升级：上传新 jar 与 `frontend/dist` 重启后 Flyway V4 迁移成功（`sales_count` 列与 3 个组合索引存在，12 个演示商品销量初始为 0）；云端只读 API 验证默认列表、价格升降序、100–300 价格区间（5 件）、仅看有货（12 件）、非法 sort 返回 400，新首页资源已上线。
 
+## 2026-12-25：M9 评价回复与运营后台
+
+按用户选择“评价回复 + 运营后台增强”，在现有交易与评价体系上增加商家回复能力与运营数据看板：
+
+- **数据库（Flyway V5）**：
+  - `reviews` 增加 `reply_content VARCHAR(500) NULL`、`replied_at DATETIME(3) NULL`、`replied_by BIGINT NULL`，并为 `replied_by` 增加指向 `users(id)` 的外键 `fk_reviews_replied_by`。
+  - 每条评价最多一条商家回复；回复删除时三列统一清空，不保留历史版本（首期从简）。
+- **评价回复后端**：
+  - `PUT /api/admin/reviews/{id}/reply`（body `{content}`）：发布或编辑回复，去除首尾空白后 1–500 字（`@NotBlank` / `@Size(max=500)`）；回复写入 `reply_content`、`replied_at=now`、`replied_by=当前管理员`，返回含回复字段的 `ReviewView`；评价不存在返回 404「评价不存在」。
+  - `DELETE /api/admin/reviews/{id}/reply`：清空回复并返回最新评价视图，未回复或重复删除均幂等成功。
+  - 公开评价 `GET /api/products/{productId}/reviews` 新增非空字段 `replyContent`、`repliedAt`（`default-property-inclusion: non_null`，未回复时不下发）；平均分与评价数逻辑不变。
+  - 后台评价分页 `GET /api/admin/reviews` 新增 `replied=true/false` 过滤（按 `replied_at IS NOT NULL` / `IS NULL`）；关键字筛选从仅评价内容扩展为 `content LIKE ? OR reply_content LIKE ?`，便于按回复内容检索。
+- **运营数据看板后端**：
+  - 新增 `GET /api/admin/dashboard/overview`，由 `AdminDashboardMapper` 聚合查询 + `AdminDashboardService` 组装，不缓存以保证后台看到的运营数据实时。
+  - 返回指标：用户总数与今日新增；商品总数、在售数、缺货数（库存=0）、低库存数（1–10 件，阈值集中在 Service 常量）；订单总数、今日订单（按下单时间）、待支付/已支付待发货/已发货/已完成/已取消数量；累计销售额与今日销售额（统计状态 `PAID/SHIPPED/COMPLETED`，今日按 `paid_at` 落在当天）；评价总数、已回复数（`replied_at IS NOT NULL`）、待回复数、平均评分（保留 2 位）。
+  - 近 7 日销售趋势：统计含今天在内的 7 个自然日，按 `DATE_FORMAT(paid_at,'%Y-%m-%d')` 分组，Java 端补齐无数据日期为 0，返回 `date / orderCount / salesAmount`。
+  - 热销商品 Top 5：按 `products.sales_count DESC, id DESC`，左连接 `inventory` 返回价格、累计销量、当前库存、上下架状态。
+  - 权限沿用 `/api/admin/**` 仅 `ADMIN`：未登录 401，普通用户 403。
+- **前端商品详情与后台评价管理**：
+  - 商品详情每条公开评价下，若有 `replyContent` 则显示暖色「商家回复」卡片（标签 + 回复时间 + 原文换行展示）。
+  - 后台 `/admin/reviews` 新增「回复状态」筛选（全部 / 待回复 / 已回复）、「商家回复」列、「操作」列（回复 / 编辑回复 / 删除回复）；回复弹窗展示原评价引用、500 字计数与友好提示，编辑时回填原文，删除使用 `confirmDialog` 确认；保存/删除后重新加载当前筛选结果，若当前页因状态变化为空会自动回退到有效页。
+  - 支持 `/admin/reviews?replied=false|true` 深链带入筛选，后台订单管理支持 `/admin/orders?status=...` 深链带入状态。
+- **前端运营数据看板**：
+  - 新增 `/admin/dashboard` 作为后台默认首页；`/admin` 重定向、管理员登录默认跳转、后台菜单与商城用户菜单中的“管理后台”均改为指向数据看板。
+  - 页面包含：待处理事项横幅（待发货订单 / 待回复评价及快捷跳转）、4 个指标卡、近 7 日销售趋势纯 CSS 柱状图（无新增图表依赖，带金额/订单数 tooltip）、订单状态分布（进度条 + 占比，点击状态跳转对应筛选订单列表）、热销商品 Top 5、商品与评价概况（含评价回复率与快捷操作）。
+  - 看板加载/错误/刷新状态完整：首次加载骨架屏、失败重试、刷新失败保留旧数据并提示、刷新按钮 loading。
+- **验证**：
+  - 新增 `AdminOperationsIntegrationTest`（2 个集成测试）：
+    - `reviewReplyFlowWorks`：覆盖 401/403 权限、参数校验（空白 / 超 500 字）、不存在评价 404、回复去除首尾空格并记录管理员、公开评价返回回复、`replied=true/false` 过滤、关键字匹配评价与回复内容、编辑回复、删除回复清空三列且重复删除幂等。
+    - `dashboardOverviewAggregatesBusinessMetrics`：通过固定数据对比前后差值，验证用户/商品/库存/订单状态/销售额/评价回复/平均分/近 7 日趋势（今天与昨天）/热销 Top 5 聚合准确，并覆盖 401/403。
+  - 后端全量 `mvn -B -ntp test` 共 17 个测试全部通过；前端 `pnpm build` 通过。
+  - 本地浏览器联调：管理员登录自动进入 `/admin/dashboard`；看板指标卡、近 7 日柱状图、订单状态分布、热销 Top 5、商品与评价概况渲染正常；“去回复”跳转 `/admin/reviews?replied=false` 并自动筛选待回复；回复后列表待回复数量减少；切换到已回复页看到回复内容与编辑/删除按钮，编辑弹窗回填原文；商品详情页 `/products/1` 的评价下展示「商家回复」与时间。本地数据库保留该条商家回复供试用。
+  - 云端部署：上传新 jar 与前端 dist 后重启，Flyway V5 执行成功（`reply_content/replied_at/replied_by` 三列存在）；云端只读验证未登录访问看板 401、管理员访问看板 200（12 个商品、7 日趋势长度 7、Top 5 长度 5）、对不存在评价回复/删除返回 404「评价不存在」、评价列表 `replied=false` 过滤 200、后台新页面资源已上线。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -199,3 +233,4 @@
 | M6 压测与收尾 | k6/JMeter、Prometheus/Grafana、云服务器（4C8G）复测、文档 | 进行中（4C8G 已部署并通过云端 E2E；云端基线已记录，10k/2k 目标待独立压测机/升配后复测；本地 Prometheus/Grafana 已启动验证） |
 | M7 用户中心增强包 | 个人资料/密码、收货地址簿、商品收藏、再次购买、结算页地址联动 | 完成（已部署云端并验证） |
 | M8 商城展示体验包 | 首页 Banner/专题/热销、排序与价格/库存筛选、搜索热词与历史、销量统计 | 完成（已部署云端并验证） |
+| M9 评价回复与运营后台 | 商家回复/编辑/删除、公开评价展示回复、运营数据看板、待处理快捷入口与深链筛选 | 完成（已部署云端并验证） |

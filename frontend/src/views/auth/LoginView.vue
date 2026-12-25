@@ -41,7 +41,7 @@ function resolveRedirect(role: string): string {
     if (raw.startsWith('/admin') && role !== 'ADMIN') return '/'
     return raw
   }
-  return role === 'ADMIN' ? '/admin/orders' : '/'
+  return role === 'ADMIN' ? '/admin/dashboard' : '/'
 }
 
 async function submit() {

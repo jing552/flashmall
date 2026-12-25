@@ -85,6 +85,7 @@ java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
 | 指标直方图 | 后端开启 `http.server.requests` 的 `percentiles-histogram` 与 SLO 桶，Prometheus 中可查 `http_server_requests_seconds_bucket` 用于 Grafana P95/P99 面板 |
 | 用户中心（M7） | 2026-12-25 升级后端 jar 与前端 dist，重启后 Flyway 自动执行 V3 迁移创建 `user_addresses`、`product_favorites`；云端接口 E2E 验证资料/密码/地址/收藏与 SPA 路由通过 |
 | 展示体验（M8） | 2026-12-25 再次升级后端 jar 与前端 dist，Flyway 自动执行 V4 迁移为 `products` 增加 `sales_count` 及列表筛选组合索引；云端只读 API 验证排序、价格区间、仅看有货与非法参数校验通过，新首页资源已上线 |
+| 评价回复与看板（M9） | 2026-12-25 升级后端 jar 与前端 dist，Flyway 自动执行 V5 为 `reviews` 增加 `reply_content`、`replied_at`、`replied_by`（外键关联用户）；云端只读验证 `/api/admin/dashboard/overview` 鉴权与聚合返回、评价回复接口 404 校验、后台新资源上线 |
 | Swap | 创建 2G `/swapfile` 并写入 `/etc/fstab` |
 | 监控/压测 | 本地电脑运行 Prometheus/Grafana；k6 同时在本地经 SSH 隧道及临时上传到云端本机两种方式复测，测试后已清理临时 k6 与压测数据 |
 

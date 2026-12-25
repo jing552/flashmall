@@ -309,6 +309,15 @@ function buyNow() {
                 </div>
                 <el-rate :model-value="review.rating" disabled size="small" />
                 <p class="review-content">{{ review.content }}</p>
+                <div v-if="review.replyContent" class="merchant-reply">
+                  <div class="merchant-reply-head">
+                    <span class="merchant-badge">商家回复</span>
+                    <span v-if="review.repliedAt" class="merchant-time">
+                      {{ formatDateTime(review.repliedAt) }}
+                    </span>
+                  </div>
+                  <p>{{ review.replyContent }}</p>
+                </div>
               </div>
             </article>
           </div>
@@ -588,6 +597,47 @@ function buyNow() {
   color: #5c4a40;
   font-size: 14px;
   line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.merchant-reply {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #f7d9c8;
+  border-radius: 10px;
+  background: #fff8f3;
+}
+
+.merchant-reply-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.merchant-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff7a33, #f4511e);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.merchant-time {
+  color: #b0a49c;
+  font-size: 11px;
+}
+
+.merchant-reply p {
+  margin: 0;
+  color: #6b4331;
+  font-size: 13px;
+  line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
 }

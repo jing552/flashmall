@@ -13,6 +13,7 @@ const auth = useAuthStore()
 const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : '管理后台'))
 
 const menuItems = [
+  { path: '/admin/dashboard', label: '数据看板' },
   { path: '/admin/orders', label: '订单管理' },
   { path: '/admin/products', label: '商品管理' },
   { path: '/admin/categories', label: '分类管理' },
@@ -31,7 +32,7 @@ async function handleLogout() {
 <template>
   <div class="admin-layout">
     <aside class="admin-sidebar">
-      <router-link :to="{ name: 'admin-orders' }" class="admin-brand">
+      <router-link :to="{ name: 'admin-dashboard' }" class="admin-brand">
         <span class="admin-brand-bolt">⚡</span>
         <span class="admin-brand-text">
           <strong>FlashMall</strong>

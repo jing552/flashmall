@@ -127,6 +127,8 @@ export interface PublicReview {
   rating: number
   content: string
   createdAt: string
+  replyContent?: string
+  repliedAt?: string
 }
 
 export interface ProductReviewsView {
@@ -191,4 +193,46 @@ export interface AdminReview {
   rating: number
   content: string
   createdAt: string
+  replyContent?: string
+  repliedAt?: string
+}
+
+export interface DailySalesPoint {
+  date: string
+  orderCount: number
+  salesAmount: number
+}
+
+export interface TopProduct {
+  productId: number
+  name: string
+  price: number
+  salesCount: number
+  stock: number
+  status: string
+}
+
+export interface DashboardOverview {
+  generatedAt: string
+  totalUsers: number
+  newUsersToday: number
+  totalProducts: number
+  onSaleProducts: number
+  outOfStockProducts: number
+  lowStockProducts: number
+  totalOrders: number
+  todayOrders: number
+  pendingPaymentOrders: number
+  waitingShipOrders: number
+  shippedOrders: number
+  completedOrders: number
+  cancelledOrders: number
+  totalSalesAmount: number
+  todaySalesAmount: number
+  totalReviews: number
+  repliedReviews: number
+  pendingReplyReviews: number
+  averageRating: number
+  salesTrend: DailySalesPoint[]
+  topProducts: TopProduct[]
 }

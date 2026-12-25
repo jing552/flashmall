@@ -77,7 +77,7 @@ function handleUserCommand(command: string | number | object) {
   } else if (value === 'cart') {
     router.push({ name: 'cart' })
   } else if (value === 'admin') {
-    router.push({ name: 'admin-orders' })
+    router.push({ name: 'admin-dashboard' })
   } else if (value === 'logout') {
     void handleLogout()
   }

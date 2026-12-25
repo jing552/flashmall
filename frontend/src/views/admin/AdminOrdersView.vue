@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { adminGetOrderApi, adminListOrdersApi, adminShipOrderApi } from '../../api/admin'
 import { ApiError, getErrorMessage } from '../../api/http'
@@ -15,13 +16,19 @@ import {
 import type { OrderView } from '../../types'
 
 const PAGE_SIZE = 10
+const route = useRoute()
+const initialStatus =
+  typeof route.query.status === 'string' &&
+  ORDER_STATUS_OPTIONS.some((option) => option.value === route.query.status)
+    ? route.query.status
+    : ''
 
 const filters = reactive({
-  status: '',
+  status: initialStatus,
   keyword: '',
 })
 const applied = reactive({
-  status: '',
+  status: initialStatus,
   keyword: '',
 })
 

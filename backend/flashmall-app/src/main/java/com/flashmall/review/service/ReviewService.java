@@ -15,6 +15,7 @@ import com.flashmall.product.entity.Product;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.service.ProductService;
 import com.flashmall.review.dto.CreateReviewRequest;
+import com.flashmall.review.dto.ReplyReviewRequest;
 import com.flashmall.review.entity.Review;
 import com.flashmall.review.mapper.ReviewMapper;
 import com.flashmall.review.vo.ProductReviewsView;
@@ -105,7 +106,9 @@ public class ReviewService {
                         nicknameOf(users.get(review.getUserId())),
                         review.getRating(),
                         review.getContent(),
-                        review.getCreatedAt()))
+                        review.getCreatedAt(),
+                        review.getReplyContent(),
+                        review.getRepliedAt()))
                 .toList();
         BigDecimal averageRating = reviewMapper.selectAverageRating(productId);
         if (averageRating == null) {
@@ -117,12 +120,18 @@ public class ReviewService {
     }
 
     @Transactional(readOnly = true)
-    public PageResult<ReviewView> adminPage(long page, long size, Long productId, Integer rating, String keyword) {
+    public PageResult<ReviewView> adminPage(long page, long size, Long productId, Integer rating,
+                                            String keyword, Boolean replied) {
+        String normalizedKeyword = keyword == null ? "" : keyword.trim();
         LambdaQueryWrapper<Review> query = Wrappers.<Review>lambdaQuery()
                 .eq(productId != null, Review::getProductId, productId)
                 .eq(rating != null, Review::getRating, rating)
-                .like(keyword != null && !keyword.isBlank(), Review::getContent,
-                        keyword == null ? "" : keyword.trim())
+                .isNotNull(Boolean.TRUE.equals(replied), Review::getRepliedAt)
+                .isNull(Boolean.FALSE.equals(replied), Review::getRepliedAt)
+                .and(!normalizedKeyword.isEmpty(), wrapper -> wrapper
+                        .like(Review::getContent, normalizedKeyword)
+                        .or()
+                        .like(Review::getReplyContent, normalizedKeyword))
                 .orderByDesc(Review::getCreatedAt)
                 .orderByDesc(Review::getId);
         Page<Review> result = reviewMapper.selectPage(new Page<>(page, size), query);
@@ -140,6 +149,47 @@ public class ReviewService {
                 })
                 .toList();
         return new PageResult<>(views, result.getTotal(), page, size);
+    }
+
+    @Transactional
+    public ReviewView reply(Long reviewId, Long adminId, ReplyReviewRequest request) {
+        Review review = requireReview(reviewId);
+        LocalDateTime now = LocalDateTime.now();
+        review.setReplyContent(request.content().trim());
+        review.setRepliedAt(now);
+        review.setRepliedBy(adminId);
+        review.setUpdatedAt(now);
+        reviewMapper.updateById(review);
+        return adminView(review);
+    }
+
+    @Transactional
+    public ReviewView deleteReply(Long reviewId) {
+        Review review = requireReview(reviewId);
+        reviewMapper.update(null, Wrappers.<Review>lambdaUpdate()
+                .eq(Review::getId, reviewId)
+                .set(Review::getReplyContent, null)
+                .set(Review::getRepliedAt, null)
+                .set(Review::getRepliedBy, null)
+                .set(Review::getUpdatedAt, LocalDateTime.now()));
+        review.setReplyContent(null);
+        review.setRepliedAt(null);
+        review.setRepliedBy(null);
+        return adminView(review);
+    }
+
+    private Review requireReview(Long reviewId) {
+        Review review = reviewMapper.selectById(reviewId);
+        if (review == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "评价不存在");
+        }
+        return review;
+    }
+
+    private ReviewView adminView(Review review) {
+        Product product = productMapper.selectById(review.getProductId());
+        return toView(review, product == null ? "" : product.getName(),
+                userMapper.selectById(review.getUserId()));
     }
 
     private Map<Long, User> usersById(List<Long> userIds) {
@@ -162,7 +212,9 @@ public class ReviewService {
                 nicknameOf(user),
                 review.getRating(),
                 review.getContent(),
-                review.getCreatedAt());
+                review.getCreatedAt(),
+                review.getReplyContent(),
+                review.getRepliedAt());
     }
 
     private static String nicknameOf(User user) {

@@ -2,7 +2,7 @@
 
 高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
 
-> 当前阶段：**M7 用户中心 + M8 商城展示体验包已完成并部署到云端**（个人中心/收藏/地址与再次购买；首页 Banner 轮播、热门专题、热销推荐、排序与价格/库存筛选、搜索历史及商品销量统计）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端 E2E，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
+> 当前阶段：**M7 用户中心 + M8 商城展示体验 + M9 评价回复与运营后台已完成并部署到云端**（个人中心/收藏/地址与再次购买；首页 Banner、专题、热销、筛选与销量；管理员评价回复、近 7 日销售看板与待处理事项）。4C8G 云服务器已完成后端 + 前端 + 数据库/中间件部署并通过云端验证，本地 Prometheus/Grafana 监控抓取云端指标。完整计划与决策见 [docs/decisions.md](docs/decisions.md)，压测结果见 [bench/README.md](bench/README.md)，云部署见 [docs/deployment-4c8g.md](docs/deployment-4c8g.md)，本地监控见 [deploy/monitoring/README.md](deploy/monitoring/README.md)。
 
 ## 在线演示
 
@@ -29,6 +29,24 @@
 - **商品销量统计**：Flyway V4 为 `products` 增加 `sales_count`（含价格/销量/上架时间组合索引），并从历史已支付/已发货/已完成订单回填；支付成功时按订单明细数量累加，重复支付幂等不重复累计；支付事务提交后统一失效商品缓存，列表/详情实时展示「已售 N 件」。
 - **展示交互**：商品卡片图片悬浮轻微放大、卡片抬升动效，热销榜卡片独立视觉；桌面 4 列、平板 3/2 列、窄屏单列响应式适配。
 - **数据与缓存注意**：「仅看有货」的命中集合来自数据库库存并进入商品列表缓存；库存降至 0 时仍以实时 Redis 库存合并展示，极端情况下该筛选的商品集合可能短暂滞后至列表缓存过期或版本失效。
+
+## 评价回复与运营后台（M9 扩展）
+
+- **评价回复**：
+  - Flyway V5 为 `reviews` 增加 `reply_content`（≤500 字）、`replied_at`、`replied_by`（关联回复管理员）。
+  - 管理员可对评价发布、编辑、删除商家回复；删除后再删除幂等。回复内容去除首尾空白后需为 1–500 字。
+  - 商品详情公开评价返回 `replyContent` / `repliedAt`，在评价下方展示「商家回复」标签、回复时间与内容；未回复评价不展示。
+  - 后台 `/admin/reviews` 支持按回复状态（全部 / 待回复 / 已回复）筛选，关键字同时匹配评价内容与商家回复内容；表格展示回复内容/时间，提供回复、编辑回复（弹窗回填原文）、删除回复（确认框）操作。
+  - 支持深链 `/admin/reviews?replied=false` 或 `?replied=true` 自动带入回复状态筛选。
+- **运营数据看板** `/admin/dashboard`：
+  - 后台默认首页；`/admin` 与管理员登录后自动跳转数据看板。
+  - 顶部 4 个指标卡：今日销售额（累计销售额）、今日订单（累计/待发货）、用户总数（今日新增）、评价总数（待回复/平均评分）。
+  - 待处理事项横幅：有待发货已支付订单或待回复评价时高亮，提供「去发货」「去回复」快捷入口。
+  - 近 7 日销售趋势：按支付日期统计已支付 / 已发货 / 已完成订单的销售额与订单数（无数据日期补 0），纯 CSS 柱状图展示，不引入额外图表库。
+  - 订单状态分布：待支付 / 已支付 / 已发货 / 已完成 / 已取消的数量、占比与进度条，点击任意状态跳转订单管理并自动按该状态筛选（`/admin/orders?status=...`）。
+  - 热销商品 Top 5：按累计销量排序，展示价格、库存、在售状态；商品与评价概况：在售/下架、缺货、低库存（≤10 件）、评价回复率、已回复/待回复与平均评分。
+  - 后端聚合接口 `GET /api/admin/dashboard/overview` 单次返回全部看板数据，仅 `ADMIN` 可访问，不做缓存以保证后台读到的运营数据尽量实时。
+- **权限与错误处理**：新增 `/api/admin/dashboard/**` 与评价回复写接口均受 `/api/admin/**` 管理员权限保护；未登录 401、普通用户 403、评价不存在 404「评价不存在」；看板与回复弹窗均包含加载、空态/错误重试与提交中禁用。
 
 ## 首期 MVP 范围
 
@@ -131,9 +149,9 @@ Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/f
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口（默认 1 分钟）上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏，V4 商品销量与列表筛选索引）。
+Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下的迁移脚本（V1 用户/商品/库存，V2 购物车/订单/支付/评价，V3 用户中心收货地址/商品收藏，V4 商品销量与列表筛选索引，V5 评价商家回复）。
 
-### 接口一览（M3–M8）
+### 接口一览（M3–M9）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -172,7 +190,10 @@ Flyway 启动时自动执行 `flashmall-app/src/main/resources/db/migration` 下
 | GET | `/api/products/{id}/reviews?page=&size=` | 公开 | 在售商品评价分页 + 平均分/评价数 |
 | GET | `/api/admin/orders?page=&size=&status=&keyword=` | 管理员 | 后台订单分页（关键字匹配订单号） |
 | GET / POST | `/api/admin/orders/{id}`、`/api/admin/orders/{id}/ship` | 管理员 | 后台订单详情 / 发货（仅已支付订单） |
-| GET | `/api/admin/reviews?page=&size=&productId=&rating=&keyword=` | 管理员 | 后台评价分页（可按商品、评分、内容关键字筛选） |
+| GET | `/api/admin/reviews?page=&size=&productId=&rating=&keyword=&replied=` | 管理员 | 后台评价分页；可按商品/评分/回复状态（`replied=true/false`）筛选，关键字匹配评价内容或商家回复内容 |
+| PUT | `/api/admin/reviews/{id}/reply` | 管理员 | 发布或编辑商家回复（`content` 去除首尾空白后 1–500 字），返回最新评价视图 |
+| DELETE | `/api/admin/reviews/{id}/reply` | 管理员 | 删除商家回复（幂等），返回最新评价视图 |
+| GET | `/api/admin/dashboard/overview` | 管理员 | 运营看板聚合：用户/商品/订单/销售额/评价回复/近 7 日趋势/热销 Top 5 |
 | GET | `/actuator/prometheus` | 公开 | Prometheus 指标（自定义 `flashmall_*` 指标 + JVM/HTTP/Redis/RabbitMQ 指标） |
 | GET | `/actuator/metrics`、`/actuator/health` | 公开 | Micrometer 指标查询与健康检查 |
 
@@ -207,11 +228,11 @@ pnpm dev
 
 打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`，需先启动后端和 Docker 基础设施。
 
-前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验）：
+前端页面包含（M4 基础 + M7 用户中心 + M8 展示体验 + M9 评价回复与运营后台）：
 
 - **商城前台**（暖橙红主题，桌面优先并支持基础窄屏布局）
   - 首页 `/`：Banner 专题轮播、分类直达、热门专题入口、热门搜索与本地搜索历史、热销推荐、排序/价格区间/仅看有货筛选（URL 同步）、分类筛选、关键字搜索、分页商品列表；未登录点击「加入购物车」会跳转登录并在登录后回到原页面
-  - 商品详情 `/products/:id`：商品信息、已售件数、加购、立即购买、收藏/取消收藏、公开评价列表
+  - 商品详情 `/products/:id`：商品信息、已售件数、加购、立即购买、收藏/取消收藏、公开评价列表（含商家回复）
   - 登录 `/login`、注册 `/register`：登录状态保持 7 天（access token 过期自动用 refresh token 轮换；退出登录立即清除本地登录态）
   - 购物车 `/cart`：勾选、改数量、删除、清空
   - 结算 `/checkout`：支持购物车选中项结算（`?productIds=1,2`）与立即购买（`?productId=..&quantity=..`）；自动加载常用收货地址并可切换
@@ -219,12 +240,13 @@ pnpm dev
   - 订单详情 `/orders/:id`：状态进度、收货信息、商品明细、支付/取消/确认收货/评价、再次购买
   - 个人中心 `/account/profile`、`/account/addresses`、`/account/favorites`：个人资料与修改密码、收货地址簿、我的收藏
 - **管理后台** `/admin`（仅 `ADMIN` 角色可访问，普通用户访问会被拦回前台）
-  - `/admin/orders`：订单筛选、详情抽屉、为已支付订单发货
+  - `/admin/dashboard`：后台默认首页；销售/订单/用户/评价指标卡、待处理事项、近 7 日销售趋势柱状图、可点击的订单状态分布、热销商品 Top 5、商品与评价概况
+  - `/admin/orders`：订单筛选（支持 `?status=...` 深链带入）、详情抽屉、为已支付订单发货
   - `/admin/products`：商品筛选、新增（默认下架）、编辑、单独调整库存、上下架
   - `/admin/categories`：分类新增 / 编辑 / 删除（分类下有商品时展示后端 409 提示）
-  - `/admin/reviews`：按商品、评分、关键字筛选查看评价
+  - `/admin/reviews`：按商品、评分、回复状态（支持 `?replied=false/true`）、关键字筛选；发布/编辑/删除商家回复
 
-本地管理员账号：`admin / admin123`（启动后端时由 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 控制），管理员登录后自动进入 `/admin/orders`。商品图片为空或加载失败时统一显示暖色占位图。结算提交订单会自动附带 `Idempotency-Key` 并轮询异步创建结果，创建完成后跳转订单详情。
+本地管理员账号：`admin / admin123`（启动后端时由 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 控制），管理员登录后自动进入 `/admin/dashboard`。商品图片为空或加载失败时统一显示暖色占位图。结算提交订单会自动附带 `Idempotency-Key` 并轮询异步创建结果，创建完成后跳转订单详情。
 
 ## 验证
 
@@ -243,7 +265,7 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=10000 /scri
 docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scripts/order-submit.js
 ```
 
-当前自动化测试：后端 `mvn -B -ntp test` 共 15 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏），全部通过。
+当前自动化测试：后端 `mvn -B -ntp test` 共 17 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏、评价回复与看板聚合），全部通过。
 
 ## 云服务器部署（当前 4C8G）与本地监控
 
@@ -255,4 +277,4 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scrip
   - Prometheus：<http://localhost:9090>（默认抓取本机后端；抓取云服务器时修改 `deploy/monitoring/prometheus.yml` 的 target，推荐走 SSH 隧道）
   - Grafana：<http://localhost:3000>（`admin / admin123`），已预置 **FlashMall 高并发总览** 仪表盘（QPS、P95/P99、5xx 错误率、缓存命中率、受理/落库、库存预扣、限流拒绝、JVM 堆等）
   - 已在本机实际启动验证：Prometheus 目标 UP，Grafana 数据源与 10 个面板的仪表盘自动加载；国内网络拉取镜像可用 `$env:MONITORING_REGISTRY='docker.m.daocloud.io'`（见 [deploy/monitoring/README.md](deploy/monitoring/README.md)）。
-- **当前本机运行服务**：Docker Desktop 中 `flashmall-mysql/redis/rabbitmq`（基础设施）、`flashmall-prometheus`、`flashmall-grafana` 运行中；后端与 Vite 开发服务器默认按需启动（`18080`/`5173` 端口空闲）。
+- **当前本机运行服务**：Docker Desktop 中 `flashmall-mysql/redis/rabbitmq`（基础设施）、`flashmall-prometheus`、`flashmall-grafana` 运行中；本地后端（`http://localhost:18080`）与 Vite 开发服务器（`http://localhost:5173`）保持运行供试用，管理后台本地账号 `admin / admin123`。

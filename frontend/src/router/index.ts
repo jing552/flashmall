@@ -88,7 +88,16 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../layouts/AdminLayout.vue'),
     meta: { requiresAuth: true, requiresAdmin: true },
     children: [
-      { path: '', redirect: { name: 'admin-orders' } },
+      {
+        path: '',
+        redirect: { name: 'admin-dashboard' },
+      },
+      {
+        path: 'dashboard',
+        name: 'admin-dashboard',
+        component: () => import('../views/admin/AdminDashboardView.vue'),
+        meta: { title: '数据看板' },
+      },
       {
         path: 'orders',
         name: 'admin-orders',
@@ -136,7 +145,7 @@ router.beforeEach((to) => {
     return { name: 'home' }
   }
   if ((to.name === 'login' || to.name === 'register') && auth.isLoggedIn) {
-    return auth.isAdmin ? { name: 'admin-orders' } : { name: 'home' }
+    return auth.isAdmin ? { name: 'admin-dashboard' } : { name: 'home' }
   }
   return true
 })

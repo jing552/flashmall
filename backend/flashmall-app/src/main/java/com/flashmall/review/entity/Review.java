@@ -16,6 +16,9 @@ public class Review {
     private Long userId;
     private Integer rating;
     private String content;
+    private String replyContent;
+    private LocalDateTime repliedAt;
+    private Long repliedBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -73,6 +76,30 @@ public class Review {
 
     public void setContent(String content) {
         this.content = content;
+    }
+
+    public String getReplyContent() {
+        return replyContent;
+    }
+
+    public void setReplyContent(String replyContent) {
+        this.replyContent = replyContent;
+    }
+
+    public LocalDateTime getRepliedAt() {
+        return repliedAt;
+    }
+
+    public void setRepliedAt(LocalDateTime repliedAt) {
+        this.repliedAt = repliedAt;
+    }
+
+    public Long getRepliedBy() {
+        return repliedBy;
+    }
+
+    public void setRepliedBy(Long repliedBy) {
+        this.repliedBy = repliedBy;
     }
 
     public LocalDateTime getCreatedAt() {

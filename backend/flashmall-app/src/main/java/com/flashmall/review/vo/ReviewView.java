@@ -13,5 +13,7 @@ public record ReviewView(
         String nickname,
         int rating,
         String content,
-        LocalDateTime createdAt) {
+        LocalDateTime createdAt,
+        String replyContent,
+        LocalDateTime repliedAt) {
 }

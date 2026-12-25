@@ -8,5 +8,7 @@ public record PublicReviewView(
         String nickname,
         int rating,
         String content,
-        LocalDateTime createdAt) {
+        LocalDateTime createdAt,
+        String replyContent,
+        LocalDateTime repliedAt) {
 }

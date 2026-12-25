@@ -1,4 +1,12 @@
-import type { AdminReview, Category, InventoryView, OrderView, PageResult, Product } from '../types'
+import type {
+  AdminReview,
+  Category,
+  DashboardOverview,
+  InventoryView,
+  OrderView,
+  PageResult,
+  Product,
+} from '../types'
 import { apiRequest } from './http'
 
 export interface AdminProductQuery {
@@ -44,6 +52,7 @@ export interface AdminReviewQuery {
   productId?: number
   rating?: number
   keyword?: string
+  replied?: boolean
 }
 
 export function adminListProductsApi(params: AdminProductQuery): Promise<PageResult<Product>> {
@@ -104,4 +113,20 @@ export function adminShipOrderApi(id: number): Promise<OrderView> {
 
 export function adminListReviewsApi(params: AdminReviewQuery): Promise<PageResult<AdminReview>> {
   return apiRequest<PageResult<AdminReview>>({ url: '/admin/reviews', method: 'get', params })
+}
+
+export function adminReplyReviewApi(id: number, content: string): Promise<AdminReview> {
+  return apiRequest<AdminReview>({
+    url: `/admin/reviews/${id}/reply`,
+    method: 'put',
+    data: { content },
+  })
+}
+
+export function adminDeleteReviewReplyApi(id: number): Promise<AdminReview> {
+  return apiRequest<AdminReview>({ url: `/admin/reviews/${id}/reply`, method: 'delete' })
+}
+
+export function adminDashboardOverviewApi(): Promise<DashboardOverview> {
+  return apiRequest<DashboardOverview>({ url: '/admin/dashboard/overview', method: 'get' })
 }
