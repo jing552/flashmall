@@ -2,7 +2,7 @@ name: flashmall-monitoring
 
 services:
   prometheus:
-    image: prom/prometheus:v2.53.0
+    image: ${MONITORING_REGISTRY:-docker.io}/prom/prometheus:v2.53.0
     container_name: flashmall-prometheus
     restart: unless-stopped
     extra_hosts:
@@ -18,7 +18,7 @@ services:
       - --web.enable-lifecycle
 
   grafana:
-    image: grafana/grafana:11.1.0
+    image: ${MONITORING_REGISTRY:-docker.io}/grafana/grafana:11.1.0
     container_name: flashmall-grafana
     restart: unless-stopped
     depends_on:

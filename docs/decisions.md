@@ -138,7 +138,7 @@
 - **M6 收尾补充（2026-12-24）**：
   1. 前端 `frontend/dist` 已部署到云端 `/var/www/flashmall`，nginx 80 提供静态站点 + SPA fallback + `/api`/`/actuator` 代理 + gzip；重新初始化演示数据（5 个分类、12 个在售商品），真实浏览器 HTTP 访问与 API 验证通过。
   2. 后端开启 `http.server.requests` 的 `percentiles-histogram` 与 SLO 桶（50ms/100ms/200ms/500ms/1s/2s），Grafana 延迟面板可直接使用 `http_server_requests_seconds_bucket`。
-  3. 本地监控配置 `deploy/monitoring/prometheus.yml` 的 target 已指向云端 `47.115.218.199:80`；Compose、Grafana provisioning/dashboard JSON 与 YAML 已校验。当前本地网络拉取 Docker Hub 的 Prometheus/Grafana 镜像失败/超时，因此本地监控容器未实际启动成功；需要配置可用的 Docker 镜像源/代理后再 `docker compose up -d` 即可。
+  3. 本地监控配置 `deploy/monitoring/prometheus.yml` 的 target 已指向云端 `47.115.218.199:80`；Compose、Grafana provisioning/dashboard JSON 与 YAML 已校验。Docker Hub 直连受限，Compose 支持 `MONITORING_REGISTRY`（`${MONITORING_REGISTRY:-docker.io}`）切换镜像源；2026-12-25 使用 `MONITORING_REGISTRY=docker.m.daocloud.io` 后本地 Prometheus v2.53.0 + Grafana 11.1.0 实际启动成功：Prometheus 目标 `flashmall-backend` 为 UP（抓取 `http://47.115.218.199:80/actuator/prometheus`），900 个 HTTP 延迟直方图序列有数据；Grafana 自动加载 Prometheus 数据源与「FlashMall 高并发总览」（10 个面板）。
   4. 演示地址：`http://47.115.218.199`（当前为 HTTP；如需 HTTPS 或自定义域名，可在宝塔/nginx 中绑定域名并申请证书）。
 
 ## 里程碑

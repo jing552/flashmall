@@ -6,10 +6,12 @@
 
 ```powershell
 cd deploy/monitoring
+# 国内网络访问 Docker Hub 受限时可指定镜像源（例如 DaoCloud 公共镜像）
+$env:MONITORING_REGISTRY='docker.m.daocloud.io'
 docker compose up -d
 ```
 
-> 当前 `prometheus.yml` 默认抓取已部署的 4C8G 云服务器 `47.115.218.199:80`（nginx 80 代理 `/actuator/prometheus`）；本地开发时把 target 改为 `host.docker.internal:18080` 即可。若本机拉取 Docker Hub 镜像慢或失败，请配置 Docker 镜像加速器/代理后重试（Prometheus、Grafana 配置与仪表盘 JSON 已通过校验，仅镜像拉取受网络影响）。
+> 当前 `prometheus.yml` 默认抓取已部署的 4C8G 云服务器 `47.115.218.199:80`（nginx 80 代理 `/actuator/prometheus`）；本地开发时把 target 改为 `host.docker.internal:18080` 即可。`MONITORING_REGISTRY` 默认为 `docker.io`，可切换为 `docker.m.daocloud.io`、`docker.1ms.run` 等可访问的镜像源（Prometheus、Grafana 配置与仪表盘 JSON 已通过校验）。
 
 - Prometheus：<http://localhost:9090>（targets 页面可查看 `flashmall-backend` 是否 UP）
 - Grafana：<http://localhost:3000>，默认账号 `admin / admin123`（可用 `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` 覆盖）
