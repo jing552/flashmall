@@ -8,6 +8,7 @@ import com.flashmall.order.service.OrderPersistenceService;
 import com.flashmall.order.service.OrderSubmissionTracker;
 import com.flashmall.order.service.OrderSubmissionTracker.CreateOrderState;
 import com.flashmall.product.service.StockService;
+import com.flashmall.seckill.service.SeckillService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.TreeMap;
@@ -28,16 +29,19 @@ public class OrderCreateConsumer {
     private final StockService stockService;
     private final MeterRegistry meterRegistry;
     private final CouponService couponService;
+    private final SeckillService seckillService;
 
     public OrderCreateConsumer(ObjectMapper objectMapper, OrderPersistenceService orderPersistenceService,
                                OrderSubmissionTracker submissionTracker, StockService stockService,
-                               MeterRegistry meterRegistry, CouponService couponService) {
+                               MeterRegistry meterRegistry, CouponService couponService,
+                               SeckillService seckillService) {
         this.objectMapper = objectMapper;
         this.orderPersistenceService = orderPersistenceService;
         this.submissionTracker = submissionTracker;
         this.stockService = stockService;
         this.meterRegistry = meterRegistry;
         this.couponService = couponService;
+        this.seckillService = seckillService;
     }
 
     @RabbitListener(queues = RabbitOrderConfig.CREATE_QUEUE, containerFactory = "orderCreateContainerFactory")
@@ -117,6 +121,14 @@ public class OrderCreateConsumer {
             } catch (RuntimeException couponEx) {
                 log.warn("Failed to release coupon after async order failure, orderNo={}: {}",
                         message.orderNo(), couponEx.getMessage());
+            }
+        }
+        if (message.seckillActivityId() != null) {
+            try {
+                seckillService.releaseByOrderNo(message.orderNo());
+            } catch (RuntimeException seckillEx) {
+                log.warn("Failed to release seckill quota after async order failure, orderNo={}: {}",
+                        message.orderNo(), seckillEx.getMessage());
             }
         }
         try {

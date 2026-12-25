@@ -84,6 +84,11 @@
 | GET / POST | `/api/admin/coupons` | 管理员 | 优惠券分页（状态/关键字）/ 新建优惠券 |
 | PUT | `/api/admin/coupons/{id}` | 管理员 | 编辑优惠券（发行数量不可小于已领数量，更新后重置库存缓存） |
 | PATCH | `/api/admin/coupons/{id}/status` | 管理员 | 启用 / 停用优惠券（`ENABLED` / `DISABLED`） |
+| GET | `/api/seckill/activities` | 公开 | 进行中/即将开始/已抢光秒杀活动列表（含商品、原价、秒杀价、每人限购、起止时间与展示状态；不返回总数量、已抢数量与库存） |
+| GET | `/api/seckill/activities/{id}` | 公开 | 秒杀活动详情（不返回内部数量） |
+| GET / POST | `/api/admin/seckill/activities` | 管理员 | 秒杀活动分页（状态/关键字）/ 新建活动 |
+| PUT | `/api/admin/seckill/activities/{id}` | 管理员 | 编辑秒杀活动（已有用户参与时不可更换商品，数量不可小于已抢数量） |
+| PATCH | `/api/admin/seckill/activities/{id}/status` | 管理员 | 启用 / 停用秒杀活动（`ENABLED` / `DISABLED`） |
 | GET | `/actuator/prometheus` | 公开 | Prometheus 指标（自定义 `flashmall_*` 指标 + JVM/HTTP/Redis/RabbitMQ 指标） |
 | GET | `/actuator/metrics`、`/actuator/health` | 公开 | Micrometer 指标查询与健康检查 |
 
@@ -108,3 +113,4 @@
 - 支付流水、订单商品名称与价格均为下单/支付时快照，后续商品改价不影响历史订单。
 - 评价仅已完成订单可提交，`order_item_id` 唯一约束保证每个订单商品只能评价一次。
 - **优惠券（M14）**：全场通用、一单限用一张、每人每券限领一张；状态机 `UNUSED → LOCKED（下单锁定并绑定订单号）→ USED（支付成功核销）`，`LOCKED` 在取消/超时取消或异步落库失败时释放回 `UNUSED`；未使用且超过有效期的券对外展示为 `EXPIRED`。`POST /api/orders` 可选 `userCouponId`，服务端校验归属、状态、有效期与使用门槛（商品金额，不含运费），优惠金额不超过商品金额，订单保存 `originalAmount / discountAmount / totalAmount / couponName` 快照，支付金额为实付金额。
+- **秒杀（M15）**：`POST /api/orders` 可选 `seckillId`，一次秒杀订单仅允许对应商品（数量须在每人限购内）；服务端校验活动启停与时间窗，按秒杀价生成订单项快照（`originalAmount` 为秒杀价合计，可继续使用优惠券）。名额预占：Redis Lua 原子扣减 `flashmall:seckill:stock:{activityId}` 并校验 `flashmall:seckill:users:{activityId}` 每人已占数量；数据库 `seckill_activities.claimed_count` 条件递增、`seckill_user_quotas` 条件递增与 `seckill_orders` 记录兜底，失败补偿 Redis 并回滚。异步落库成功关联订单并置 `CONFIRMED`；提交失败、落库失败、用户取消或超时取消时置 `RELEASED` 并返还名额（事务提交后释放 Redis），支付成功名额保持占用；秒杀订单与普通订单共享商品真实库存且不清空购物车。

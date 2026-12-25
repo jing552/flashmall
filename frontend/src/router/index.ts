@@ -32,6 +32,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '年终好物节' },
       },
       {
+        path: 'seckill',
+        name: 'seckill',
+        component: () => import('../views/SeckillView.vue'),
+        meta: { title: '限时秒杀' },
+      },
+      {
         path: 'search',
         name: 'search',
         component: () => import('../views/SearchResultsView.vue'),
@@ -227,6 +233,12 @@ const routes: RouteRecordRaw[] = [
         name: 'admin-coupons',
         component: () => import('../views/admin/AdminCouponsView.vue'),
         meta: { title: '优惠券管理' },
+      },
+      {
+        path: 'seckill',
+        name: 'admin-seckill',
+        component: () => import('../views/admin/AdminSeckillView.vue'),
+        meta: { title: '秒杀活动' },
       },
       {
         path: 'notifications',

@@ -6,11 +6,13 @@ import { getProductApi } from '../api/catalog'
 import { listCheckoutCouponsApi } from '../api/coupon'
 import { ApiError, getErrorMessage } from '../api/http'
 import { createOrderApi, getOrderSubmissionApi } from '../api/order'
+import { getSeckillActivityApi } from '../api/seckill'
 import { listAddressesApi } from '../api/user'
 import ProductImage from '../components/ProductImage.vue'
+import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
 import { formatDateTime, formatMoney } from '../utils/format'
-import type { AddressView, CheckoutCouponView, Product } from '../types'
+import type { AddressView, CheckoutCouponView, Product, SeckillActivityView } from '../types'
 
 interface CheckoutLine {
   productId: number
@@ -25,8 +27,16 @@ interface CheckoutLine {
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const cart = useCartStore()
 
+const seckillId = computed<number | null>(() => {
+  const raw = Array.isArray(route.query.seckillId) ? route.query.seckillId[0] : route.query.seckillId
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null
+  const parsed = Number(raw)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+})
+const seckillActivity = ref<SeckillActivityView | null>(null)
 const lines = ref<CheckoutLine[]>([])
 const loaded = ref(false)
 const loading = ref(true)
@@ -175,7 +185,43 @@ async function load(silent = false) {
     loadError.value = ''
   }
   try {
-    if (route.query.productId !== undefined) {
+    seckillActivity.value = null
+    if (seckillId.value !== null) {
+      let activity: SeckillActivityView
+      try {
+        activity = await getSeckillActivityApi(seckillId.value)
+      } catch (error) {
+        throw new Error(getErrorMessage(error, '秒杀活动已结束或暂不可用，请返回秒杀专区'))
+      }
+      seckillActivity.value = activity
+      const quantity = parsePositiveInt(route.query.quantity, 1)
+      let invalidReason = ''
+      if (activity.status === 'UPCOMING') invalidReason = '秒杀尚未开始，请耐心等待'
+      else if (activity.status === 'SOLD_OUT') invalidReason = '手慢了，秒杀商品已被抢光'
+      else if (activity.status !== 'RUNNING') invalidReason = '秒杀活动已结束'
+      else if (quantity > activity.perUserLimit) {
+        invalidReason = `每人限购 ${activity.perUserLimit} 件，请调整购买数量`
+      } else if (
+        auth.isLoggedIn &&
+        auth.user?.shopId &&
+        activity.shopId &&
+        Number(auth.user.shopId) === Number(activity.shopId)
+      ) {
+        invalidReason = '这是你店铺的商品，暂不支持购买'
+      }
+      lines.value = [
+        {
+          productId: activity.productId,
+          name: activity.productName,
+          imageUrl: activity.productImage,
+          price: activity.seckillPrice,
+          stock: quantity,
+          quantity,
+          valid: !invalidReason,
+          invalidReason,
+        },
+      ]
+    } else if (route.query.productId !== undefined) {
       const id = Number(route.query.productId)
       if (!Number.isInteger(id) || id <= 0) {
         throw new Error('商品信息有变化，请刷新后重试')
@@ -313,6 +359,7 @@ async function submitOrder() {
         receiverPhone: form.receiverPhone,
         receiverAddress: form.receiverAddress,
         ...(selectedCoupon.value ? { userCouponId: selectedCoupon.value.userCouponId } : {}),
+        ...(seckillId.value !== null ? { seckillId: seckillId.value } : {}),
       },
       ensureIdempotencyKey(),
     )
@@ -353,7 +400,7 @@ async function submitOrder() {
     <div class="page-heading">
       <div>
         <h1>确认订单</h1>
-        <p>核对商品与收货信息后提交订单</p>
+        <p>{{ seckillActivity ? '秒杀商品请在 30 分钟内完成支付' : '核对商品与收货信息后提交订单' }}</p>
       </div>
     </div>
 
@@ -366,7 +413,13 @@ async function submitOrder() {
       <h3>无法结算</h3>
       <p>{{ loadError }}</p>
       <div class="state-actions">
-        <el-button type="primary" round @click="router.push({ name: 'cart' })">返回购物车</el-button>
+        <el-button
+          type="primary"
+          round
+          @click="router.push({ name: seckillId !== null ? 'seckill' : 'cart' })"
+        >
+          {{ seckillId !== null ? '返回秒杀专区' : '返回购物车' }}
+        </el-button>
         <el-button round @click="load()">重新加载</el-button>
       </div>
     </div>
@@ -375,7 +428,7 @@ async function submitOrder() {
       <div class="checkout-main">
         <section class="fm-card checkout-card">
           <div class="card-head">
-            <h2>商品清单</h2>
+            <h2>{{ seckillActivity ? '秒杀商品' : '商品清单' }}</h2>
             <span class="muted">共 {{ totalQuantity }} 件</span>
           </div>
 
@@ -387,7 +440,16 @@ async function submitOrder() {
               <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-name">
                 {{ line.name }}
               </router-link>
-              <span class="line-meta">{{ formatMoney(line.price) }} × {{ line.quantity }}</span>
+              <span class="line-meta">
+                <span v-if="seckillActivity" class="seckill-pill">秒杀价</span>
+                {{ formatMoney(line.price) }} × {{ line.quantity }}
+                <span v-if="seckillActivity" class="line-origin">
+                  {{ formatMoney(seckillActivity.productPrice) }}
+                </span>
+              </span>
+              <span v-if="seckillActivity" class="seckill-note">
+                {{ seckillActivity.name }} · 每人限购 {{ seckillActivity.perUserLimit }} 件
+              </span>
               <span v-if="!line.valid" class="warn-tag">{{ line.invalidReason }}</span>
             </div>
             <div class="line-subtotal">{{ formatMoney(lineSubtotal(line)) }}</div>
@@ -562,7 +624,13 @@ async function submitOrder() {
           >
             提交订单
           </el-button>
-          <p class="summary-tip">提交订单后请在 30 分钟内完成支付，超时订单将自动取消并释放库存与优惠券。</p>
+          <p class="summary-tip">
+            {{
+              seckillActivity
+                ? '秒杀名额有限，提交订单后请在 30 分钟内完成支付，超时订单将自动取消并释放名额与优惠券。'
+                : '提交订单后请在 30 分钟内完成支付，超时订单将自动取消并释放库存与优惠券。'
+            }}
+          </p>
         </section>
       </aside>
     </div>
@@ -775,6 +843,29 @@ async function submitOrder() {
 .line-meta {
   color: #9a8f88;
   font-size: 13px;
+}
+
+.seckill-pill {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff6a2b, #e53935);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.line-origin {
+  margin-left: 6px;
+  color: #b3a8a0;
+  text-decoration: line-through;
+}
+
+.seckill-note {
+  color: #c1693c;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .warn-tag {

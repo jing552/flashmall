@@ -132,6 +132,8 @@ public class OrderQueryService {
                         order.getTotalAmount(),
                         order.getCouponName() == null ? "" : order.getCouponName(),
                         order.getUserCouponId(),
+                        order.getSeckillActivityId(),
+                        order.getSeckillName() == null ? "" : order.getSeckillName(),
                         order.getReceiverName(),
                         order.getReceiverPhone(),
                         order.getReceiverAddress(),

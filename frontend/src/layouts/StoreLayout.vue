@@ -364,6 +364,14 @@ function handleUserCommand(command: string | number | object) {
           </router-link>
 
           <router-link
+            :to="{ name: 'seckill' }"
+            class="store-nav-link"
+            :class="{ active: route.name === 'seckill' }"
+          >
+            秒杀
+          </router-link>
+
+          <router-link
             :to="{ name: 'campaign-year-end' }"
             class="store-nav-link store-campaign-link"
             :class="{ active: route.name === 'campaign-year-end' }"

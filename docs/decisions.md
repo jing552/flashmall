@@ -395,6 +395,29 @@
 
 - 移除 `StoreLayout` 首次访问欢迎弹窗的前台展示逻辑（`POPUP` 拉取、`popupTimer`、弹窗模板与样式），首页首次打开即直接展示公告条 + 首页内容，避免弹窗影响浏览体验；后台 `site_contents` 的 `POPUP` 类型保留为预留配置并在管理端标注「前台暂不展示」。
 
+## 2026-12-25：M15 限时秒杀
+
+按方案 A 落地限时秒杀活动，复用现有 Redis 库存预扣、RabbitMQ 异步下单、优惠券与超时取消链路：
+
+- **数据库（Flyway V11）**：
+  - `seckill_activities`：活动名称、商品、秒杀价、总数量、已抢数量、每人限购、起止时间、说明、启停状态；索引 `(status, start_time, end_time)` 与 `product_id`。
+  - `seckill_user_quotas`：`(activity_id, user_id)` 唯一，`used_quantity` 记录占用名额；`seckill_orders`：`order_no` 唯一，记录活动/用户/商品/秒杀价/数量及状态 `RESERVED → CONFIRMED → RELEASED`。
+  - `orders` 增加 `seckill_activity_id`、`seckill_name`；预置 2 场演示秒杀（机械键盘 Pro ¥159/20 件、防滑瑜伽垫 ¥99/20 件，每人限购 1 件，7 天有效）。
+- **管理端规则**：秒杀价需低于商品原价；新增/增加的数量不能超过商品当前库存（编辑时按 `totalQuantity - claimedCount` 校验）；每人限购不能超过秒杀总量；结束时间需晚于开始时间且晚于当前时间；已有用户参与后不可更换商品，数量不可小于已抢数量；修改/启停后清理该活动 Redis 名额缓存以便按数据库状态重建。
+- **并发与一致性**：
+  - Redis Lua `RESERVE_SCRIPT`：库存键 `flashmall:seckill:stock:{activityId}` 不存在时按数据库剩余名额（`totalQuantity - claimedCount`）懒初始化；用户哈希 `flashmall:seckill:users:{activityId}` 字段不存在时读取数据库 `seckill_user_quotas.used_quantity` 作为基数；在同一脚本内校验 `used + qty <= perUserLimit` 与剩余名额 `>= qty`，原子更新库存、用户哈希与 TTL；返回 `-1` 售罄或 `-2` 达限购。
+  - 数据库兜底：`UPDATE seckill_activities SET claimed_count = claimed_count + ? WHERE id = ? AND status='ENABLED' AND claimed_count + ? <= total_quantity`；`INSERT IGNORE` 用户配额行后 `UPDATE ... WHERE used_quantity + ? <= limit`；插入 `seckill_orders`。任一步失败通过 `COMPENSATE_SCRIPT` 归还 Redis 库存与用户占用并回滚事务。Redis 不可用时沿用数据库校验。
+  - 名额释放：`releaseByOrderNo` 在事务内按 `order_no` 将 `RESERVED/CONFIRMED` 条件更新为 `RELEASED`，扣减活动 `claimed_count` 与用户 `used_quantity`，并在事务提交后通过 `RELEASE_SCRIPT` 尝试归还 Redis 库存与用户占用（键不存在时跳过，下次按数据库剩余量初始化）。
+- **订单联动**：
+  - `POST /api/orders` 新增可选 `seckillId`；`OrderSubmissionService` 要求秒杀订单仅含 1 个商品、数量不超过每人限购，按秒杀价构建订单项快照后先预占秒杀名额，再锁定优惠券并预扣商品库存；秒杀订单同时消耗商品真实库存，`originalAmount` 为秒杀价合计，优惠券门槛按秒杀价合计计算。
+  - `OrderCreateMessage` 携带 `seckillActivityId / seckillName`；`OrderPersistenceService` 落库订单与明细后关联 `seckill_orders.order_id` 并置为 `CONFIRMED`，秒杀订单不清空用户购物车；`OrderCreateConsumer` 落库失败时释放秒杀名额与优惠券并补偿商品库存。
+  - `OrderCancellationService` 在手动取消与超时取消的同一事务内释放秒杀名额；支付成功沿用正常支付与销量累计，名额保持已占用。
+- **前端**：
+  - 顶部导航新增「秒杀」，新增 `/seckill` 页面：活动主视觉、活动卡片（商品图、名称、说明、秒杀价/原价、每人限购、起止时间、倒计时、状态标签与「立即抢购」），未登录点击先去登录并回跳秒杀结算页；不展示库存、总数量、已抢数量等内部数据。
+  - `/checkout` 支持 `?seckillId=&quantity=` 秒杀模式：展示秒杀商品、秒杀价、原价与限购说明，复用地址、优惠券与金额试算；活动状态不可用或自有店铺商品显示原因并禁用提交；提交时携带 `seckillId`。
+  - `/orders/:id` 订单信息新增秒杀活动名称；`/admin/seckill` 新增后台秒杀活动管理（筛选、分页、新建/编辑、启停与限量/已抢/限购数据）。
+- **验证**：新增 `SeckillIntegrationTest`（4 个集成测试）覆盖管理端校验与公开视图字段、秒杀价下单并叠加优惠券、每人限购与取消返还、不影响购物车、5 人并发抢 2 件不超卖、取消与超时取消释放名额。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -414,3 +437,4 @@
 | M12 统一账号与卖家资格 | 统一登录入口、买家在线申请开店、管理员审核/驳回、卖家保留买家能力、禁止购买/咨询自有店铺 | 完成（已部署云端并验证） |
 | M13 首页改版与演示目录扩充 | 首页发现页（Banner/热销 Top3/个性化推荐）、独立分类/搜索/销量榜页、Redis 热搜榜（动态+兜底）、6 卖家 22 商品 | 完成（已部署云端并验证） |
 | M14 优惠券与年终好物节 | 公告条关闭与活动跳转、年终好物节活动页、领券/我的优惠券/结算选券/订单优惠、后台优惠券管理、Redis Lua 领券防超发与下单锁券核销返还 | 完成（已部署云端并验证） |
+| M15 限时秒杀 | 秒杀专区与倒计时、秒杀结算、后台秒杀管理、Redis Lua 名额预占与限购、数据库配额兜底、取消/超时名额释放 | 完成（已部署云端并验证） |

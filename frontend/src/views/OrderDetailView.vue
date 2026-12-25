@@ -350,6 +350,10 @@ async function handleReviewed() {
               <dt>订单状态</dt>
               <dd>{{ orderStatusLabel(order.status) }}</dd>
             </div>
+            <div v-if="order.seckillName">
+              <dt>秒杀活动</dt>
+              <dd>{{ order.seckillName }}</dd>
+            </div>
             <div>
               <dt>下单时间</dt>
               <dd>{{ formatDateTime(order.createdAt) }}</dd>

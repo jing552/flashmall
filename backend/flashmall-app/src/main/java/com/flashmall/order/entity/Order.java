@@ -19,6 +19,8 @@ public class Order {
     private BigDecimal discountAmount;
     private Long userCouponId;
     private String couponName;
+    private Long seckillActivityId;
+    private String seckillName;
     private String receiverName;
     private String receiverPhone;
     private String receiverAddress;
@@ -100,6 +102,22 @@ public class Order {
 
     public void setCouponName(String couponName) {
         this.couponName = couponName;
+    }
+
+    public Long getSeckillActivityId() {
+        return seckillActivityId;
+    }
+
+    public void setSeckillActivityId(Long seckillActivityId) {
+        this.seckillActivityId = seckillActivityId;
+    }
+
+    public String getSeckillName() {
+        return seckillName;
+    }
+
+    public void setSeckillName(String seckillName) {
+        this.seckillName = seckillName;
     }
 
     public String getReceiverName() {

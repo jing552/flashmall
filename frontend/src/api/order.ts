@@ -12,6 +12,7 @@ export interface CreateOrderPayload {
   receiverPhone: string
   receiverAddress: string
   userCouponId?: number
+  seckillId?: number
 }
 
 export interface OrderQuery {

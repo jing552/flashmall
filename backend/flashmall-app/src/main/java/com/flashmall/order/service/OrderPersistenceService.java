@@ -15,6 +15,7 @@ import com.flashmall.order.mq.OrderCreateItem;
 import com.flashmall.order.mq.OrderCreateMessage;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
 import com.flashmall.product.mapper.InventoryMapper;
+import com.flashmall.seckill.service.SeckillService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,16 +35,19 @@ public class OrderPersistenceService {
     private final InventoryMapper inventoryMapper;
     private final OrderTimeoutPublisher orderTimeoutPublisher;
     private final CouponService couponService;
+    private final SeckillService seckillService;
 
     public OrderPersistenceService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                                    CartItemMapper cartItemMapper, InventoryMapper inventoryMapper,
-                                   OrderTimeoutPublisher orderTimeoutPublisher, CouponService couponService) {
+                                   OrderTimeoutPublisher orderTimeoutPublisher, CouponService couponService,
+                                   SeckillService seckillService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.cartItemMapper = cartItemMapper;
         this.inventoryMapper = inventoryMapper;
         this.orderTimeoutPublisher = orderTimeoutPublisher;
         this.couponService = couponService;
+        this.seckillService = seckillService;
     }
 
     @Transactional
@@ -58,6 +62,8 @@ public class OrderPersistenceService {
         order.setDiscountAmount(message.discountAmount() == null ? new java.math.BigDecimal("0.00") : message.discountAmount());
         order.setUserCouponId(message.userCouponId());
         order.setCouponName(message.couponName() == null ? "" : message.couponName());
+        order.setSeckillActivityId(message.seckillActivityId());
+        order.setSeckillName(message.seckillName() == null ? "" : message.seckillName());
         order.setReceiverName(message.receiverName());
         order.setReceiverPhone(message.receiverPhone());
         order.setReceiverAddress(message.receiverAddress());
@@ -66,6 +72,9 @@ public class OrderPersistenceService {
         orderMapper.insert(order);
         if (message.userCouponId() != null) {
             couponService.attachOrder(message.orderNo(), order.getId());
+        }
+        if (message.seckillActivityId() != null) {
+            seckillService.attachOrder(message.orderNo(), order.getId());
         }
 
         List<Long> productIds = new ArrayList<>();
@@ -88,7 +97,7 @@ public class OrderPersistenceService {
             productIds.add(itemMessage.productId());
         }
 
-        if (!productIds.isEmpty()) {
+        if (!productIds.isEmpty() && message.seckillActivityId() == null) {
             cartItemMapper.delete(Wrappers.<CartItem>lambdaQuery()
                     .eq(CartItem::getUserId, message.userId())
                     .in(CartItem::getProductId, productIds));

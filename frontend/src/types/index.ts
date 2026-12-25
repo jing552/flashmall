@@ -98,6 +98,8 @@ export interface OrderView {
   totalAmount: number
   couponName?: string
   userCouponId?: number
+  seckillActivityId?: number
+  seckillName?: string
   receiverName: string
   receiverPhone: string
   receiverAddress: string
@@ -308,6 +310,45 @@ export interface AdminCouponView {
   validEnd: string
   description?: string
   status: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type SeckillPhase = 'UPCOMING' | 'RUNNING' | 'SOLD_OUT' | 'ENDED'
+
+export interface SeckillActivityView {
+  id: number
+  name: string
+  productId: number
+  productName: string
+  productImage?: string
+  shopId?: number
+  shopName?: string
+  productPrice: number
+  seckillPrice: number
+  perUserLimit: number
+  startTime: string
+  endTime: string
+  description?: string
+  status: SeckillPhase | string
+}
+
+export interface AdminSeckillView {
+  id: number
+  name: string
+  productId: number
+  productName: string
+  productImage?: string
+  productPrice?: number
+  seckillPrice: number
+  totalQuantity: number
+  claimedCount: number
+  perUserLimit: number
+  startTime: string
+  endTime: string
+  description?: string
+  status: string
+  phase: SeckillPhase | string
   createdAt: string
   updatedAt: string
 }

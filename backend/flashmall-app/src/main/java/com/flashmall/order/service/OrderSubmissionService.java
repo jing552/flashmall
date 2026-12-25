@@ -18,6 +18,8 @@ import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.service.StockService;
 import com.flashmall.product.service.StockService.ReserveOutcome;
+import com.flashmall.seckill.entity.SeckillActivity;
+import com.flashmall.seckill.service.SeckillService;
 import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -61,11 +63,13 @@ public class OrderSubmissionService {
     private final MeterRegistry meterRegistry;
     private final ShopMapper shopMapper;
     private final CouponService couponService;
+    private final SeckillService seckillService;
 
     public OrderSubmissionService(ProductMapper productMapper, OrderQueryService orderQueryService,
                                   StockService stockService, OrderSubmissionTracker submissionTracker,
                                   OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry,
-                                  ShopMapper shopMapper, CouponService couponService) {
+                                  ShopMapper shopMapper, CouponService couponService,
+                                  SeckillService seckillService) {
         this.productMapper = productMapper;
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
@@ -74,6 +78,7 @@ public class OrderSubmissionService {
         this.meterRegistry = meterRegistry;
         this.shopMapper = shopMapper;
         this.couponService = couponService;
+        this.seckillService = seckillService;
     }
 
     public CreateOrderResponse submit(Long userId, CreateOrderRequest request, String rawIdempotencyKey) {
@@ -99,9 +104,29 @@ public class OrderSubmissionService {
         }
 
         CouponService.ReservedCoupon couponUsage = null;
+        SeckillService.SeckillReservation seckillUsage = null;
         try {
-            OrderSnapshot snapshot = buildSnapshot(userId, quantities);
+            SeckillActivity seckillActivity = null;
+            Long seckillProductId = null;
+            BigDecimal seckillPrice = null;
+            int seckillQuantity = 0;
+            if (request.seckillId() != null) {
+                if (quantities.size() != 1) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST,
+                            "秒杀订单一次只能购买一件秒杀商品，请重新选择");
+                }
+                Map.Entry<Long, Integer> entry = quantities.firstEntry();
+                seckillActivity = seckillService.requireActiveForSubmit(
+                        request.seckillId(), entry.getKey(), entry.getValue());
+                seckillProductId = entry.getKey();
+                seckillPrice = seckillActivity.getSeckillPrice();
+                seckillQuantity = entry.getValue();
+            }
+            OrderSnapshot snapshot = buildSnapshot(userId, quantities, seckillProductId, seckillPrice);
             BigDecimal originalAmount = snapshot.totalAmount();
+            if (seckillActivity != null) {
+                seckillUsage = seckillService.reserveForOrder(userId, seckillActivity, seckillQuantity, orderNo);
+            }
             if (request.userCouponId() != null) {
                 couponUsage = couponService.reserveForOrder(userId, request.userCouponId(),
                         originalAmount, orderNo);
@@ -132,6 +157,8 @@ public class OrderSubmissionService {
                     payableAmount,
                     couponUsage == null ? "" : couponUsage.couponName(),
                     couponUsage == null ? null : couponUsage.userCouponId(),
+                    seckillUsage == null ? null : seckillUsage.activityId(),
+                    seckillUsage == null ? "" : seckillUsage.activityName(),
                     request.receiverName().trim(),
                     request.receiverPhone().trim(),
                     request.receiverAddress().trim(),
@@ -153,6 +180,13 @@ public class OrderSubmissionService {
                     couponService.releaseByOrderNo(orderNo);
                 } catch (RuntimeException couponEx) {
                     log.warn("Failed to release coupon for orderNo={}: {}", orderNo, couponEx.getMessage());
+                }
+            }
+            if (seckillUsage != null) {
+                try {
+                    seckillService.releaseByOrderNo(orderNo);
+                } catch (RuntimeException seckillEx) {
+                    log.warn("Failed to release seckill quota for orderNo={}: {}", orderNo, seckillEx.getMessage());
                 }
             }
             safeDeleteState(orderNo);
@@ -203,7 +237,8 @@ public class OrderSubmissionService {
         return new CreateOrderResponse(view.id(), view.orderNo(), view.status());
     }
 
-    private OrderSnapshot buildSnapshot(Long userId, TreeMap<Long, Integer> quantities) {
+    private OrderSnapshot buildSnapshot(Long userId, TreeMap<Long, Integer> quantities,
+                                        Long seckillProductId, BigDecimal seckillPrice) {
         Map<Long, Product> products = productMapper.selectByIds(quantities.keySet()).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
         assertNotOwnProducts(userId, products);
@@ -220,7 +255,10 @@ public class OrderSubmissionService {
             if (!ProductStatus.ON_SALE.name().equals(product.getStatus())) {
                 throw new BusinessException(ErrorCode.CONFLICT, "「" + product.getName() + "」已下架，请选择其他商品");
             }
-            BigDecimal subtotal = product.getPrice()
+            BigDecimal unitPrice = productId.equals(seckillProductId) && seckillPrice != null
+                    ? seckillPrice
+                    : product.getPrice();
+            BigDecimal subtotal = unitPrice
                     .multiply(BigDecimal.valueOf(quantity))
                     .setScale(2, RoundingMode.HALF_UP);
             totalAmount = totalAmount.add(subtotal);
@@ -228,7 +266,7 @@ public class OrderSubmissionService {
                     productId,
                     product.getName(),
                     product.getImageUrl() == null ? "" : product.getImageUrl(),
-                    product.getPrice(),
+                    unitPrice,
                     quantity,
                     subtotal));
             productNames.put(productId, product.getName());

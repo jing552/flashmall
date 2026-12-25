@@ -165,6 +165,28 @@
 - 移除 `StoreLayout` 中首次进入商城自动弹出的欢迎弹窗（`POPUP` 内容拉取、弹窗模板与样式），首次访问直接进入商城首页，不再被推荐弹窗遮挡；后台内容运营保留 `POPUP` 类型作为预留配置，不再向前台展示。
 - 公告条、公告详情弹窗、活动入口与关闭按钮保持不变。
 
+## 限时秒杀活动（M15 扩展）
+
+- **数据库（Flyway V11）**：
+  - 新增 `seckill_activities`（活动名称、商品、秒杀价、总数量、已抢数量、每人限购、开始/结束时间、说明、启停状态）、`seckill_user_quotas`（`(activity_id, user_id)` 唯一，记录用户已占用名额）、`seckill_orders`（活动/用户/订单号/订单 ID/商品/秒杀价/数量/状态 `RESERVED/CONFIRMED/RELEASED`）。
+  - `orders` 增加 `seckill_activity_id`、`seckill_name` 快照字段；预置 2 场演示秒杀：机械键盘 Pro（¥159，20 件，每人限购 1 件）与防滑瑜伽垫（¥99，20 件，每人限购 1 件），有效期 7 天。
+- **秒杀规则**：活动需在启停启用且开始/结束时间窗口内；秒杀价必须低于商品原价；秒杀总量不能超过商品当前可售库存；每人限购数量不能超过秒杀总量。下单时校验商品匹配、限购与活动状态；秒杀订单按秒杀价生成订单项快照（`originalAmount` 为秒杀价合计），支持叠加优惠券（优惠券门槛按秒杀价合计计算）。
+- **高并发与状态流转**：
+  - 秒杀名额预占使用 Redis Lua 原子完成：`flashmall:seckill:stock:{activityId}` 库存键懒初始化并扣减，`flashmall:seckill:users:{activityId}` 哈希记录每人已占数量并校验限购；Redis 异常时降级数据库。
+  - 数据库兜底：`seckill_activities.claimed_count + 数量 <= total_quantity` 条件递增；`seckill_user_quotas` 通过 `INSERT IGNORE` + `used_quantity + 数量 <= limit` 条件递增防超买；`seckill_orders` 记录预占，任一步失败补偿 Redis 占位并回滚事务。
+  - 下单同时沿用现有商品库存 Redis 预扣与数据库扣减，秒杀商品与普通订单共享真实库存；秒杀下单不会清空用户购物车中的同商品。
+  - RabbitMQ 异步落库成功后 `seckill_orders` 关联订单并置为 `CONFIRMED`；提交失败、异步落库失败、用户取消或 30 分钟超时取消时在事务内释放名额（状态 `RELEASED`、扣减 `claimed_count` 与用户配额，提交后释放 Redis 占位）；支付成功沿用正常支付/销量累计流程，名额保持占用。
+- **接口**：
+  - 公开 `GET /api/seckill/activities`、`GET /api/seckill/activities/{id}`：返回活动、商品、原价、秒杀价、每人限购、起止时间与展示状态（`UPCOMING/RUNNING/SOLD_OUT/ENDED`），不返回总数量、已抢数量与库存。
+  - 管理员 `GET/POST /api/admin/seckill/activities`、`PUT /api/admin/seckill/activities/{id}`、`PATCH /api/admin/seckill/activities/{id}/status`；
+  - `POST /api/orders` 新增可选 `seckillId`（一次仅允许一件秒杀商品，数量需在每人限购内）。
+- **前端页面**：
+  - 顶部导航新增「秒杀」入口，新增 `/seckill` 限时秒杀专区：活动主视觉、进行中/即将开始/已抢光状态与倒计时、秒杀价与原价对比、每人限购说明、立即抢购（未登录先登录并回跳结算页），不展示内部库存/限量剩余数量。
+  - `/checkout` 支持秒杀结算模式（`?seckillId=&quantity=`）：展示秒杀商品、秒杀价与原价、限购说明，复用地址、优惠券与金额试算；活动未开始/已抢光/已结束/自有店铺商品会显示不可提交原因；提交订单携带 `seckillId`。
+  - `/orders/:id` 订单详情在订单信息中展示秒杀活动名称。
+  - `/admin/seckill` 后台秒杀活动管理：状态/关键字筛选、分页、新建/编辑弹窗（商品选择、秒杀价、秒杀数量、每人限购、活动时间、说明与校验）、启停切换、限量/已抢/限购数据展示。
+- **验证**：新增 `SeckillIntegrationTest` 4 个集成测试（管理端校验与公开视图不泄露内部数量、秒杀价下单/叠加优惠券/每人限购/取消返还/不影响购物车、5 人并发抢 2 件恰好 2 单且库存准确、取消与超时取消释放名额）。
+
 ## 首期 MVP 范围
 
 - 用户：注册 / 登录、商品分类与列表、商品详情、购物车
@@ -199,7 +221,7 @@ docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=10000 /scri
 docker run --rm -v "${PWD}\bench\k6:/scripts" grafana/k6 run -e RATE=2000 /scripts/order-submit.js
 ```
 
-当前自动化测试：后端 `mvn -B -ntp test` 共 30 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏、评价回复与看板聚合、多卖家创建与商品/评价隔离、买卖聊天与 STOMP 鉴权、运营内容 CRUD 与公开生效窗口、通知中心订单/评价/离线聊天与已读联动、统一账号与开店申请审核/驳回重提、热搜榜 Redis 统计与静态兜底、个性化商品推荐关键词加权、优惠券并发领取/结算试算与下单锁券核销返还联动），全部通过。
+当前自动化测试：后端 `mvn -B -ntp test` 共 34 个测试（权限/目录、商品排序筛选与销量累计、交易生命周期、超时取消、并发不超卖、幂等、缓存一致性、滑动窗口限流、Prometheus 抓取、用户中心资料/密码/地址簿/收藏、评价回复与看板聚合、多卖家创建与商品/评价隔离、买卖聊天与 STOMP 鉴权、运营内容 CRUD 与公开生效窗口、通知中心订单/评价/离线聊天与已读联动、统一账号与开店申请审核/驳回重提、热搜榜 Redis 统计与静态兜底、个性化商品推荐关键词加权、优惠券并发领取/结算试算与下单锁券核销返还联动、秒杀管理校验/限购并发/订单价格与名额释放），全部通过。
 
 ## 云服务器部署（当前 4C8G）与本地监控
 

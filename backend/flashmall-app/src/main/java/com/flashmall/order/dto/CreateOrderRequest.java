@@ -21,5 +21,6 @@ public record CreateOrderRequest(
         @NotBlank(message = "收货地址不能为空")
         @Size(max = 255, message = "收货地址不能超过 255 个字符")
         String receiverAddress,
-        Long userCouponId) {
+        Long userCouponId,
+        Long seckillId) {
 }

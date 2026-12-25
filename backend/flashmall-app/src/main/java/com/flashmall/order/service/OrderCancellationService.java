@@ -13,6 +13,7 @@ import com.flashmall.order.mapper.OrderMapper;
 import com.flashmall.order.vo.OrderView;
 import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.product.service.StockService;
+import com.flashmall.seckill.service.SeckillService;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -31,11 +32,12 @@ public class OrderCancellationService {
     private final StockService stockService;
     private final NotificationService notificationService;
     private final CouponService couponService;
+    private final SeckillService seckillService;
 
     public OrderCancellationService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                                     InventoryMapper inventoryMapper, OrderQueryService orderQueryService,
                                     StockService stockService, NotificationService notificationService,
-                                    CouponService couponService) {
+                                    CouponService couponService, SeckillService seckillService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.inventoryMapper = inventoryMapper;
@@ -43,6 +45,7 @@ public class OrderCancellationService {
         this.stockService = stockService;
         this.notificationService = notificationService;
         this.couponService = couponService;
+        this.seckillService = seckillService;
     }
 
     @Transactional
@@ -99,6 +102,9 @@ public class OrderCancellationService {
         }
         if (order.getUserCouponId() != null) {
             couponService.releaseOnCancel(order.getUserCouponId(), orderId, now);
+        }
+        if (order.getSeckillActivityId() != null) {
+            seckillService.releaseByOrderNo(order.getOrderNo());
         }
         notificationService.notifyOrderCancelled(order.getUserId(), orderId, order.getOrderNo(),
                 REASON_TIMEOUT.equals(reason));
