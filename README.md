@@ -1,66 +1,93 @@
 # FlashMall
 
-高并发电商系统（学习与作品集项目）：Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + Element Plus。
+高并发全栈电商系统（学习与作品集项目）：**Java 21 + Spring Boot 3.5 + MySQL 8 + Redis 7 + RabbitMQ + Vue 3 + TypeScript + Element Plus**。
 
 ## 项目简介
 
-FlashMall 是一套面向个人用户的轻量级电商系统，覆盖「浏览商品 → 购物车 → 下单支付 → 履约收货 → 评价互动」完整交易链路，同时支持多卖家店铺经营、统一账号与卖家资格申请、实时聊天、站内通知、运营内容配置和平台管理后台。
+FlashMall 是一套面向个人用户的轻量级电商系统，覆盖「浏览商品 → 购物车 → 下单支付 → 履约收货 → 评价互动」完整交易链路，同时支持多卖家店铺经营、统一账号与卖家资格申请、限时秒杀、优惠券活动、实时聊天、站内通知、运营内容配置和平台管理后台。
 
-- 在线演示：<http://47.115.218.199>（4C8G 阿里云服务器，nginx 80 提供前端静态站点并反代 `/api`、`/actuator`；HTTP 演示地址，后续可绑定域名并配置 HTTPS）
-- 演示数据：5 个分类、6 个卖家店铺、22 个在售商品，商品图位于 `frontend/public/demo-products/`（本地与云端共用，见 [docs/demo-images.md](docs/demo-images.md)）
-- 管理员密码等敏感配置保存在云端 `/opt/flashmall/flashmall.env`，不提交到仓库
+- **在线演示**：<http://47.115.218.199>（4C8G 阿里云服务器；nginx 80 提供前端静态站点并反代 `/api`、`/ws`、`/actuator`；当前为 HTTP 演示地址）
+- **演示数据**：5 个分类、6 个卖家店铺、22 个在售商品、2 场限时秒杀、3 张年终活动优惠券；商品图位于 `frontend/public/demo-products/`（本地与云端共用，见 [docs/demo-images.md](docs/demo-images.md)）
+- **配置安全**：管理员密码、JWT 密钥等敏感配置保存在云端 `/opt/flashmall/flashmall.env`，不提交到仓库
 
 ## 核心功能
 
-- **商城前台**：首页 Banner 运营位、热销榜 Top3、结合最近搜索与热搜词的个性化推荐流；独立商品分类页、搜索结果页、销量榜页；商品详情、购物车、结算、订单、评价、收藏与收货地址簿
-- **统一账号与卖家资格**：统一 `/login` 登录入口；所有账号均可购物，卖家保留完整买家能力；买家可在线提交开店申请，管理员审核通过后开通卖家后台
-- **多卖家经营后台**：`/seller` 下按店铺隔离商品管理、库存调整、评价回复、买家聊天与消息通知
-- **实时聊天与通知**：WebSocket + STOMP 实时聊天、离线消息合并提醒、订单/评价/聊天/开店申请站内通知中心
-- **运营内容**：后台配置首页 Banner、顶部公告与欢迎弹窗，支持生效时间、排序与启停
-- **平台管理后台**：数据看板、订单发货、商品/分类管理、评价管理、卖家与开店申请审核、内容运营
+### 商城前台
+- **首页**：动态 Banner 轮播、顶部公告条（支持跳转活动页、当天关闭）、热销榜 Top3、结合本地搜索记录与热搜词的个性化推荐流
+- **导购与搜索**：独立商品分类页、搜索结果页、销量榜；搜索框支持最近搜索与双列热搜榜（Redis 热门统计，不暴露搜索次数）
+- **限时秒杀** `/seckill`：活动倒计时、秒杀价/原价对比、每人限购说明、立即抢购；不展示库存与内部数量
+- **年终好物节** `/campaign/year-end`：满减券与无门槛券领取、活动精选好物、分类与销量榜入口
+- **商品详情**：秒杀活动卡片、活动优惠券概要、加购/立即购买、收藏、联系卖家、公开评价与商家回复
+- **交易闭环**：购物车、结算（地址簿联动、新地址自动保存、优惠券选择与实付试算、秒杀结算）、模拟支付、取消/超时关闭、确认收货、评价、再次购买
+- **个人中心**：个人资料与密码、收货地址簿、我的收藏、我的优惠券、卖家资格申请
+- **顶部导航**：横向三栏布局——左侧品牌与商城浏览导航、中间搜索框、右侧头像菜单；订单、购物车、聊天、通知与未读/数量提醒统一收在头像菜单中
+
+### 统一账号与权限边界
+- 统一 `/login` 登录入口，角色分为 `USER`（买家）、`SELLER`（卖家，保留完整买家能力）、`ADMIN`（平台管理员）
+- 买家可在线申请开店，管理员审核通过后开通卖家后台
+- **管理员权限边界**：仅保留平台管理后台与商城浏览页面，无卖家后台/卖家资格；购物车、下单、收藏、聊天等买家操作对管理员隐藏或拦截
+
+### 卖家后台（仅 `SELLER`）
+- 按店铺隔离：商品管理（新增默认下架、编辑、库存调整、直接上下架）、评价回复、买家聊天、消息通知
+
+### 平台管理后台（仅 `ADMIN`）
+- 数据看板（销售趋势、订单状态、热销 Top5、评价概况）、订单管理与发货、商品/分类管理、评价回复管理、卖家管理与开店审核
+- 运营内容：Banner / 公告 / 欢迎弹窗（预留）、优惠券管理、限时秒杀活动管理
+
+### 实时互动与通知
+- WebSocket + STOMP 买卖双方实时聊天，消息先落库后推送，支持未读/已读与离线消息通知
+- 站内通知中心：支付、发货、取消、收货、评价、回复、聊天离线消息、卖家申请审核等事件通知
 
 ## 技术栈
 
 | 层 | 选型 |
 |---|---|
 | 后端 | Java 21、Spring Boot 3.5.16、Maven 多模块 |
-| 数据库 | MySQL 8.0 + Flyway |
+| 数据库 | MySQL 8.0 + Flyway（V1–V11 迁移） |
 | 持久层 | MyBatis-Plus 3.5.19 |
-| 缓存 / 库存 | Caffeine 本地 L1 + Redis 7 L2 商品/分类缓存；Lua 原子预扣库存，数据库条件更新兜底 |
-| 消息队列 | RabbitMQ（异步下单削峰、publisher confirm、批量消费、30 分钟超时取消） |
+| 缓存 / 库存 | Caffeine 本地 L1 + Redis 7 L2 商品/分类缓存；Redis + Lua 库存预扣与数据库条件更新兜底 |
+| 消息队列 | RabbitMQ（异步下单削峰、publisher confirm、批量消费、TTL + 死信队列超时取消） |
 | 限流 / 幂等 | Redis 滑动窗口限流（ZSET + Lua）；`Idempotency-Key` 下单幂等 |
-| 实时通信 | WebSocket + STOMP |
-| 监控 | Spring Boot Actuator + Micrometer + Prometheus |
-| 鉴权 | Spring Security 6 + JWT + Redis |
+| 实时通信 | WebSocket + STOMP（JWT 鉴权） |
+| 监控 | Spring Boot Actuator + Micrometer + Prometheus + Grafana |
+| 鉴权 | Spring Security 6 + JWT Access/Refresh Token + Redis 黑名单 |
 | 前端 | Vue 3 + Vite + TypeScript + Element Plus + Vue Router + Pinia + Axios |
 
 ## 核心设计
 
-- **高并发读**：商品详情/列表/分类采用 Caffeine L1 + Redis L2 两级缓存，全局版本键失效 + TTL 抖动 + 空值缓存 + 分段锁防击穿
-- **库存与下单**：Redis + Lua 原子预扣库存，RabbitMQ 批量异步落库，数据库条件更新作为防超卖最终兜底；取消订单与超时取消幂等回补库存
-- **幂等与限流**：下单支持 `Idempotency-Key`；认证与下单接口使用 Redis 滑动窗口限流
+- **高并发读**：商品详情/列表/分类采用 Caffeine L1 + Redis L2 两级缓存，全局版本键失效 + TTL 抖动 + 空值缓存 + JVM 分段锁防击穿
+- **库存与下单**：Redis + Lua 原子预扣库存，RabbitMQ 批量异步落库，数据库条件更新作为防超卖最终兜底；取消/超时取消幂等回补库存
+- **幂等与限流**：下单支持 `Idempotency-Key`；认证与下单接口使用 Redis 滑动窗口限流，超限返回 429
+- **优惠券**：Redis Lua 防超发与限领 + 数据库条件更新/唯一索引兜底；状态机 `UNUSED → LOCKED → USED`，取消/超时/失败自动释放
+- **限时秒杀**：Redis Lua 原子校验名额与每人限购 + 数据库配额表兜底；下单预占、落库确认、取消/超时/失败释放，与普通订单共享真实商品库存
 - **可观测性**：暴露 Prometheus 指标（HTTP、JVM、缓存、库存预扣、下单受理/落库、限流拒绝等），支持 Grafana 看板
-- **卖家与权限隔离**：商品、评价、聊天按店铺归属隔离；统一账号支持买家/卖家/管理员权限与卖家资格审核
+- **权限隔离**：多卖家商品/评价/聊天按店铺隔离；统一账号按角色收敛入口与接口权限
 
 ## 目录结构
 
 ```text
 flashmall/
 ├── backend/
-│   ├── flashmall-common/        # 通用返回体、错误码、业务异常
-│   └── flashmall-app/           # Spring Boot 启动与业务模块（按包分模块）
-├── frontend/                    # Vue 3 + Vite + TypeScript
-├── deploy/                      # 基础设施 Compose（MySQL/Redis/RabbitMQ）与 monitoring/ 本地 Prometheus+Grafana
-├── bench/                       # k6 压测脚本与本机基线结果
-├── docs/                        # 功能、配置、接口、推进记录、部署与决策文档
+│   ├── flashmall-common/          # 通用返回体、错误码、业务异常
+│   └── flashmall-app/             # Spring Boot 启动与业务模块（按包分模块）
+├── frontend/                      # Vue 3 + Vite + TypeScript 前端
+├── deploy/                        # 基础设施 Compose（MySQL/Redis/RabbitMQ）与 monitoring/ 本地监控
+├── bench/                         # k6 压测脚本与本机/云端基线结果
+├── docs/                          # 项目文档（入口：docs/README.md）
 └── README.md
 ```
 
 ## 本地启动
 
+### 环境要求
+- JDK 21+（当前开发使用 **BellSoft Liberica JDK 22**）
+- Maven 3.9+
+- Node.js 20+ 与 pnpm
+- Docker Desktop（用于 MySQL / Redis / RabbitMQ）
+
 ### 1. 基础设施（Docker）
 
-宿主机默认使用 `3307`（MySQL）、`6381`（Redis）、`5672/15672`（RabbitMQ），避免与本机已有服务冲突。
+宿主机默认端口：`3307`（MySQL）、`6381`（Redis）、`5672/15672`（RabbitMQ），避免与本机已有服务冲突。
 
 ```bash
 cd deploy
@@ -74,17 +101,16 @@ docker compose ps      # 三个服务均为 healthy 后继续
 ```powershell
 cd backend
 mvn -B -DskipTests package
-# 本机 PATH 默认 java 不是 21+ 时，直接调用 JAVA_HOME 下的 JDK
+# 如终端默认 java 不是 21+，显式使用 JAVA_HOME 下的 JDK 22
 & "$env:JAVA_HOME\bin\java.exe" -jar flashmall-app\target\flashmall-app-0.1.0-SNAPSHOT.jar
 ```
 
-Linux / macOS 或 PATH 已指向 JDK 21+ 时：`java -jar flashmall-app/target/flashmall-app-0.1.0-SNAPSHOT.jar`。
+Linux / macOS 或 PATH 已指向 JDK 21+：`java -jar flashmall-app/target/flashmall-app-0.1.0-SNAPSHOT.jar`。
 
-- 后端默认端口：`18080`（可用 `SERVER_PORT` 修改）
-- 健康接口：<http://localhost:18080/api/health>
+- 后端默认端口：`18080`（`SERVER_PORT` 可覆盖）
+- 健康检查：<http://localhost:18080/api/health>
 - Actuator：<http://localhost:18080/actuator/health>
-
-数据库连接、JWT、订单、缓存、限流等环境变量见 [docs/configuration.md](docs/configuration.md)。
+- 环境变量与 Flyway 迁移见 [docs/configuration.md](docs/configuration.md)
 
 ### 3. 前端
 
@@ -94,7 +120,7 @@ pnpm install
 pnpm dev
 ```
 
-打开 <http://localhost:5173> 即可使用商城前台。开发服务器已配置 `/api` 代理到 `http://localhost:18080`、`/ws` WebSocket 代理到 `ws://localhost:18080`，需先启动后端和 Docker 基础设施。
+打开 <http://localhost:5173>。Vite 已配置 `/api` 代理到 `http://localhost:18080`、`/ws` 代理到 `ws://localhost:18080`，请先启动基础设施与后端。
 
 ## 演示账号
 
@@ -103,20 +129,20 @@ pnpm dev
 | 角色 | 账号 | 密码 |
 |---|---|---|
 | 平台管理员 | `admin` | `admin123` |
-| 默认卖家 | `seller` | `seller123` |
-| 其他演示卖家 | `seller2` / `seller_lifestyle` / `seller_home` / `seller_style` / `seller_book` | `seller123` |
+| 默认卖家 | `seller` / `seller2` / `seller_lifestyle` / `seller_home` / `seller_style` / `seller_book` | `seller123` |
 | 示例买家 | `chatbuyer_2ft517` | `pass1234` |
 
-买家可在 `/register` 自行注册，并在个人中心 `/account/seller-application` 提交开店申请；卖家账号同样可在商城购物。
+买家可在 `/register` 自行注册，并在个人中心 `/account/seller-application` 提交开店申请；卖家账号同样可在商城购物。管理员账号仅用于管理后台与商城浏览。
 
 ## 文档导航
 
-- [docs/features.md](docs/features.md)：页面与功能清单
-- [docs/configuration.md](docs/configuration.md)：环境变量与 Flyway 迁移说明
-- [docs/api.md](docs/api.md)：接口一览、订单状态与库存/缓存/限流规则
-- [docs/progress.md](docs/progress.md)：项目推进记录、验证与运行状态
+- [docs/README.md](docs/README.md)：文档总览、阅读路径与维护约定
+- [docs/features.md](docs/features.md)：页面清单、角色权限矩阵与功能说明
+- [docs/api.md](docs/api.md)：接口约定、分模块接口一览与订单/缓存/限流规则
+- [docs/configuration.md](docs/configuration.md)：环境变量、端口与 Flyway 迁移说明
+- [docs/progress.md](docs/progress.md)：里程碑推进、验证与当前运行状态
 - [docs/decisions.md](docs/decisions.md)：技术决策与问题复盘
 - [docs/demo-images.md](docs/demo-images.md)：演示图片说明与来源
 - [docs/deployment-4c8g.md](docs/deployment-4c8g.md) / [docs/deployment-2c4g.md](docs/deployment-2c4g.md)：云服务器部署说明
 - [bench/README.md](bench/README.md)：压测基线与优化记录
-- [deploy/monitoring/README.md](deploy/monitoring/README.md)：Prometheus/Grafana 本地监控
+- [deploy/monitoring/README.md](deploy/monitoring/README.md)：Prometheus / Grafana 本地监控

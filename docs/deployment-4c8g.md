@@ -88,6 +88,9 @@ java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
 | 评价回复与看板（M9） | 2026-12-25 升级后端 jar 与前端 dist，Flyway 自动执行 V5 为 `reviews` 增加 `reply_content`、`replied_at`、`replied_by`（外键关联用户）；云端只读验证 `/api/admin/dashboard/overview` 鉴权与聚合返回、评价回复接口 404 校验、后台新资源上线 |
 | 多卖家与聊天（M10） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V6 创建 `shops`、`chat_conversations`、`chat_messages` 并为 `products` 增加 `shop_id`；`/opt/flashmall/flashmall.env` 增加 `SELLER_*` 变量预置默认卖家 `seller`；12 个演示商品归属「闪电优选店」；nginx 新增 `/ws` WebSocket 反代；云端验证卖家/管理员权限、卖家商品 12 件、管理员卖家列表、公开商品店铺名及 STOMP 实际连接订阅成功 |
 | 通知与内容（M11） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V7 创建 `notifications`、`site_contents` 并预置 3 个 Banner/1 条公告/1 个欢迎弹窗；云端无需新增 nginx 规则；验证公开运营内容、管理员内容管理接口、通知接口鉴权与 SPA 新资源上线 |
+| 统一账号与场景导购（M12/M13） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V8 执行 `seller_applications`；完成统一登录、卖家申请审核、首页发现页、分类/搜索/销量榜页面与 6 店铺 22 商品演示数据同步 |
+| 优惠券与年终好物节（M14） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V9/V10 创建优惠券与用户券表、订单优惠字段，更新年终公告链接并预置 3 张活动券；验证活动券接口不泄露发行量/已领数量、管理员优惠券分页与活动页资源上线 |
+| 限时秒杀与体验优化（M15+） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V11 创建秒杀活动/用户配额/秒杀订单表并预置 2 场秒杀；上线订阅式头像菜单徽标（聊天/通知/购物车/未处理订单）、简洁登录注册、管理员权限边界、商品详情活动信息、结算地址自动保存、三栏顶部导航与窄屏修复；云端核对健康检查 UP 与最新入口资源 |
 | Swap | 创建 2G `/swapfile` 并写入 `/etc/fstab` |
 | 监控/压测 | 本地电脑运行 Prometheus/Grafana；k6 同时在本地经 SSH 隧道及临时上传到云端本机两种方式复测，测试后已清理临时 k6 与压测数据 |
 
