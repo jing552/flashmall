@@ -8,8 +8,24 @@ export interface LoginPayload {
 
 export interface RegisterPayload {
   username: string
+  phone: string
+  smsCode: string
   password: string
   nickname?: string
+}
+
+export interface SmsCodeResponse {
+  expiresIn: number
+  resendAfter: number
+  demoCode: string
+}
+
+export function sendSmsCodeApi(phone: string): Promise<SmsCodeResponse> {
+  return apiRequest<SmsCodeResponse>({
+    url: '/auth/sms-code',
+    method: 'post',
+    data: { phone },
+  })
 }
 
 export function loginApi(data: LoginPayload): Promise<AuthResponse> {

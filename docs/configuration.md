@@ -42,8 +42,11 @@
 | `JWT_SECRET` | `flashmall-dev-secret-change-me-0123456789abcdef` | HS256 签名密钥，部署时必须覆盖 |
 | `JWT_ACCESS_TTL` | `30m` | Access Token 有效期 |
 | `JWT_REFRESH_TTL` | `7d` | Refresh Token 有效期 |
+| `MOCK_SMS_CODE` | `111111` | 演示环境注册验证码固定值（不接短信服务商时返回/校验该值，后续接入真实短信可替换 `SmsCodeService` 发送实现） |
+| `SMS_CODE_TTL` | `5m` | 注册验证码有效期 |
+| `SMS_RESEND_INTERVAL` | `60s` | 同一手机号验证码重发冷却时间 |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_NICKNAME` | `admin` / `admin123` / `管理员` | 启动时若不存在则创建的管理员账号 |
-| `SELLER_USERNAME` / `SELLER_PASSWORD` | `seller` / `seller123` | 启动时创建的默认卖家账号（用户名留空可跳过） |
+| `SELLER_USERNAME` / `SELLER_PASSWORD` | `seller` / `seller123` | 启动时创建的默认卖家账号（登录账号留空可跳过） |
 | `SELLER_NICKNAME` / `SELLER_SHOP_NAME` | `闪电卖家` / `闪电优选店` | 默认卖家昵称与店铺名称 |
 
 ## 五、订单与消息队列
@@ -75,7 +78,7 @@
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-## 七、Flyway 迁移（V1–V12）
+## 七、Flyway 迁移（V1–V13）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -93,3 +96,4 @@
 | V10 | 年终好物节公告链接与演示优惠券 |
 | V11 | 秒杀活动、用户配额、秒杀订单表与订单秒杀字段 |
 | V12 | 多规格 SKU 表；老商品回填默认 SKU；购物车/订单/秒杀绑定 `sku_id` 并回填历史记录；库存按启用 SKU 汇总 |
+| V13 | 用户表新增 `phone` 字段与唯一索引（存量账号可为空，新注册账号必填手机号） |

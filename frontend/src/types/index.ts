@@ -14,6 +14,7 @@ export interface PageResult<T> {
 export interface UserInfo {
   id: number
   username: string
+  phone?: string
   nickname: string
   role: string
   shopId?: number
@@ -177,6 +178,7 @@ export interface ProductReviewsView {
 export interface UserProfile {
   id: number
   username: string
+  phone?: string
   nickname: string
   role: string
   createdAt?: string

@@ -82,22 +82,27 @@ class CoreApiIntegrationTest extends ApiTestSupport {
     @Test
     void authLifecycleWorks() throws Exception {
         String username = uniqueUsername();
+        String phone = uniquePhone();
+        sendRegisterSmsCode(phone);
         JsonNode registered = expectOk(post("/api/auth/register"), null, Map.of(
                 "username", username,
+                "phone", phone,
+                "smsCode", "111111",
                 "password", "pass1234",
                 "nickname", "测试用户"), 200).get("data");
         assertThat(registered.get("username").asText()).isEqualTo(username);
+        assertThat(registered.get("phone").asText()).isEqualTo(phone);
         assertThat(registered.get("nickname").asText()).isEqualTo("测试用户");
         assertThat(registered.get("role").asText()).isEqualTo("USER");
         assertThat(registered.has("passwordHash")).isFalse();
 
-        expectError(post("/api/auth/register"), null, 409, 40900, "用户名已被注册",
-                Map.of("username", username, "password", "pass1234"));
-        expectError(post("/api/auth/register"), null, 400, 40000, "用户名长度需为 3-30 个字符",
-                Map.of("username", "ab", "password", "pass1234"));
+        expectError(post("/api/auth/register"), null, 409, 40900, "该账号已被注册，请直接登录或更换账号",
+                Map.of("username", username, "phone", uniquePhone(), "smsCode", "111111", "password", "pass1234"));
+        expectError(post("/api/auth/register"), null, 400, 40000, "账号长度需为 3-30 个字符",
+                Map.of("username", "ab", "phone", uniquePhone(), "smsCode", "111111", "password", "pass1234"));
         expectError(post("/api/auth/register"), null, 400, 40000, "密码长度需为 6-64 个字符",
-                Map.of("username", uniqueUsername(), "password", "123"));
-        expectError(post("/api/auth/login"), null, 401, 40100, "用户名或密码错误",
+                Map.of("username", uniqueUsername(), "phone", uniquePhone(), "smsCode", "111111", "password", "123"));
+        expectError(post("/api/auth/login"), null, 401, 40100, "账号或密码错误，请检查后重试",
                 Map.of("username", username, "password", "wrong-password"));
 
         JsonNode loginData = login(username, "pass1234");
@@ -123,6 +128,58 @@ class CoreApiIntegrationTest extends ApiTestSupport {
         expectError(get("/api/auth/me"), newAccessToken, 401, 40100, "未登录或登录已过期");
         expectError(post("/api/auth/refresh"), null, 401, 40100, "刷新令牌无效或已过期",
                 Map.of("refreshToken", newRefreshToken));
+    }
+
+    @Test
+    void phoneRegistrationAndLoginWork() throws Exception {
+        String username = uniqueUsername();
+        String phone = uniquePhone();
+
+        expectError(post("/api/auth/sms-code"), null, 400, 40000, "请输入正确的 11 位手机号",
+                Map.of("phone", "12345"));
+        JsonNode sms = expectOk(post("/api/auth/sms-code"), null, Map.of("phone", phone), 200).get("data");
+        assertThat(sms.get("demoCode").asText()).isEqualTo("111111");
+        assertThat(sms.get("expiresIn").asInt()).isGreaterThan(0);
+        assertThat(sms.get("resendAfter").asInt()).isGreaterThan(0);
+        JsonNode resend = perform(post("/api/auth/sms-code"), null, Map.of("phone", phone), 429);
+        assertThat(resend.get("code").asInt()).isEqualTo(42900);
+        assertThat(resend.get("message").asText()).contains("验证码发送过于频繁，请");
+
+        expectError(post("/api/auth/register"), null, 400, 40000, "验证码不能为空",
+                Map.of("username", username, "phone", phone, "password", "pass1234"));
+        expectError(post("/api/auth/register"), null, 400, 40000, "验证码不正确，请重新输入",
+                Map.of("username", username, "phone", phone, "smsCode", "000000", "password", "pass1234"));
+        JsonNode registered = expectOk(post("/api/auth/register"), null, Map.of(
+                "username", username,
+                "phone", phone,
+                "smsCode", "111111",
+                "password", "pass1234",
+                "nickname", "手机用户"), 200).get("data");
+        assertThat(registered.get("username").asText()).isEqualTo(username);
+        assertThat(registered.get("phone").asText()).isEqualTo(phone);
+        assertThat(registered.get("nickname").asText()).isEqualTo("手机用户");
+        assertThat(registered.get("role").asText()).isEqualTo("USER");
+
+        expectError(post("/api/auth/register"), null, 409, 40900, "该手机号已被注册，请直接登录或更换手机号",
+                Map.of("username", uniqueUsername(), "phone", phone, "smsCode", "111111", "password", "pass1234"));
+        expectError(post("/api/auth/register"), null, 409, 40900, "该账号已被使用，请更换账号",
+                Map.of("username", phone, "phone", uniquePhone(), "smsCode", "111111", "password", "pass1234"));
+        expectError(post("/api/auth/register"), null, 400, 40000, "验证码已失效，请重新获取",
+                Map.of("username", uniqueUsername(), "phone", uniquePhone(), "smsCode", "111111",
+                        "password", "pass1234"));
+        expectError(post("/api/auth/sms-code"), null, 409, 40900, "该手机号已被注册，请直接登录或更换手机号",
+                Map.of("phone", phone));
+
+        JsonNode byAccount = login(username, "pass1234");
+        JsonNode byPhone = login(phone, "pass1234");
+        assertThat(byPhone.get("user").get("id").asLong())
+                .isEqualTo(byAccount.get("user").get("id").asLong());
+        assertThat(byPhone.get("user").get("username").asText()).isEqualTo(username);
+        assertThat(byPhone.get("user").get("phone").asText()).isEqualTo(phone);
+        expectError(post("/api/auth/login"), null, 401, 40100, "账号或密码错误，请检查后重试",
+                Map.of("username", phone, "password", "wrong-password"));
+        expectError(post("/api/auth/login"), null, 400, 40000, "账号或手机号不能为空",
+                Map.of("username", " ", "password", "pass1234"));
     }
 
     @Test

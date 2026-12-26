@@ -75,13 +75,17 @@ class RateLimitIntegrationTest extends ApiTestSupport {
         String limitedIp = "10.99.0.1";
         Map<String, Object> badLogin = Map.of("username", "nobody", "password", "wrong-pass");
         for (int i = 0; i < 5; i++) {
-            expectError(withIp(post("/api/auth/login"), limitedIp), null, 401, 40100, "用户名或密码错误", badLogin);
+            expectError(withIp(post("/api/auth/login"), limitedIp), null, 401, 40100,
+                    "账号或密码错误，请检查后重试", badLogin);
         }
         expectError(withIp(post("/api/auth/login"), limitedIp), null, 429, 42900,
                 "登录/注册请求过于频繁，请稍后重试", badLogin);
         expectError(withIp(post("/api/auth/register"), limitedIp), null, 429, 42900,
-                "登录/注册请求过于频繁，请稍后重试", Map.of("username", uniqueUsername(), "password", "pass1234"));
-        expectError(withIp(post("/api/auth/login"), "10.99.0.2"), null, 401, 40100, "用户名或密码错误", badLogin);
+                "登录/注册请求过于频繁，请稍后重试",
+                Map.of("username", uniqueUsername(), "phone", uniquePhone(), "smsCode", "111111",
+                        "password", "pass1234"));
+        expectError(withIp(post("/api/auth/login"), "10.99.0.2"), null, 401, 40100,
+                "账号或密码错误，请检查后重试", badLogin);
     }
 
     @Test

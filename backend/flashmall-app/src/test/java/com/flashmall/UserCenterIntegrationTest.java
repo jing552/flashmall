@@ -89,7 +89,7 @@ class UserCenterIntegrationTest extends ApiTestSupport {
         expectOk(put("/api/user/password"), token,
                 Map.of("oldPassword", "pass1234", "newPassword", "newpass123"), 200);
 
-        expectError(post("/api/auth/login"), null, 401, 40100, "用户名或密码错误",
+        expectError(post("/api/auth/login"), null, 401, 40100, "账号或密码错误，请检查后重试",
                 Map.of("username", username, "password", "pass1234"));
         String newToken = loginToken(username, "newpass123");
         assertThat(okData(get("/api/user/profile"), newToken, null).get("nickname").asText())

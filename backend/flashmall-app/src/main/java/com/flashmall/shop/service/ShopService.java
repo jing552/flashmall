@@ -95,7 +95,10 @@ public class ShopService {
         String username = request.username().trim();
         String shopName = request.shopName().trim();
         if (userMapper.selectCount(Wrappers.<User>lambdaQuery().eq(User::getUsername, username)) > 0) {
-            throw new BusinessException(ErrorCode.CONFLICT, "用户名已被注册");
+            throw new BusinessException(ErrorCode.CONFLICT, "该账号已被注册，请直接登录或更换账号");
+        }
+        if (userMapper.selectCount(Wrappers.<User>lambdaQuery().eq(User::getPhone, username)) > 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该账号已被使用，请更换账号");
         }
         if (shopMapper.selectCount(Wrappers.<Shop>lambdaQuery().eq(Shop::getName, shopName)) > 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "店铺名称已存在");
@@ -113,7 +116,7 @@ public class ShopService {
         try {
             userMapper.insert(seller);
         } catch (DuplicateKeyException ex) {
-            throw new BusinessException(ErrorCode.CONFLICT, "用户名已被注册");
+            throw new BusinessException(ErrorCode.CONFLICT, "该账号已被注册，请直接登录或更换账号");
         }
 
         String description = request.description() == null ? "" : request.description().trim();

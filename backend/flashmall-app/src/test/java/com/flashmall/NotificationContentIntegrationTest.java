@@ -186,8 +186,11 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
         String adminToken = adminToken();
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String buyerUsername = "notify_buyer_" + suffix;
+        String buyerPhone = uniquePhone();
+        sendRegisterSmsCode(buyerPhone);
         JsonNode buyerLogin = expectOk(post("/api/auth/register"), null,
-                Map.of("username", buyerUsername, "password", "pass1234", "nickname", "通知买家"), 200)
+                Map.of("username", buyerUsername, "phone", buyerPhone, "smsCode", "111111",
+                        "password", "pass1234", "nickname", "通知买家"), 200)
                 .get("data");
         long buyerId = buyerLogin.get("id").asLong();
         JsonNode buyerAuth = login(buyerUsername, "pass1234");

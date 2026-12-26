@@ -243,10 +243,10 @@ const form = reactive({
 
 const rules: FormRules = {
   username: [
-    { required: true, message: '请输入卖家登录用户名', trigger: 'blur' },
+    { required: true, message: '请输入卖家登录账号', trigger: 'blur' },
     {
       pattern: /^[A-Za-z0-9_]{3,30}$/,
-      message: '用户名需为 3-30 位字母、数字或下划线',
+      message: '登录账号需为 3-30 位字母、数字或下划线',
       trigger: 'blur',
     },
   ],
@@ -440,7 +440,7 @@ async function submitCreate() {
             <el-form-item label="关键字">
               <el-input
                 v-model="keyword"
-                placeholder="卖家用户名 / 昵称"
+                placeholder="卖家账号 / 昵称"
                 clearable
                 style="width: 220px"
                 @keyup.enter="handleSearch"
@@ -530,7 +530,7 @@ async function submitCreate() {
         创建后将同时生成卖家登录账号与所属店铺；卖家使用统一登录入口登录，可管理自己店铺的商品、评价与聊天消息，也可以继续在商城购物。
       </div>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="92px" @submit.prevent>
-        <el-form-item label="登录用户名" prop="username">
+        <el-form-item label="登录账号" prop="username">
           <el-input v-model="form.username" maxlength="30" placeholder="3-30 位字母、数字或下划线" />
         </el-form-item>
         <el-form-item label="初始密码" prop="password">
@@ -543,7 +543,7 @@ async function submitCreate() {
           />
         </el-form-item>
         <el-form-item label="卖家昵称" prop="nickname">
-          <el-input v-model="form.nickname" maxlength="50" placeholder="选填，默认与用户名相同" />
+          <el-input v-model="form.nickname" maxlength="50" placeholder="选填，默认与账号相同" />
         </el-form-item>
         <el-form-item label="店铺名称" prop="shopName">
           <el-input v-model="form.shopName" maxlength="50" show-word-limit placeholder="例如：闪电优选店" />

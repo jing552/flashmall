@@ -128,7 +128,7 @@ class SellerChatIntegrationTest extends ApiTestSupport {
         assertThat(seller1.get("status").asText()).isEqualTo("ACTIVE");
         assertThat(seller1.get("productCount").asLong()).isZero();
 
-        expectError(post("/api/admin/sellers"), adminToken, 409, 40900, "用户名已被注册",
+        expectError(post("/api/admin/sellers"), adminToken, 409, 40900, "该账号已被注册，请直接登录或更换账号",
                 sellerBody(seller1Username, "另一个店铺-" + suffix));
         expectError(post("/api/admin/sellers"), adminToken, 409, 40900, "店铺名称已存在",
                 sellerBody("another_" + suffix, shop1Name));

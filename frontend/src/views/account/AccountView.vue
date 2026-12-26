@@ -14,7 +14,7 @@ const roleLabel = computed(() => {
 })
 
 const allMenus = [
-  { name: 'account-profile', label: '个人资料', icon: '👤', desc: '昵称与登录密码', buyerOnly: false },
+  { name: 'account-profile', label: '个人资料', icon: '👤', desc: '账号、昵称与登录密码', buyerOnly: false },
   { name: 'account-addresses', label: '收货地址', icon: '📍', desc: '常用收货信息', buyerOnly: true },
   { name: 'account-favorites', label: '我的收藏', icon: '❤️', desc: '心愿单商品', buyerOnly: true },
   { name: 'account-coupons', label: '我的优惠券', icon: '🎟️', desc: '查看可用与历史优惠券', buyerOnly: true },

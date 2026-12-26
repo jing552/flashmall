@@ -69,6 +69,10 @@ flashmall:
     secret: ${JWT_SECRET:flashmall-dev-secret-change-me-0123456789abcdef}
     access-token-ttl: ${JWT_ACCESS_TTL:30m}
     refresh-token-ttl: ${JWT_REFRESH_TTL:7d}
+  auth:
+    mock-sms-code: ${MOCK_SMS_CODE:111111}
+    sms-code-ttl: ${SMS_CODE_TTL:5m}
+    sms-resend-interval: ${SMS_RESEND_INTERVAL:60s}
   admin:
     username: ${ADMIN_USERNAME:admin}
     password: ${ADMIN_PASSWORD:admin123}

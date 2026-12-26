@@ -39,7 +39,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
     private static final String KEY_PREFIX = "flashmall:ratelimit:";
     private static final Set<String> AUTH_PATHS = Set.of(
-            "/api/auth/login", "/api/auth/register", "/api/auth/refresh");
+            "/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/auth/sms-code");
     private static final String ORDER_PATH = "/api/orders";
 
     /**

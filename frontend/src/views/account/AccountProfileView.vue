@@ -135,7 +135,11 @@ async function savePassword() {
               <h2>{{ profile.nickname }}</h2>
               <span class="role-tag">{{ roleLabel }}</span>
             </div>
-            <p>用户名：{{ profile.username }}<span v-if="profile.createdAt"> · 注册时间：{{ formatDateTime(profile.createdAt) }}</span></p>
+            <p>
+              账号：{{ profile.username }}
+              <span v-if="profile.phone"> · 手机号：{{ profile.phone }}</span>
+              <span v-if="profile.createdAt"> · 注册时间：{{ formatDateTime(profile.createdAt) }}</span>
+            </p>
           </div>
         </div>
 

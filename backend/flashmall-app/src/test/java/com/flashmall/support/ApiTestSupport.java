@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -27,9 +28,20 @@ public abstract class ApiTestSupport {
 
     protected String registerUser() throws Exception {
         String username = uniqueUsername();
+        String phone = uniquePhone();
+        sendRegisterSmsCode(phone);
         expectOk(post("/api/auth/register"), null,
-                Map.of("username", username, "password", "pass1234"), 200);
+                Map.of("username", username, "phone", phone, "smsCode", "111111",
+                        "password", "pass1234"), 200);
         return username;
+    }
+
+    protected String uniquePhone() {
+        return "13" + String.format("%09d", ThreadLocalRandom.current().nextInt(1_000_000_000));
+    }
+
+    protected void sendRegisterSmsCode(String phone) throws Exception {
+        expectOk(post("/api/auth/sms-code"), null, Map.of("phone", phone), 200);
     }
 
     protected JsonNode login(String username, String password) throws Exception {

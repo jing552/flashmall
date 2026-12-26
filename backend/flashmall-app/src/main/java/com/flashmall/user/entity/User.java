@@ -11,6 +11,7 @@ public class User {
     @TableId(type = IdType.AUTO)
     private Long id;
     private String username;
+    private String phone;
     private String passwordHash;
     private String nickname;
     private String role;
@@ -31,6 +32,14 @@ public class User {
 
     public void setUsername(String username) {
         this.username = username;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
     }
 
     public String getPasswordHash() {

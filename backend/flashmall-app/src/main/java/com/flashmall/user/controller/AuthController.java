@@ -5,9 +5,12 @@ import com.flashmall.user.dto.LoginRequest;
 import com.flashmall.user.dto.LogoutRequest;
 import com.flashmall.user.dto.RefreshTokenRequest;
 import com.flashmall.user.dto.RegisterRequest;
+import com.flashmall.user.dto.SmsCodeRequest;
 import com.flashmall.user.security.AuthenticatedUser;
 import com.flashmall.user.service.AuthService;
+import com.flashmall.user.service.SmsCodeService;
 import com.flashmall.user.vo.AuthResponse;
+import com.flashmall.user.vo.SmsCodeView;
 import com.flashmall.user.vo.UserView;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,9 +25,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final SmsCodeService smsCodeService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, SmsCodeService smsCodeService) {
         this.authService = authService;
+        this.smsCodeService = smsCodeService;
+    }
+
+    @PostMapping("/sms-code")
+    public ApiResponse<SmsCodeView> sendSmsCode(@Valid @RequestBody SmsCodeRequest request) {
+        return ApiResponse.ok(smsCodeService.sendRegisterCode(request.phone()));
     }
 
     @PostMapping("/register")

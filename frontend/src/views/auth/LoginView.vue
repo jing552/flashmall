@@ -17,7 +17,7 @@ const form = reactive({
 const loading = ref(false)
 
 const rules: FormRules = {
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
+  username: [{ required: true, message: '请输入账号或手机号', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
 }
 
@@ -69,7 +69,7 @@ async function submit() {
     ElMessage.success('登录成功')
     await router.replace(resolveRedirect(role))
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '登录失败，请检查用户名或密码'))
+    ElMessage.error(getErrorMessage(error, '登录失败，请检查账号或密码'))
   } finally {
     loading.value = false
   }
@@ -90,13 +90,13 @@ async function submit() {
       </div>
 
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
-        <el-form-item label="用户名" prop="username">
+        <el-form-item label="账号 / 手机号" prop="username">
           <el-input
             v-model="form.username"
             size="large"
-            placeholder="请输入用户名"
+            placeholder="请输入账号或手机号"
             autocomplete="username"
-            maxlength="30"
+            maxlength="50"
           />
         </el-form-item>
         <el-form-item label="密码" prop="password">

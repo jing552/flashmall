@@ -14,12 +14,13 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | `/api/health` | 公开 | 健康检查 |
-| POST | `/api/auth/register` | 公开 | 注册买家账号（默认 `USER`） |
-| POST | `/api/auth/login` | 公开 | 登录，返回 access/refresh token 与用户信息（含角色、`shopId`） |
+| POST | `/api/auth/sms-code` | 公开 | 发送注册验证码：`{ phone }`；校验 11 位手机号格式与未注册，返回 `{ expiresIn, resendAfter, demoCode }`；当前演示通道不接第三方短信，验证码固定为 `111111`（可通过 `MOCK_SMS_CODE` 配置），Redis 保存 5 分钟、60 秒重发冷却，受认证接口限流 |
+| POST | `/api/auth/register` | 公开 | 注册买家账号（默认 `USER`）：`{ username, phone, smsCode, password, nickname? }`；`username` 为 3-30 位字母/数字/下划线账号，`phone` 为 11 位唯一手机号，`smsCode` 必须为已发送且未使用的验证码；账号与手机号不允许互相冲突；昵称选填，默认同账号 |
+| POST | `/api/auth/login` | 公开 | 登录：`{ username, password }`，其中 `username` 字段可填**账号或手机号**；返回 access/refresh token 与用户信息（含账号、手机号、角色、`shopId`） |
 | POST | `/api/auth/refresh` | 公开 | 轮换刷新令牌（旧 refresh token 立即失效） |
 | POST | `/api/auth/logout` | 登录 | access token 加入 Redis 黑名单并吊销 refresh token |
-| GET | `/api/auth/me` | 登录 | 当前用户信息 |
-| GET / PUT | `/api/user/profile` | 登录 | 查看个人资料（含注册时间）/ 修改昵称（1–50 字符） |
+| GET | `/api/auth/me` | 登录 | 当前用户信息（含账号与手机号） |
+| GET / PUT | `/api/user/profile` | 登录 | 查看个人资料（账号、手机号、昵称、注册时间）/ 修改昵称（1–50 字符） |
 | PUT | `/api/user/password` | 登录 | 修改密码（校验原密码；新密码 6–64 位且不能与原密码相同） |
 | GET / POST | `/api/user/addresses` | 登录 | 收货地址列表 / 新增地址（最多 20 个，首个自动默认） |
 | PUT / DELETE | `/api/user/addresses/{id}` | 登录（仅本人） | 编辑 / 删除地址（不存在或非本人返回 404） |
@@ -74,7 +75,7 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET / POST | `/api/seller/products` | 卖家 | 本店铺商品分页 / 新增商品（默认下架，归属当前卖家店铺）；请求体支持 `skus[{ specs, price, stock, imageUrl }]`，省略时按单个默认规格创建 |
-| GET / PUT | `/api/seller/products/{id}` | 卖家 | 查看 / 编辑自己店铺商品（跨店铺 404）；返回启用 SKU 列表；传入 `skus` 时按规格组合同步增改/停用旧规格 |
+| GET / PUT | `/api/seller/products/{id}` | 卖家 | 查看 / 编辑自己店铺商品（跨店铺 404）；返回启用 SKU 列表；传入 `skus` 时按规格组合同步增改/停用旧规格；无手机号（账号登录） |
 | PATCH | `/api/seller/products/{id}/status` | 卖家 | 自己店铺商品上下架（上架直接生效） |
 | GET / PUT | `/api/seller/products/{id}/inventory` | 卖家 | 查看 / 按汇总值调整商品总库存（兼容接口；差额分配到启用规格并同步汇总） |
 | PUT | `/api/seller/products/{id}/skus/{skuId}/inventory` | 卖家 | 调整指定启用规格的库存（`{ stock }`），返回该规格库存与商品总库存；跨店铺/已停用规格 404 |
@@ -148,6 +149,13 @@
 | GET | `/actuator/prometheus` | 公开 | Prometheus 抓取指标（HTTP/JVM/Redis/RabbitMQ + `flashmall_*` 自定义指标） |
 
 ## 订单状态、库存与核心规则
+
+### 账号、手机号与验证码规则（M17）
+
+- 用户表新增 `phone` 唯一字段；存量账号手机号为空，仍可使用原账号登录；新注册账号要求「账号 + 手机号」都必填，昵称选填（默认同账号）。
+- 账号与手机号互斥占用：账号不能与任何已有用户的手机号相同，手机号也不能与任何已有用户的账号相同，避免登录标识歧义；登录时先按账号查找，未命中再按手机号查找，并校验密码。
+- 注册验证码：`POST /api/auth/sms-code` 校验手机号格式为 `1[3-9]` 开头 11 位且未注册；同一手机号 60 秒内不可重复发送，验证码有效期 5 分钟，验证成功后立即从 Redis 消耗；演示环境不接短信服务商，固定返回/提示 `111111`，通过 `MOCK_SMS_CODE` 可配置（接入真实短信时替换 `SmsCodeService.sendRegisterCode` 的发送实现即可）。
+- 验证码接口与登录/注册/刷新共用按 IP 的认证限流桶；验证码错误返回 400「验证码不正确，请重新输入」，未发送或过期返回 400「验证码已失效，请重新获取」，频繁发送返回 429。
 
 ### 订单状态机
 
