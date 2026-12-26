@@ -540,7 +540,7 @@
   - `AdminCouponsView`：表单增加适用范围（全场/指定分类/指定商品/指定店铺 + 可筛选选择器，加载分类/商品/卖家店铺选项）、「可叠加使用」与「排除秒杀商品」复选框；列表展示范围、可叠加/不可叠加、排除秒杀标签；编辑回显并处理超出首 100 项的选项兜底。
   - `CheckoutView`：多选券 UI，按钮显示范围/可叠加标签/适用商品金额/不可用原因与预计抵扣；不可叠加券选中后替换其他券，可叠加券最多 3 张（超出 Warning 提示）；每次变更调用试算接口并同步逐张抵扣；摘要逐张列出券名与抵扣金额；提交传 `userCouponIds`；试算请求进行中禁用提交与券按钮。
   - `OrderDetailView` 显示「优惠券抵扣合计」与每张券名称/抵扣金额；`OrderListView` 订单卡片展示逐张券抵扣标签；`CampaignView`/`AccountCouponsView` 展示范围与叠加说明；`ProductDetailView` 活动券概要按当前商品分类/商品/店铺过滤适用的券。
-- **验证**：后端 `mvn -B -ntp test` 38 个测试通过（含 `CouponIntegrationTest` 4 个）；`pnpm build` 通过；本地 Flyway V14 成功，Edge CDP 端到端验证多券选择/替换/提交/订单详情逐张展示与后台配置回显，无控制台异常与 4xx/5xx 请求；部署云端后验证见 [progress.md](progress.md)。
+- **验证与部署**：后端 `mvn -B -ntp test` 38 个测试通过（含 `CouponIntegrationTest` 4 个）；`pnpm build` 通过；本地 Flyway V14 成功，Edge CDP 端到端验证多券选择/替换/提交/订单详情逐张展示与后台配置回显，无控制台异常与 4xx/5xx 请求。2026-12-26 18:04 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261226180429`）：Flyway V14 执行成功、健康 `UP`、新入口 `index-CbAzT0VI.js`；云端冒烟确认 43 个商品、3 张旧活动券默认全场不可叠加、新试算接口与旧结算接口正常、历史带券订单回填后返回逐张 `coupons[]`、SPA 路由与静态资源 200（详见 [progress.md](progress.md)）。
 
 ## 里程碑
 
