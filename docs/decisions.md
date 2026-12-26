@@ -550,7 +550,7 @@
 - **P1 多券失败与超时补偿测试**：`CouponIntegrationTest` 新增 3 个用例（共 7 个）：3 张 100 字券名叠加下单后等待支付超时自动取消，确认全部券释放回 `UNUSED`；模拟订单落库异常（`@MockitoSpyBean OrderPersistenceService` 抛错），确认消费失败补偿释放全部券并恢复 SKU 库存、提交状态返回 409；已领取券修改范围/叠加/排除秒杀返回 400，仅改说明/数量仍可保存，未领取券仍可改规则。
 - **P1/P2 后台远程搜索与规则锁定**：`AdminCouponsView` 的分类仍一次加载；商品与店铺选择器改为远程搜索（每次 50 条 + 关键字查询，保留已选编辑项兜底），不再受前 100 条限制；已被领取的券在编辑弹窗中锁定适用范围/叠加/秒杀控件并显示提示，后端 `CouponService.adminUpdate` 同步强制校验（`claimed_count > 0` 后修改规则字段返回 400「优惠券已被领取，适用范围、叠加与秒杀设置不可修改，请新建优惠券」）。
 - **P2 Playwright 冒烟**：前端新增 `@playwright/test`（复用本机 Edge `channel: 'msedge'`，无需下载浏览器）、`playwright.config.ts` 与 `e2e/` 4 个用例：管理员 UI 登录并检查优惠券标签与已领取规则锁定、后台远程搜索商品创建指定商品券并设置可叠加/排除秒杀、买家结算页多券叠加/独占替换/提交订单/订单详情与列表逐张展示、试算接口返回校验错误时展示原因并禁用提交。测试通过 API 自建独立券与买家数据，前置条件为本地后端 18080 与 Vite 5173 运行中。
-- **验证**：后端全量 `mvn -B -ntp test` **41 个测试通过**；前端 `pnpm build` 通过；本地 `pnpm test:e2e` **4 个用例通过**；本地 Flyway V15 成功（`orders.coupon_name` 为 `varchar(320)`）；云端部署与验证记录见 [progress.md](progress.md)。
+- **验证与部署**：后端全量 `mvn -B -ntp test` **41 个测试通过**；前端 `pnpm build` 通过；本地 `pnpm test:e2e` **4 个用例通过**；本地 Flyway V15 成功（`orders.coupon_name` 为 `varchar(320)`）。2026-12-26 18:39 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261226183855`）：Flyway V15 执行成功、健康 `UP`、新入口 `index-CeBOJuLG.js`；云端冒烟确认试算库存校验与已领取规则锁定文案生效、历史带券订单逐张券快照正常、静态资源与 SPA 路由 200（详见 [progress.md](progress.md)）。
 
 ## 里程碑
 

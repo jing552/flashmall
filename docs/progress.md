@@ -44,7 +44,7 @@
 - **P1/P2 规则锁定与后台远程搜索**：`CouponService.adminUpdate` 对 `claimed_count > 0` 的券校验 `scopeType/scopeId/stackable/excludeSeckill` 不可变；`AdminCouponsView` 编辑弹窗对已领取券禁用对应控件并展示锁定提示；商品/店铺选择器改为远程搜索（关键字 + 每页 50 条），保留当前已选项并对超出默认列表的编辑项做兜底。
 - **P2 前端拆分与 Playwright 冒烟**：`CheckoutView` 拆出 `useCheckoutCoupons` 组合式函数与 `CheckoutCouponsPanel.vue` 子组件；试算失败时在优惠券区域展示原因并禁用提交；新增 `@playwright/test`（`channel: 'msedge'`，无需下载浏览器）、`playwright.config.ts`、`e2e/support.ts` 及 4 个冒烟用例，`pnpm test:e2e` 全部通过（测试通过本地 API 自建独立优惠券与买家，要求本地后端 18080 与 Vite 5173 运行中）。
 - **验证（本地）**：后端全量 `mvn -B -ntp test` 41 个测试通过；`pnpm build` 通过；本地 Flyway V15 成功（`orders.coupon_name = varchar(320)`）；`pnpm test:e2e` 4 个用例通过（约 18s，覆盖管理员登录/标签/锁定、远程搜索建券、买家多券下单逐张展示、试算错误提示与提交禁用）。
-- **云端部署与验证（2026-12-26）**：部署记录待补（本节在推送与部署后更新）。
+- **云端部署与验证（2026-12-26）**：上传新后端 jar 与前端 dist（旧 jar 备份为 `flashmall-app.jar.bak-20261226183855`）并重启；Flyway V15 于 18:39:01 执行成功（`15 - widen order coupon name`，当前版本 v15），systemd `active`、健康检查 `UP`，新前端入口 `index-CeBOJuLG.js`。云端 Node fetch 冒烟：3 张既有活动券仍默认 `ALL`/不可叠加/不排除秒杀且公开接口不泄露发行与已领数量；43 个在售商品保持不变；新试算接口正常返回 200（`maxStackable=3`）、非法券返回 400；数量 9999 试算返回与下单一致的 409「库存不足，请调整购买数量后再试」；管理端尝试修改已领取 2 张券的叠加设置返回 400「优惠券已被领取，适用范围、叠加与秒杀设置不可修改，请新建优惠券」；历史带券订单（含 `coupons[]` 逐张快照）正常返回；首页入口脚本与 SPA `/register` 路由均 200。
 
 ## 项目知识库搭建（2026-12-26）
 
