@@ -34,6 +34,22 @@
 - 内容提炼自历史决策与当前规格文档（`README.md`、`docs/decisions.md`、`progress.md`、`features.md`、`api.md`、`configuration.md` 及实际代码/测试），并记录最新决策：继续使用 IP + HTTP，不做域名/HTTPS；当前无未完成需求。
 - 校验：26 个 Markdown 文档相对链接检查 0 缺失；`git diff --check` 通过。后续功能/决策完成后按 `knowledge/skills/docs-and-knowledge-sync.md` 同步知识库快照与路线图。
 
+## 云端新增多规格商品与网络图素材（2026-12-26）
+
+- 从 Pexels 免费图库新挑选并下载 5 张 4:3（900×675）商品图到 `frontend/public/demo-products/`，上传至云端 `/var/www/flashmall/demo-products/`（均返回 200），未依赖外链：
+  - `earbuds-air.jpg`（Pexels 10906757）→ 开放式蓝牙耳机 Air
+  - `aroma-diffuser.jpg`（Pexels 20444432）→ 超声波香薰加湿器
+  - `outdoor-jacket.jpg`（Pexels 9258084）→ 三合一户外冲锋衣
+  - `coffee-dripper.jpg`（Pexels 8214439）→ 手冲咖啡滤杯套装
+  - `watercolor-palette.jpg`（Pexels 39379383）→ 固体水彩颜料套装
+- 通过云端 4 个卖家账号（`seller2`、`seller_home`、`seller_style`、`seller_book`）后台新增并上架 5 个多规格商品（全部为 2 个规格属性、独立价格/库存，共 24 个 SKU）：
+  - 潮流数码二店｜开放式蓝牙耳机 Air（颜色：云岩白/曜石黑 × 版本：标准版/长续航版，4 SKU；¥229/¥269/¥239/¥279；总库存 110；起价 ¥229）
+  - 居家生活馆｜超声波香薰加湿器（颜色：云雾白/原木纹 × 容量：300ml/500ml，4 SKU；¥99/¥129/¥109/¥139；总库存 135；起价 ¥99）
+  - 运动出行馆｜三合一户外冲锋衣（颜色：山野黄/岩石灰 × 尺码：M/L/XL，6 SKU；¥359/¥369/¥379 档；总库存 112；起价 ¥359）
+  - 咖啡文创馆｜手冲咖啡滤杯套装（材质：陶瓷/玻璃 × 规格：1-2人份/3-4人份，4 SKU；¥79/¥89/¥99/¥109；总库存 155；起价 ¥79）
+  - 咖啡文创馆｜固体水彩颜料套装（规格：24色/36色/48色 × 配件：基础套装/画笔套装，6 SKU；¥69/¥89/¥99/¥119/¥139/¥159；总库存 220；起价 ¥69）
+- 验证：云端公开商品总数 43、在售 43；5 个新商品详情接口均返回 `status=ON_SALE`、正确分类/店铺/图片路径、4–6 个启用 SKU 与独立价格库存，`sort=newest` 前 5 位为新商品，按名称关键字搜索各命中 1 个；5 张新图 URL 均返回 200；原机械键盘 4 SKU 与既有秒杀活动不受影响。`docs/demo-images.md`、`README.md`、知识库快照已同步；前端重新构建（新图片进入 `dist/demo-products/`），新图已上传云端静态目录，无需重启后端。
+
 ## 云端演示库商品扩充（2026-12-26）
 
 - 通过云端 6 个卖家账号（`seller`、`seller2`、`seller_home`、`seller_style`、`seller_book`、`seller_lifestyle`）在各自店铺新增并上架 14 个商品，全部复用现有本地演示图：
