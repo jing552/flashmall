@@ -46,7 +46,7 @@ Start-Process -FilePath 'C:\Program Files\BellSoft\LibericaJDK-22\bin\java.exe' 
 Invoke-RestMethod 'http://127.0.0.1:18080/api/health'
 ```
 
-- 首次/迁移后启动会执行 Flyway（当前最新 v13），日志在 backend out log 或标准输出；启动耗时约数秒。
+- 首次/迁移后启动会执行 Flyway（当前最新 v14），日志在 backend out log 或标准输出；启动耗时约数秒。
 - 本地默认管理员 `admin/admin123`、卖家 `seller/seller123`、示例买家 `chatbuyer_2ft517/pass1234`（详见 `README.md`）。
 
 ## 启动前端

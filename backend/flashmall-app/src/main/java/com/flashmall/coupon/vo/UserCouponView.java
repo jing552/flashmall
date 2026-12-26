@@ -14,5 +14,10 @@ public record UserCouponView(
         LocalDateTime validStart,
         LocalDateTime validEnd,
         LocalDateTime claimedAt,
-        LocalDateTime usedAt) {
+        LocalDateTime usedAt,
+        String scopeType,
+        Long scopeId,
+        String scopeName,
+        boolean stackable,
+        boolean excludeSeckill) {
 }

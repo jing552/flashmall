@@ -111,9 +111,7 @@ public class OrderCancellationService {
         for (Long productId : productIds) {
             skuService.syncInventory(productId);
         }
-        if (order.getUserCouponId() != null) {
-            couponService.releaseOnCancel(order.getUserCouponId(), orderId, now);
-        }
+        couponService.releaseByOrderId(orderId, now);
         if (order.getSeckillActivityId() != null) {
             seckillService.releaseByOrderNo(order.getOrderNo());
         }

@@ -117,7 +117,8 @@ public class OrderCreateConsumer {
             }
         }
         stockService.compensate(quantities);
-        if (message.userCouponId() != null) {
+        if (message.userCouponId() != null
+                || (message.coupons() != null && !message.coupons().isEmpty())) {
             try {
                 couponService.releaseByOrderNo(message.orderNo());
             } catch (RuntimeException couponEx) {

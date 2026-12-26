@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { adminListProductsApi, adminListSellersApi } from '../../api/admin'
+import { listCategoriesApi } from '../../api/catalog'
 import {
   adminCreateCouponApi,
   adminListCouponsApi,
@@ -11,7 +13,7 @@ import {
 import { getErrorMessage } from '../../api/http'
 import { confirmDialog } from '../../utils/dialog'
 import { formatDateTime } from '../../utils/format'
-import type { AdminCouponView } from '../../types'
+import type { AdminCouponView, Category, CouponScopeType, Product, SellerView } from '../../types'
 
 const PAGE_SIZE = 10
 
@@ -107,10 +109,85 @@ const editingId = ref<number | null>(null)
 const saving = ref(false)
 const formRef = ref<FormInstance>()
 
+const categoryOptions = ref<Category[]>([])
+const productOptions = ref<Product[]>([])
+const shopOptions = ref<SellerView[]>([])
+const scopeOptionsLoading = ref(false)
+
+const scopeLabel = computed(() => {
+  switch (form.scopeType) {
+    case 'CATEGORY':
+      return '适用分类'
+    case 'PRODUCT':
+      return '适用商品'
+    case 'SHOP':
+      return '适用店铺'
+    default:
+      return '适用范围'
+  }
+})
+
+async function loadScopeOptions() {
+  scopeOptionsLoading.value = true
+  try {
+    const [categories, products, sellers] = await Promise.allSettled([
+      listCategoriesApi(),
+      adminListProductsApi({ page: 1, size: 100 }),
+      adminListSellersApi({ page: 1, size: 100 }),
+    ])
+    if (categories.status === 'fulfilled') categoryOptions.value = categories.value
+    if (products.status === 'fulfilled') productOptions.value = products.value.records
+    if (sellers.status === 'fulfilled') shopOptions.value = sellers.value.records
+  } finally {
+    scopeOptionsLoading.value = false
+  }
+}
+
+function ensureScopeOption(scopeType: CouponScopeType, scopeId?: number | null, scopeName?: string) {
+  if (!scopeId) return
+  if (scopeType === 'CATEGORY' && !categoryOptions.value.some((item) => item.id === scopeId)) {
+    categoryOptions.value = [
+      ...categoryOptions.value,
+      { id: scopeId, name: (scopeName ?? '指定分类').replace(/^分类：/, ''), sortOrder: 0 },
+    ]
+  } else if (scopeType === 'PRODUCT' && !productOptions.value.some((item) => item.id === scopeId)) {
+    productOptions.value = [
+      ...productOptions.value,
+      {
+        id: scopeId,
+        categoryId: 0,
+        name: (scopeName ?? '指定商品').replace(/^商品：/, ''),
+        price: 0,
+        stock: 0,
+        status: '',
+      },
+    ]
+  } else if (scopeType === 'SHOP' && !shopOptions.value.some((item) => item.shopId === scopeId)) {
+    shopOptions.value = [
+      ...shopOptions.value,
+      {
+        userId: 0,
+        username: '',
+        nickname: '',
+        shopId: scopeId,
+        shopName: (scopeName ?? '指定店铺').replace(/^店铺：/, ''),
+        description: '',
+        status: '',
+        productCount: 0,
+        createdAt: '',
+      },
+    ]
+  }
+}
+
 const form = reactive<{
   name: string
   thresholdAmount: number | undefined
   discountAmount: number | undefined
+  scopeType: CouponScopeType
+  scopeId: number | undefined
+  stackable: boolean
+  excludeSeckill: boolean
   totalQuantity: number | undefined
   claimStart: string
   claimEnd: string
@@ -121,6 +198,10 @@ const form = reactive<{
   name: '',
   thresholdAmount: 0,
   discountAmount: undefined,
+  scopeType: 'ALL',
+  scopeId: undefined,
+  stackable: false,
+  excludeSeckill: false,
   totalQuantity: 100,
   claimStart: '',
   claimEnd: '',
@@ -128,6 +209,11 @@ const form = reactive<{
   validEnd: '',
   description: '',
 })
+
+function handleScopeTypeChange() {
+  form.scopeId = undefined
+  formRef.value?.clearValidate('scopeId')
+}
 
 const formRules: FormRules = {
   name: [
@@ -146,6 +232,18 @@ const formRules: FormRules = {
         const threshold = Number(form.thresholdAmount ?? 0)
         if (threshold > 0 && Number(value) >= threshold) {
           callback(new Error('满减券的优惠金额需小于使用门槛，请调整'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'change',
+    },
+  ],
+  scopeId: [
+    {
+      validator: (_rule, value: number | undefined, callback) => {
+        if (form.scopeType !== 'ALL' && (!value || Number(value) <= 0)) {
+          callback(new Error(`请选择${scopeLabel.value}`))
         } else {
           callback()
         }
@@ -216,6 +314,10 @@ function openCreate() {
     name: '',
     thresholdAmount: 0,
     discountAmount: undefined,
+    scopeType: 'ALL',
+    scopeId: undefined,
+    stackable: false,
+    excludeSeckill: false,
     totalQuantity: 100,
     claimStart: range.start,
     claimEnd: range.end,
@@ -225,15 +327,21 @@ function openCreate() {
   })
   dialogVisible.value = true
   nextTick(() => formRef.value?.clearValidate())
+  void loadScopeOptions()
 }
 
 function openEdit(coupon: AdminCouponView) {
   dialogMode.value = 'edit'
   editingId.value = coupon.id
+  const scopeType: CouponScopeType = coupon.scopeType ?? 'ALL'
   Object.assign(form, {
     name: coupon.name,
     thresholdAmount: Number(coupon.thresholdAmount),
     discountAmount: Number(coupon.discountAmount),
+    scopeType,
+    scopeId: coupon.scopeId ?? undefined,
+    stackable: Boolean(coupon.stackable),
+    excludeSeckill: Boolean(coupon.excludeSeckill),
     totalQuantity: Number(coupon.totalQuantity),
     claimStart: toPickerValue(coupon.claimStart),
     claimEnd: toPickerValue(coupon.claimEnd),
@@ -243,6 +351,7 @@ function openEdit(coupon: AdminCouponView) {
   })
   dialogVisible.value = true
   nextTick(() => formRef.value?.clearValidate())
+  void loadScopeOptions().then(() => ensureScopeOption(scopeType, coupon.scopeId, coupon.scopeName))
 }
 
 async function handleSubmit() {
@@ -253,6 +362,10 @@ async function handleSubmit() {
     name: form.name.trim(),
     thresholdAmount: Number(form.thresholdAmount ?? 0),
     discountAmount: Number(form.discountAmount ?? 0),
+    scopeType: form.scopeType,
+    scopeId: form.scopeType === 'ALL' ? null : Number(form.scopeId),
+    stackable: form.stackable,
+    excludeSeckill: form.excludeSeckill,
     totalQuantity: Number(form.totalQuantity ?? 0),
     claimStart: form.claimStart,
     claimEnd: form.claimEnd,
@@ -362,6 +475,13 @@ async function handleToggleStatus(coupon: AdminCouponView) {
                 <div class="coupon-cell">
                   <strong>{{ row.name }}</strong>
                   <span class="coupon-face">{{ conditionText(row as AdminCouponView) }}</span>
+                  <div class="coupon-tags">
+                    <span class="coupon-tag scope-tag">{{ row.scopeName || '全场通用' }}</span>
+                    <span class="coupon-tag" :class="{ 'stack-tag': row.stackable }">
+                      {{ row.stackable ? '可叠加' : '不可叠加' }}
+                    </span>
+                    <span v-if="row.excludeSeckill" class="coupon-tag exclude-tag">排除秒杀</span>
+                  </div>
                   <small v-if="row.description">{{ row.description }}</small>
                 </div>
               </template>
@@ -453,7 +573,7 @@ async function handleToggleStatus(coupon: AdminCouponView) {
             controls-position="right"
             style="width: 190px"
           />
-          <span class="form-hint inline">填 0 表示无门槛券</span>
+          <span class="form-hint inline">填 0 表示无门槛券，门槛按该券适用商品金额判断</span>
         </el-form-item>
 
         <el-form-item label="优惠金额" prop="discountAmount">
@@ -466,7 +586,57 @@ async function handleToggleStatus(coupon: AdminCouponView) {
             controls-position="right"
             style="width: 190px"
           />
-          <span class="form-hint inline">满减券需小于使用门槛</span>
+          <span class="form-hint inline">满减券需小于使用门槛；实际抵扣不超过适用商品金额</span>
+        </el-form-item>
+
+        <el-form-item label="适用范围" prop="scopeType">
+          <el-select v-model="form.scopeType" style="width: 190px" @change="handleScopeTypeChange">
+            <el-option label="全场通用" value="ALL" />
+            <el-option label="指定分类" value="CATEGORY" />
+            <el-option label="指定商品" value="PRODUCT" />
+            <el-option label="指定店铺" value="SHOP" />
+          </el-select>
+          <span class="form-hint inline">仅该范围内的订单商品金额参与门槛判断</span>
+        </el-form-item>
+
+        <el-form-item v-if="form.scopeType !== 'ALL'" :label="scopeLabel" prop="scopeId">
+          <el-select
+            v-model="form.scopeId"
+            filterable
+            :loading="scopeOptionsLoading"
+            :placeholder="`请选择${scopeLabel}`"
+            style="width: 320px"
+          >
+            <template v-if="form.scopeType === 'CATEGORY'">
+              <el-option v-for="item in categoryOptions" :key="item.id" :label="item.name" :value="item.id" />
+            </template>
+            <template v-else-if="form.scopeType === 'PRODUCT'">
+              <el-option
+                v-for="item in productOptions"
+                :key="item.id"
+                :label="item.name"
+                :value="item.id"
+              />
+            </template>
+            <template v-else>
+              <el-option
+                v-for="item in shopOptions"
+                :key="item.shopId"
+                :label="item.shopName"
+                :value="item.shopId"
+              />
+            </template>
+          </el-select>
+        </el-form-item>
+
+        <el-form-item label="叠加设置">
+          <el-checkbox v-model="form.stackable">可叠加使用</el-checkbox>
+          <span class="form-hint inline">可叠加券最多同享 3 张；不勾选则每单仅可单独使用</span>
+        </el-form-item>
+
+        <el-form-item label="秒杀设置">
+          <el-checkbox v-model="form.excludeSeckill">排除秒杀商品</el-checkbox>
+          <span class="form-hint inline">勾选后秒杀订单不可使用该券</span>
         </el-form-item>
 
         <el-form-item label="发行数量" prop="totalQuantity">
@@ -575,6 +745,38 @@ async function handleToggleStatus(coupon: AdminCouponView) {
   color: #d9531e;
   font-size: 12.5px;
   font-weight: 700;
+}
+
+.coupon-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 1px 0;
+}
+
+.coupon-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f5f0ec;
+  color: #8a7f78;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.coupon-tag.scope-tag {
+  background: #fff0e7;
+  color: #b84b1e;
+}
+
+.coupon-tag.stack-tag {
+  background: #eef8f1;
+  color: #2e8b57;
+}
+
+.coupon-tag.exclude-tag {
+  background: #f4effc;
+  color: #6b4fa3;
 }
 
 .coupon-cell small {

@@ -2,14 +2,14 @@
 
 > 接口全量契约见 [`docs/api.md`](../../docs/api.md)；实现以代码与测试为准。本文件记录改功能时最容易踩坑的领域不变量。
 
-## 数据表与迁移（V1–V13）
+## 数据表与迁移（V1–V14）
 
 - 用户与权限：`users`（`username` 唯一、`phone` 可空唯一、`nickname`、`role`、`password_hash`）；V13 新增 `phone`。
 - 商品：`categories`、`shops`、`products`（`category_id`、`shop_id`、`price`=启用 SKU 最低价、`status`、`sales_count`）、`product_skus`（V12：`spec_values` JSON 文本、`spec_summary`、`price`、`stock`、`image_url`、`enabled`）、`inventory`（`stock`=启用 SKU 汇总）。
-- 交易：`cart_items`（唯一 `(user_id, sku_id)`）、`orders`、`order_items`（唯一 `(order_id, sku_id)`，保存 `product_id/sku_id/product_name/sku_name/unit_price/quantity/subtotal` 快照）、`payments`、`reviews`（订单项唯一，含商家回复字段）。
-- 营销：`coupons`、`user_coupons`（用户+券唯一，`UNUSED/LOCKED/USED/EXPIRED`）；`seckill_activities`（绑定 `product_id + sku_id`、`seckill_price/total_quantity/claimed_count/per_user_limit`）、`seckill_user_quotas`、`seckill_orders`（`RESERVED/CONFIRMED/RELEASED`）。
+- 交易：`cart_items`（唯一 `(user_id, sku_id)`）、`orders`（保留 `original_amount/discount_amount/user_coupon_id/coupon_name/total_amount` 兼容字段）、`order_items`（唯一 `(order_id, sku_id)`，保存 `product_id/sku_id/product_name/sku_name/unit_price/quantity/subtotal` 快照）、`order_coupons`（V14：每单多券快照，唯一 `(order_id, user_coupon_id)`，含 `coupon_id/coupon_name/discount_amount`）、`payments`、`reviews`（订单项唯一，含商家回复字段）。
+- 营销：`coupons`（V14 新增 `scope_type/scope_id/stackable/exclude_seckill`，默认 `ALL/null/0/0`）、`user_coupons`（用户+券唯一，`UNUSED/LOCKED/USED/EXPIRED`）；`seckill_activities`（绑定 `product_id + sku_id`、`seckill_price/total_quantity/claimed_count/per_user_limit`）、`seckill_user_quotas`、`seckill_orders`（`RESERVED/CONFIRMED/RELEASED`）。
 - 互动与运营：`product_favorites`、`user_addresses`、`chat_conversations`（买家+店铺+商品唯一）、`chat_messages`、`notifications`、`site_contents`、`seller_applications`。
-- 迁移历史摘要：V1 基础表→V2 交易→V3 用户中心→V4 销量→V5 评价回复→V6 店铺/聊天→V7 通知/内容→V8 开店申请→V9 优惠券→V10 年终活动→V11 秒杀→V12 SKU→V13 手机号。
+- 迁移历史摘要：V1 基础表→V2 交易→V3 用户中心→V4 销量→V5 评价回复→V6 店铺/聊天→V7 通知/内容→V8 开店申请→V9 优惠券→V10 年终活动→V11 秒杀→V12 SKU→V13 手机号→V14 优惠券范围/叠加与订单券快照。
 
 ## 账号、手机号与权限
 
@@ -42,10 +42,12 @@
 
 ## 优惠券
 
-- 全场通用、一单一张、每人每券限 1 张；`threshold_amount` 为 0 即无门槛；优惠金额不超过商品金额。
-- 并发安全：Redis Lua 原子校验库存/限领 + DB `claimed_count < total_quantity` 条件更新 + 唯一索引兜底；失败回滚 Redis 占位。
-- 下单锁定 `UNUSED → LOCKED` 并绑定订单号；落库失败/取消/超时释放回 `UNUSED`；支付成功转 `USED`；过期展示 `EXPIRED`。
-- 公开接口绝不返回发行量/已领数量；管理端才可看 `totalQuantity/claimedCount/usedCount`。
+- **适用范围（单范围 S1）**：`scope_type` 取 `ALL/CATEGORY/PRODUCT/SHOP`；非 `ALL` 时 `scope_id` 必填且目标分类/商品/店铺存在；`exclude_seckill=true` 的券在秒杀订单不可用；每张券默认全场、不可叠加、不排除秒杀。
+- **叠加（方案 A）**：`stackable=false` 只能单独使用（与任何其他券互斥）；`stackable=true` 可与其他可叠加券同单使用，最多 3 张，也可单独使用；不允许可叠加券与不可叠加券混用。
+- **金额**：每张券适用商品金额 `eligibleAmount` 为其范围内商品小计之和（秒杀单按秒杀价），独立判断 `eligibleAmount >= threshold_amount`（不扣其他券）；`estimatedDiscount = min(discount_amount, eligibleAmount)`；多券按用户券 ID 升序依次受剩余商品金额封顶，总优惠不超过商品金额，实付不小于 0；`threshold_amount=0` 即无门槛。
+- **并发与状态**：每人每券限领 1 张；Redis Lua 原子校验库存/限领 + DB `claimed_count < total_quantity` 条件更新 + 唯一索引兜底；下单锁定 `UNUSED → LOCKED` 并绑定订单号/订单 ID；落库失败/取消/超时释放所有锁定券回 `UNUSED`；支付成功全部转 `USED`；过期展示 `EXPIRED`。
+- **订单快照与兼容**：`order_coupons` 逐张保存 `user_coupon_id/coupon_id/coupon_name/discount_amount`；订单接口返回 `coupons[]`；`orders.coupon_name` 为券名顿号拼接、`user_coupon_id` 为首张券 ID、`discount_amount` 为总优惠；旧请求 `userCouponId` 与新 `userCouponIds`（≤3，合并去重）并存；旧结算接口 `GET /api/coupons/checkout?amount=` 仅全场券按总额估算。
+- 公开接口绝不返回发行量/已领数量；管理端才可看 `totalQuantity/claimedCount/usedCount` 与 `scopeName/stackable/excludeSeckill`。
 
 ## 限时秒杀
 

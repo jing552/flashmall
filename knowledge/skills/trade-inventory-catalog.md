@@ -34,7 +34,8 @@ OrderPersistenceService（消费者，事务）
 - **下单**：新增字段需同时改 `OrderItemRequest` → `OrderSubmissionService`（resolveLines/buildSnapshot）→ `OrderCreateItem`/`OrderCreateMessage` → `OrderPersistenceService` → `OrderItem`/`OrderItemView` → 前端 Checkout/订单展示/测试。任何一步漏改会导致消息反序列化字段缺失或订单快照丢失。
 - **失败补偿**：提交阶段失败释放券/秒杀；发布失败补偿 Redis；消费失败 `OrderCreateConsumer.fail` 补偿 Redis + 释放券/名额 + 标记失败 + 释放幂等键。数据库事务回滚兜底 DB 库存。
 - **缓存**：公众商品视图读取 SKU 列表后从 Redis 合并实时库存；`withSkuStocks` 重算总库存；旧缓存缺 `skus` 视为未命中。改 `ProductView` 字段需兼容反序列化。
-- **优惠券**：发券/锁券/核销/释放全部走 `CouponService` 条件更新 + Lua；新增券种或范围时保持相同防超发模式。
+- **优惠券**：范围/门槛评估走 `CouponService.evaluateCoupon`（按 `OrderItemContext(productId, categoryId, shopId, amount)` 汇总 `eligibleAmount`）；结算预览 `POST /api/coupons/checkout/preview` 与下单 `reserveForOrder` 共用同一套平行门槛 + 逐张封顶算法；`stackable=false` 独占、可叠加券最多 3 张；锁券/核销/释放全部按订单/订单号批量条件更新，订单快照写 `order_coupons`。
+- **新增券范围/叠加改动清单**：`CouponScopeType` → `CouponSaveRequest`/`Coupon`/`V14` → `CouponService`（评估/试算/预占）→ `CreateOrderRequest.userCouponIds` → `OrderSubmissionService` → `OrderCreateMessage.coupons` → `OrderPersistenceService`（`order_coupons` + 旧汇总字段）→ `PaymentService.markUsedByOrder` / `OrderCancellationService.releaseByOrderId` / `OrderCreateConsumer` → `OrderQueryService`/`OrderView.coupons` → 前端 Checkout/AdminCoupons/OrderDetail/OrderList。
 - **秒杀**：活动绑定 `skuId`；`SeckillService.requireActiveForSubmit` 校验商品+规格+限购；`reserveForOrder` 预占名额；`releaseByOrderNo` 释放；旧规格停用后相关活动公开不可见，需在后台改绑（已有用户参与时不允许改绑，需新建活动）。
 
 ## 高频排查

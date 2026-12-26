@@ -1,6 +1,6 @@
 # 当前数据与 API 规格摘要
 
-> 完整接口表/字段见 [`docs/api.md`](../../docs/api.md)；这里是后续开发最常用的契约与状态机速查。最新迁移版本：**V13**。
+> 完整接口表/字段见 [`docs/api.md`](../../docs/api.md)；这里是后续开发最常用的契约与状态机速查。最新迁移版本：**V14**。
 
 ## 1. 核心数据模型（按领域）
 
@@ -10,9 +10,9 @@
 | 店铺 | `shops`、`seller_applications` | 店铺名唯一，`seller_user_id` 唯一；申请状态 PENDING/APPROVED/REJECTED |
 | 商品 | `categories`、`products`、`product_skus`、`inventory` | `products.price`=启用 SKU 最低价；`product_skus`（spec_values JSON、spec_summary、price、stock、image_url、enabled）；`inventory.stock`=启用 SKU 汇总 |
 | 购物车 | `cart_items` | 唯一 `(user_id, sku_id)`，同一商品不同 SKU 分行 |
-| 订单/支付 | `orders`、`order_items`、`payments` | 订单项唯一 `(order_id, sku_id)`，保存 SKU 名称/价格/小计快照；订单有原始/优惠/实付金额与秒杀/券快照；支付每单唯一 |
+| 订单/支付 | `orders`、`order_items`、`order_coupons`、`payments` | 订单项唯一 `(order_id, sku_id)`，保存 SKU 名称/价格/小计快照；`order_coupons`（V14）每单多券快照唯一 `(order_id, user_coupon_id)`；订单保留 `original_amount/discount_amount/user_coupon_id/coupon_name/total_amount` 与秒杀快照兼容；支付每单唯一 |
 | 评价/收藏/地址 | `reviews`、`product_favorites`、`user_addresses` | 评价按 `order_item_id` 唯一并支持商家回复；收藏按 `(user_id, product_id)` 唯一；地址每用户最多 20 逻辑 |
-| 优惠券 | `coupons`、`user_coupons` | 用户+券唯一；用户券状态 UNUSED/LOCKED/USED/EXPIRED；订单保存券名与优惠金额快照 |
+| 优惠券 | `coupons`、`user_coupons` | 用户+券唯一；用户券状态 UNUSED/LOCKED/USED/EXPIRED；`coupons` 含 `scope_type/scope_id/stackable/exclude_seckill`（V14 默认 ALL/null/0/0）；订单保存逐张券快照 |
 | 秒杀 | `seckill_activities`、`seckill_user_quotas`、`seckill_orders` | 活动绑定 `product_id + sku_id`；配额活动+用户唯一；秒杀单号唯一，状态 RESERVED/CONFIRMED/RELEASED |
 | 聊天/通知/内容 | `chat_conversations`、`chat_messages`、`notifications`、`site_contents` | 会话买家+店铺+商品唯一；消息落库后 WS 推送；通知按用户读/未读；内容分 BANNER/ANNOUNCEMENT/POPUP |
 
@@ -24,8 +24,8 @@
 | 用户中心 | `GET/PUT /api/user/profile`、`PUT /api/user/password`、`/api/user/addresses/**`、`/api/favorites/**`、`/api/seller-applications/**` | 登录本人；资料返回账号、手机号、昵称、角色、注册时间 |
 | 公开商品 | `GET /api/categories`、`GET /api/products`、`GET /api/products/recommendations`、`GET /api/products/{id}`、`GET /api/products/{id}/reviews` | 仅返回 ON_SALE 商品与启用 SKU；不泄露内部运营数字 |
 | 购物车 | `GET /api/cart`、`POST /api/cart/items`、`PUT/DELETE /api/cart/items/{skuId}`、`DELETE /api/cart` | 加购 `{productId, skuId?, quantity}`；旧路径按 productId 回退兼容 |
-| 订单与支付 | `POST /api/orders`、`GET /api/orders/submissions/{orderNo}`、`GET /api/orders`、`GET /api/orders/active-count`、`GET /api/orders/{id}`、`POST /api/orders/{id}/pay|cancel|confirm`、`POST /api/orders/{id}/items/{itemId}/review` | 仅本人；下单可带 `Idempotency-Key`、`userCouponId`、`seckillId`；items 支持 `skuId` |
-| 优惠券 | `GET /api/coupons`、`POST /api/coupons/{id}/claim`、`GET /api/coupons/mine`、`GET /api/coupons/checkout?amount=` | 每人每券 1 张；公开不返回发行/已领数字 |
+| 订单与支付 | `POST /api/orders`、`GET /api/orders/submissions/{orderNo}`、`GET /api/orders`、`GET /api/orders/active-count`、`GET /api/orders/{id}`、`POST /api/orders/{id}/pay|cancel|confirm`、`POST /api/orders/{id}/items/{itemId}/review` | 仅本人；下单可带 `Idempotency-Key`、`userCouponId`（旧单券）或 `userCouponIds`（≤3）、`seckillId`；items 支持 `skuId`；订单返回 `coupons[]` 逐张券快照 |
+| 优惠券 | `GET /api/coupons`、`POST /api/coupons/{id}/claim`、`GET /api/coupons/mine`、`GET /api/coupons/checkout?amount=`、`POST /api/coupons/checkout/preview` | 每人每券 1 张；公开不返回发行/已领数字；公开/用户券返回 `scopeType/scopeId/scopeName/stackable/excludeSeckill`；预览按商品明细返回可用性与逐张抵扣 |
 | 秒杀 | `GET /api/seckill/activities`、`GET /api/seckill/activities/{id}` | 公开视图含 skuId/skuName、秒杀价、原价、限购、时间、状态；不含总量/已抢/库存 |
 | 聊天 | `/api/chat/conversations/**`、`/api/chat/unread-count`、WS `/ws` | USER/SELLER；STOMP JWT 放在 CONNECT header；买家/卖家按会话归属隔离 |
 | 通知/内容/搜索 | `/api/notifications/**`、`GET /api/site-contents?type=`、`/api/search/hot`、`POST /api/search/records` | 通知仅本人；内容/热搜公开；热搜不返回次数 |
@@ -59,7 +59,8 @@
 
 - **库存 Redis 键**：SKU 库存 `flashmall:sku:stock:{skuId}`；秒杀名额 `flashmall:seckill:stock:{activityId}`、`flashmall:seckill:users:{activityId}`；券库存 `flashmall:coupon:stock:{couponId}` / 已领集合。键名属于内部契约，改前缀需同步清理/迁移策略与测试。
 - **数据库兜底 SQL**：SKU 扣减 `UPDATE product_skus SET stock=stock-? WHERE id=? AND enabled=1 AND stock>=?`；汇总同步 `inventory.stock = SUM(enabled SKU stock)`；秒杀配额条件更新与用户配额条件更新；券发放/锁定/释放/核销条件更新 + 唯一索引。
-- **异步下单消息**：`OrderCreateMessage` 携带订单号、用户、SKU 明细快照（productId/skuId/productName/skuName/imageUrl/unitPrice/quantity/subtotal）、金额、券/秒杀信息、收货信息、幂等键；失败消费需补偿 Redis 库存与释放券/秒杀名额。
+- **异步下单消息**：`OrderCreateMessage` 携带订单号、用户、SKU 明细快照（productId/skuId/productName/skuName/imageUrl/unitPrice/quantity/subtotal）、金额、券快照（`couponName`/`userCouponId` 兼容汇总 + `coupons[]` 逐张明细）、秒杀信息、收货信息、幂等键；失败消费需补偿 Redis 库存并释放所有券/秒杀名额。
+- **优惠券评估契约**：`CouponService` 用 `OrderItemContext(productId, categoryId, shopId, amount)` 计算每张券 `eligibleAmount` 与 `estimatedDiscount=min(discountAmount, eligibleAmount)`（秒杀单按秒杀价；`excludeSeckill` 券在秒杀单不可用）；各券独立门槛、不扣其他券；多券按用户券 ID 升序依次受剩余商品金额封顶；`stackable=false` 不可与其他券同用，可叠加券最多 3 张；试算与下单共用同一算法，V14 增加 `order_coupons` 存储逐张抵扣。
 - **缓存键与失效**：商品缓存通过全局版本键一次性失效；SKU 结构/价格/状态/上下架改动必须 bump 版本；库存变化只更新 Redis 供读取时合并；缓存反序列化兼容旧格式（缺 `skus` 视为未命中）。
 - **幂等与并发**：`Idempotency-Key` Redis 状态机；取消/支付等状态迁移用条件 SQL 抢占；MQ 消费者按批并发但每单事务独立；重复消息/重复支付/重复取消幂等。
 - **验证码与令牌**：注册验证码 Redis 键 `flashmall:auth:sms:register:code:{phone}`（5 分钟）、冷却 `...:cooldown:{phone}`（60 秒）；refresh token 一次性轮换，access 黑名单；这些键无持久化要求，Redis 重启后需重新获取/登录。

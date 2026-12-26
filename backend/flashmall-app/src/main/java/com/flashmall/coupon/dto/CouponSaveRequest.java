@@ -22,6 +22,10 @@ public record CouponSaveRequest(
         @DecimalMin(value = "0.01", message = "优惠金额必须大于 0")
         @Digits(integer = 8, fraction = 2, message = "优惠金额最多 8 位整数、2 位小数")
         BigDecimal discountAmount,
+        String scopeType,
+        Long scopeId,
+        Boolean stackable,
+        Boolean excludeSeckill,
         @NotNull(message = "请填写发行数量")
         @Min(value = 1, message = "发行数量至少为 1")
         @Max(value = 1000000, message = "发行数量不能超过 1000000")

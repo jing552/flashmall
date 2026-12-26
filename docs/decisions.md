@@ -518,6 +518,30 @@
 - **维护约定**：运行时/产品决策变化时同步更新对应 rules/specs、`knowledge/README.md` 快照与 `sdd/product-and-roadmap.md`；纯知识库/文档改动无需部署云端。最新记录：用户明确继续使用 IP + HTTP，不做域名/HTTPS；当前无进行中需求。
 - **验证**：26 个 Markdown 相对链接检查 0 缺失，`git diff --check` 通过。
 
+## 2026-12-26：M18 优惠券适用范围、叠加规则与订单逐张展示
+
+- **背景**：M14 优惠券为全场通用、一单仅一张，无法支持分类/商品/店铺定向营销，也不能同单叠加多张券；订单仅保存单个券名与总优惠。
+- **方案选择（用户确认）**：
+  - 使用场景选 **S1 单适用范围**（每张券一个 `scopeType` + 单 `scopeId` + 可选排除秒杀），不采用 S2 多目标范围表或 S3 规则引擎；
+  - 叠加选 **A 可叠加开关 + 每单最多 3 张**，不支持自定义互斥矩阵或平台券/店铺券分层；可叠加券允许单独使用。
+- **数据库（Flyway V14）**：
+  - `coupons` 增加 `scope_type VARCHAR(20) NOT NULL DEFAULT 'ALL'`、`scope_id BIGINT NULL`、`stackable TINYINT(1) NOT NULL DEFAULT 0`、`exclude_seckill TINYINT(1) NOT NULL DEFAULT 0` 与 `(scope_type, scope_id)` 索引；既有券默认全场、不可叠加、不排除秒杀。
+  - 新增 `order_coupons(id, order_id, user_coupon_id, coupon_id, coupon_name, discount_amount, created_at)`，唯一 `(order_id, user_coupon_id)`，外键订单/用户券/券模板；迁移时将历史单券订单回填为 `order_coupons` 行。
+- **适用范围与叠加规则**：
+  - `CouponScopeType`：`ALL`/`CATEGORY`/`PRODUCT`/`SHOP`；非全场券要求 `scopeId` 必填且目标存在（分类/商品/店铺），后台创建/编辑校验；公开与用户券视图返回 `scopeName`（如「分类：服饰鞋包」）。
+  - 每张券独立计算适用商品金额 `eligibleAmount`（匹配范围行小计之和，秒杀单按秒杀价），再判断各自门槛；不扣其他券；`estimatedDiscount = min(discountAmount, eligibleAmount)`；多券按用户券 ID 升序依次用剩余商品金额封顶，总优惠 ≤ 订单商品金额，实付 ≥ 0。
+  - 不可叠加券 (`stackable=false`) 一单单独占用，不能与其他券同用；可叠加券 (`stackable=true`) 之间最多同单 3 张，可单用；`excludeSeckill=true` 的券在秒杀订单不可用。
+- **接口与交易**：
+  - 新增 `POST /api/coupons/checkout/preview`：入参商品明细 + 可选 `seckillId`/`selectedUserCouponIds`，返回全部券的 `usable/unusableReason/scopeName/eligibleAmount/estimatedDiscount` 与 `appliedCoupons[]`、汇总金额、`maxStackable`；保留 `GET /api/coupons/checkout?amount=` 旧接口（仅全场券按总额估算）。
+  - `CreateOrderRequest` 保留 `userCouponId` 并新增 `userCouponIds`（`@Size(max=3)`）；`OrderSubmissionService.resolveCouponIds` 合并去重，`CouponService.reserveForOrder` 统一校验范围/门槛/叠加/状态/有效期并锁定；`OrderCreateMessage` 携带 `OrderCreateCoupon[]` 列表并保留旧 `couponName/userCouponId` 汇总字段。
+  - `OrderPersistenceService` 写入所有 `order_coupons` 快照，`orders.coupon_name` 存顿号拼接券名、`user_coupon_id` 存首张券 ID、`discount_amount` 存总优惠保持旧字段兼容；`OrderView` 新增 `coupons[]`（`userCouponId/couponId/couponName/discountAmount`）。
+  - `PaymentService` 用 `markUsedByOrder(orderId, now)` 将订单下所有 `LOCKED` 券置 `USED`；`OrderCancellationService` 用 `releaseByOrderId` 释放所有锁定券；`OrderCreateConsumer` 失败补偿条件改为 `userCouponId != null || coupons` 非空并调用 `releaseByOrderNo`；`OrderSubmissionService` 异常路径同样释放全部锁定券。删除旧单券专用 `markUsed/releaseOnCancel`。
+- **前端**：
+  - `AdminCouponsView`：表单增加适用范围（全场/指定分类/指定商品/指定店铺 + 可筛选选择器，加载分类/商品/卖家店铺选项）、「可叠加使用」与「排除秒杀商品」复选框；列表展示范围、可叠加/不可叠加、排除秒杀标签；编辑回显并处理超出首 100 项的选项兜底。
+  - `CheckoutView`：多选券 UI，按钮显示范围/可叠加标签/适用商品金额/不可用原因与预计抵扣；不可叠加券选中后替换其他券，可叠加券最多 3 张（超出 Warning 提示）；每次变更调用试算接口并同步逐张抵扣；摘要逐张列出券名与抵扣金额；提交传 `userCouponIds`；试算请求进行中禁用提交与券按钮。
+  - `OrderDetailView` 显示「优惠券抵扣合计」与每张券名称/抵扣金额；`OrderListView` 订单卡片展示逐张券抵扣标签；`CampaignView`/`AccountCouponsView` 展示范围与叠加说明；`ProductDetailView` 活动券概要按当前商品分类/商品/店铺过滤适用的券。
+- **验证**：后端 `mvn -B -ntp test` 38 个测试通过（含 `CouponIntegrationTest` 4 个）；`pnpm build` 通过；本地 Flyway V14 成功，Edge CDP 端到端验证多券选择/替换/提交/订单详情逐张展示与后台配置回显，无控制台异常与 4xx/5xx 请求；部署云端后验证见 [progress.md](progress.md)。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -540,3 +564,4 @@
 | M15 限时秒杀 | 秒杀专区与倒计时、秒杀结算、后台秒杀管理、Redis Lua 名额预占与限购、数据库配额兜底、取消/超时名额释放 | 完成（已部署云端并验证） |
 | M16 商品多规格 SKU | 规格属性组合独立价格/库存/图片、购物车/订单/秒杀精确到 SKU、按 SKU 预扣与返还库存、后台 SKU 矩阵编辑与规格库存调整 | 完成（已部署云端并验证） |
 | M17 账号与手机号注册登录 | 「账号」文案统一、账号+手机号注册、Redis 验证码与演示固定码 111111、账号或手机号登录、账号与手机号互斥校验 | 完成（已部署云端并验证） |
+| M18 优惠券范围与叠加 | 单适用范围（全场/分类/商品/店铺）、排除秒杀、可叠加开关与最多 3 张、平行门槛与封顶、多券试算/锁定/核销/释放、订单逐张券快照与展示 | 完成（已部署云端并验证） |

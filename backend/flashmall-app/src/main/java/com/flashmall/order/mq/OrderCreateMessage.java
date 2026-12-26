@@ -13,6 +13,7 @@ public record OrderCreateMessage(
         BigDecimal totalAmount,
         String couponName,
         Long userCouponId,
+        List<OrderCreateCoupon> coupons,
         Long seckillActivityId,
         String seckillName,
         String receiverName,

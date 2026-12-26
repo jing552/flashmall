@@ -7,10 +7,13 @@ import com.flashmall.common.exception.BusinessException;
 import com.flashmall.coupon.service.CouponService;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.order.entity.Order;
+import com.flashmall.order.entity.OrderCoupon;
 import com.flashmall.order.entity.OrderItem;
 import com.flashmall.order.enums.OrderStatus;
+import com.flashmall.order.mapper.OrderCouponMapper;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.mq.OrderCreateCoupon;
 import com.flashmall.order.mq.OrderCreateItem;
 import com.flashmall.order.mq.OrderCreateMessage;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
@@ -34,6 +37,7 @@ public class OrderPersistenceService {
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final OrderCouponMapper orderCouponMapper;
     private final CartItemMapper cartItemMapper;
     private final ProductSkuMapper skuMapper;
     private final ProductSkuService skuService;
@@ -42,11 +46,13 @@ public class OrderPersistenceService {
     private final SeckillService seckillService;
 
     public OrderPersistenceService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                                   CartItemMapper cartItemMapper, ProductSkuMapper skuMapper,
-                                   ProductSkuService skuService, OrderTimeoutPublisher orderTimeoutPublisher,
-                                   CouponService couponService, SeckillService seckillService) {
+                                   OrderCouponMapper orderCouponMapper, CartItemMapper cartItemMapper,
+                                   ProductSkuMapper skuMapper, ProductSkuService skuService,
+                                   OrderTimeoutPublisher orderTimeoutPublisher, CouponService couponService,
+                                   SeckillService seckillService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
+        this.orderCouponMapper = orderCouponMapper;
         this.cartItemMapper = cartItemMapper;
         this.skuMapper = skuMapper;
         this.skuService = skuService;
@@ -75,8 +81,30 @@ public class OrderPersistenceService {
         order.setCreatedAt(createdAt);
         order.setUpdatedAt(createdAt);
         orderMapper.insert(order);
-        if (message.userCouponId() != null) {
+        List<OrderCreateCoupon> couponSnapshots = message.coupons() == null ? List.of() : message.coupons();
+        if (message.userCouponId() != null || !couponSnapshots.isEmpty()) {
             couponService.attachOrder(message.orderNo(), order.getId());
+            if (!couponSnapshots.isEmpty()) {
+                for (OrderCreateCoupon coupon : couponSnapshots) {
+                    OrderCoupon orderCoupon = new OrderCoupon();
+                    orderCoupon.setOrderId(order.getId());
+                    orderCoupon.setUserCouponId(coupon.userCouponId());
+                    orderCoupon.setCouponId(coupon.couponId());
+                    orderCoupon.setCouponName(coupon.couponName() == null ? "" : coupon.couponName());
+                    orderCoupon.setDiscountAmount(coupon.discountAmount());
+                    orderCoupon.setCreatedAt(createdAt);
+                    orderCouponMapper.insert(orderCoupon);
+                }
+            } else {
+                OrderCoupon orderCoupon = new OrderCoupon();
+                orderCoupon.setOrderId(order.getId());
+                orderCoupon.setUserCouponId(message.userCouponId());
+                orderCoupon.setCouponId(null);
+                orderCoupon.setCouponName(message.couponName() == null ? "" : message.couponName());
+                orderCoupon.setDiscountAmount(message.discountAmount());
+                orderCoupon.setCreatedAt(createdAt);
+                orderCouponMapper.insert(orderCoupon);
+            }
         }
         if (message.seckillActivityId() != null) {
             seckillService.attachOrder(message.orderNo(), order.getId());

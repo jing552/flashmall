@@ -50,7 +50,7 @@
 | POST | `/api/cart/items` | 登录 | 加入购物车：`{ productId, skuId?, quantity }`；未传 `skuId` 时取该商品首个启用规格以兼容旧调用；校验在售、规格归属与库存、自有店铺限制 |
 | PUT / DELETE | `/api/cart/items/{skuId}` | 登录 | 修改数量 / 移除规格行（优先按 `skuId` 匹配；兼容旧调用时回退按 `productId` 匹配首行） |
 | DELETE | `/api/cart` | 登录 | 清空购物车 |
-| POST | `/api/orders` | 登录 | 异步下单受理：`items[{ productId, skuId?, quantity }]` + 收货信息，可选 `userCouponId`、`seckillId`、`Idempotency-Key`；未传 `skuId` 时取首个启用规格；按 SKU 校验在售/限购/价格并预扣库存后投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }` |
+| POST | `/api/orders` | 登录 | 异步下单受理：`items[{ productId, skuId?, quantity }]` + 收货信息，可选 `userCouponId`（旧单券字段）或 `userCouponIds`（多券数组，每单最多 3 张，重复自动去重，可与旧字段并存）、`seckillId`、`Idempotency-Key`；未传 `skuId` 时取首个启用规格；按 SKU 校验在售/限购/价格并预扣库存后投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }` |
 | GET | `/api/orders/submissions/{orderNo}` | 登录（仅本人） | 查询异步下单结果；完成后返回 `{ id, orderNo, status }`，失败返回业务错误 |
 | GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（订单项含 `skuId` / `skuName` 规格快照与是否已评价） |
 | GET | `/api/orders/active-count` | 登录 | 未处理订单数量（`PENDING_PAYMENT` / `PAID` / `SHIPPED`），用于头像菜单数字提示 |
@@ -58,10 +58,11 @@
 | POST | `/api/orders/{id}/pay` | 登录（仅本人） | 模拟支付（`MOCK` 渠道），重复支付返回同一支付流水 |
 | POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单，回补库存并释放优惠券/秒杀名额；重复取消幂等 |
 | POST | `/api/orders/{id}/confirm` | 登录（仅本人） | 已发货订单确认收货 |
-| GET | `/api/coupons` | 公开（登录后附带已领状态） | 活动优惠券列表：名称/门槛/优惠金额/有效期/`claimed`/`claimState`；不返回发行与已领数量 |
+| GET | `/api/coupons` | 公开（登录后附带已领状态） | 活动优惠券列表：名称/门槛/优惠金额/有效期/`claimed`/`claimState`/`scopeType`/`scopeId`/`scopeName`/`stackable`/`excludeSeckill`；不返回发行与已领数量 |
 | POST | `/api/coupons/{id}/claim` | 登录 | 领取优惠券（每人每券限 1 张；Redis Lua 防超发限领 + 数据库条件更新/唯一索引兜底） |
-| GET | `/api/coupons/mine` | 登录 | 我的优惠券（`UNUSED` / `LOCKED` / `USED` / `EXPIRED`，含使用时间） |
-| GET | `/api/coupons/checkout?amount=` | 登录 | 结算页可用券列表与 `usable` 门槛标记（可用优先、优惠金额倒序） |
+| GET | `/api/coupons/mine` | 登录 | 我的优惠券（`UNUSED` / `LOCKED` / `USED` / `EXPIRED`，含使用时间、适用范围与叠加属性） |
+| GET | `/api/coupons/checkout?amount=` | 登录 | **兼容旧结算接口**：仅按总金额估算；全场券可用，指定分类/商品/店铺券因缺少商品明细返回不可用 |
+| POST | `/api/coupons/checkout/preview` | 登录 | 结算券试算：`{ items[{ productId, skuId?, quantity }], seckillId?, selectedUserCouponIds? }`；返回 `coupons[]`（每张券 `usable`/`unusableReason`/`scopeName`/`eligibleAmount`/`estimatedDiscount`/`stackable`）、`appliedCoupons[]`（逐张券名称与抵扣金额）、`selectedUserCouponIds`、`originalAmount`、`discountAmount`、`payableAmount`、`maxStackable`（3）；选中非法组合（不可叠加券与其他券同用、超过 3 张、范围/门槛不符）返回 400 |
 
 ## 四、秒杀（公开活动）
 
@@ -133,7 +134,7 @@
 | GET / POST | `/api/admin/site-contents` | 运营内容分页 / 新建 |
 | GET / PUT / DELETE | `/api/admin/site-contents/{id}` | 内容详情 / 编辑 / 删除 |
 | PATCH | `/api/admin/site-contents/{id}/status` | 启用 / 停用内容 |
-| GET / POST | `/api/admin/coupons` | 优惠券分页（状态/关键字）/ 新建优惠券 |
+| GET / POST | `/api/admin/coupons` | 优惠券分页（状态/关键字，返回 `scopeType/scopeId/scopeName/stackable/excludeSeckill`）/ 新建优惠券（支持全场 `ALL`、指定分类 `CATEGORY`、指定商品 `PRODUCT`、指定店铺 `SHOP` 单范围 + `scopeId`，`stackable` 可叠加开关、`excludeSeckill` 排除秒杀） |
 | PUT | `/api/admin/coupons/{id}` | 编辑优惠券（发行数量不可小于已领数量，更新后重置库存缓存） |
 | PATCH | `/api/admin/coupons/{id}/status` | 启用 / 停用优惠券 |
 | GET / POST | `/api/admin/seckill/activities` | 秒杀活动分页（状态/关键字）/ 新建活动（绑定 `productId` 与 `skuId`，省略 `skuId` 时取首个启用规格） |
@@ -166,7 +167,7 @@
 ```
 
 - 已支付订单首期不支持取消/退款；取消仅限待支付订单。
-- 支付流水、订单商品名称与价格、优惠券与秒杀信息均为下单/支付时快照，后续改价不影响历史订单。
+- 支付流水、订单商品名称与价格、每张优惠券名称与抵扣金额（`order_coupons` 快照）、秒杀信息均为下单/支付时快照，后续改价不影响历史订单。
 - 评价仅已完成订单可提交，`order_item_id` 唯一约束保证每个订单商品只能评价一次。
 
 ### 多规格 SKU 规则（M16）
@@ -184,12 +185,17 @@
 - 取消/超时取消通过状态条件更新抢占唯一取消权，事务内回补 MySQL SKU 库存并同步商品汇总库存，after-commit 回补 Redis SKU 库存；重复取消/重复消息幂等。
 - 下单幂等：`Idempotency-Key`（≤64 位字母/数字/下划线/连字符）；Redis 状态机记录处理中/完成/失败，失败后可重试。
 
-### 优惠券规则（M14）
+### 优惠券规则（M14 基础 + M18 范围与叠加）
 
-- 全场通用、一单限用一张、每人每券限领 1 张；门槛为 0 即无门槛券。
-- 状态机：`UNUSED → LOCKED（下单锁定并绑定订单号）→ USED（支付成功核销）`；取消/超时/落库失败释放回 `UNUSED`；未使用且超过有效期展示为 `EXPIRED`。
-- 领券：Redis Lua 原子校验库存与限领（库存键按数据库剩余量懒初始化）+ 数据库 `claimed_count < total_quantity` 条件更新与唯一索引兜底；失败释放 Redis 占位。
-- 订单：`userCouponId` 可选；服务端校验归属、状态、有效期、使用门槛（商品金额，不含运费），优惠金额不超过商品金额；订单保存 `originalAmount / discountAmount / totalAmount / couponName` 快照，支付金额为实付金额。
+- **适用范围（单范围 S1）**：每张券配置一个 `scopeType` 与对应 `scopeId`：`ALL` 全场（`scopeId=null`）、`CATEGORY` 指定分类、`PRODUCT` 指定商品、`SHOP` 指定店铺；另可勾选 `excludeSeckill` 排除秒杀订单。默认值保持旧行为：`ALL` + `stackable=false` + `excludeSeckill=false`。
+- **叠加规则（方案 A）**：`stackable=false` 为不可叠加券，只能单独使用；`stackable=true` 为可叠加券，允许单独使用，也可与其它可叠加券同单使用，每单最多 **3 张**。可叠加券与不可叠加券不能混用。
+- **每单限领**：每人每券限领 1 张；`threshold_amount = 0` 即无门槛券；精确库存/发行/已领数量仅管理端可见。
+- **金额计算（平行门槛 + 封顶）**：每张券按各自适用范围累计订单内适用商品原价（秒杀订单按秒杀价）得到 `eligibleAmount`，独立判断 `eligibleAmount ≥ thresholdAmount`（不扣其他券）；`estimatedDiscount = min(discountAmount, eligibleAmount)`；多券按用户券 ID 升序依次抵扣，每张实际抵扣不超过剩余应付商品金额，总优惠不超过商品总额，最终 `totalAmount = max(originalAmount - discountAmount, 0)`。
+- **状态机**：`UNUSED → LOCKED（下单锁定并绑定订单号/订单ID）→ USED（支付成功核销）`；取消/超时/落库失败释放所有 `LOCKED` 券回 `UNUSED`；未使用且超过有效期展示为 `EXPIRED`。
+- **领券**：Redis Lua 原子校验库存与限领（库存键按数据库剩余量懒初始化）+ 数据库 `claimed_count < total_quantity` 条件更新与唯一索引兜底；失败释放 Redis 占位。
+- **订单快照**：新表 `order_coupons(order_id, user_coupon_id, coupon_id, coupon_name, discount_amount, created_at)` 每单可存多张券明细；`orders.coupon_name` 存券名拼接（顿号分隔）、`orders.user_coupon_id` 保存首张券 ID 以兼容旧字段，`orders.discount_amount` 为总优惠；订单接口返回 `coupons[]`（每张券名称与抵扣金额），旧订单经 V14 从单券字段回填后同样可展示。
+- **兼容**：`POST /api/orders` 继续支持 `userCouponId` 单券字段，并新增 `userCouponIds`；同时传时合并去重，超过 3 张返回 400；旧 `GET /api/coupons/checkout?amount=` 继续可用（仅全场券可按总金额估算）；旧券默认全场不可叠加，行为与 M14 一致。
+- 校验失败文案示例：「所选优惠券不可叠加，请仅保留一张优惠券」「每单最多叠加使用 3 张可叠加优惠券，请减少选择」「所选优惠券不适用于当前订单商品，请重新选择」「该优惠券不适用于秒杀订单，请重新选择」。
 
 ### 秒杀规则（M15）
 

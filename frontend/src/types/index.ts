@@ -116,6 +116,15 @@ export interface OrderItemView {
   reviewed: boolean
 }
 
+export type CouponScopeType = 'ALL' | 'CATEGORY' | 'PRODUCT' | 'SHOP'
+
+export interface OrderCouponView {
+  userCouponId: number
+  couponId?: number
+  couponName: string
+  discountAmount: number
+}
+
 export interface OrderView {
   id: number
   orderNo: string
@@ -139,6 +148,7 @@ export interface OrderView {
   cancelledAt?: string
   cancelReason?: string
   items: OrderItemView[]
+  coupons?: OrderCouponView[]
 }
 
 export interface CreateOrderResponse {
@@ -300,6 +310,11 @@ export interface CouponView {
   validEnd: string
   claimed: boolean
   claimState: 'AVAILABLE' | 'CLAIMED' | 'SOLD_OUT' | 'NOT_STARTED' | 'ENDED' | string
+  scopeType: CouponScopeType
+  scopeId?: number | null
+  scopeName: string
+  stackable: boolean
+  excludeSeckill: boolean
 }
 
 export interface UserCouponView {
@@ -314,6 +329,11 @@ export interface UserCouponView {
   validEnd: string
   claimedAt: string
   usedAt?: string
+  scopeType: CouponScopeType
+  scopeId?: number | null
+  scopeName: string
+  stackable: boolean
+  excludeSeckill: boolean
 }
 
 export interface CheckoutCouponView {
@@ -324,6 +344,31 @@ export interface CheckoutCouponView {
   discountAmount: number
   validEnd: string
   usable: boolean
+  stackable: boolean
+  scopeType: CouponScopeType
+  scopeId?: number | null
+  scopeName: string
+  excludeSeckill: boolean
+  eligibleAmount: number
+  estimatedDiscount: number
+  unusableReason?: string
+}
+
+export interface CheckoutCouponApplyView {
+  userCouponId: number
+  couponId: number
+  couponName: string
+  discountAmount: number
+}
+
+export interface CheckoutCouponPreviewView {
+  coupons: CheckoutCouponView[]
+  appliedCoupons: CheckoutCouponApplyView[]
+  selectedUserCouponIds: number[]
+  originalAmount: number
+  discountAmount: number
+  payableAmount: number
+  maxStackable: number
 }
 
 export interface AdminCouponView {
@@ -331,6 +376,11 @@ export interface AdminCouponView {
   name: string
   thresholdAmount: number
   discountAmount: number
+  scopeType: CouponScopeType
+  scopeId?: number | null
+  scopeName: string
+  stackable: boolean
+  excludeSeckill: boolean
   totalQuantity: number
   claimedCount: number
   usedCount: number

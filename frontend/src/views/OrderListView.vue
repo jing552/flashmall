@@ -322,6 +322,17 @@ async function handleReviewed() {
             </div>
           </div>
 
+          <div v-if="order.coupons && order.coupons.length > 0" class="order-coupon-list">
+            <span
+              v-for="coupon in order.coupons"
+              :key="coupon.userCouponId ?? coupon.couponName"
+              class="order-coupon-item"
+            >
+              {{ coupon.couponName || '优惠券' }}
+              <strong>-{{ formatMoney(coupon.discountAmount) }}</strong>
+            </span>
+          </div>
+
           <footer class="order-foot">
             <div class="order-total">
               共 {{ orderTotalQuantity(order) }} 件商品，合计
@@ -476,6 +487,32 @@ async function handleReviewed() {
 
 .order-items {
   padding: 4px 20px;
+}
+
+.order-coupon-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 0 20px 12px;
+}
+
+.order-coupon-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fff4ee;
+  color: #b84b1e;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.order-coupon-item strong {
+  color: #e24a17;
+  font-weight: 700;
 }
 
 .order-item {

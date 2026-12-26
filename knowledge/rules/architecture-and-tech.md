@@ -5,7 +5,7 @@
 | 层 | 技术 |
 |---|---|
 | 后端 | Java 21 语法；本机用 BellSoft Liberica JDK 22 编译运行；Spring Boot 3.5.16；Maven 多模块（`flashmall-common`、`flashmall-app`） |
-| 数据 | MySQL 8 + Flyway（V1–V13 已应用）；MyBatis-Plus 3.5.19 |
+| 数据 | MySQL 8 + Flyway（V1–V14 已应用）；MyBatis-Plus 3.5.19 |
 | 缓存/库存 | Redis 7（StringRedisTemplate + Lua）；Caffeine 本地 L1 |
 | 消息 | RabbitMQ（异步下单、publisher confirm + mandatory return、TTL + 死信队列超时取消、批量并发消费） |
 | 安全 | Spring Security 6 + JWT Access/Refresh；Redis 黑名单/刷新令牌/限流/验证码/幂等状态 |
@@ -33,5 +33,5 @@
 8. **限流**：认证接口（login/register/refresh/sms-code）按 IP；下单按登录用户；Redis ZSET 滑动窗口 + Lua；超限 429 + `Retry-After`；Redis 异常 fail-open（验证码/令牌等强依赖除外）。
 9. **一致性/事务**：跨表写操作放在 `@Transactional` 服务方法；Redis 写入/补偿放事务提交后（`TransactionSynchronization` 或 afterCommit 辅助），避免事务回滚后 Redis 已生效。
 10. **接口兼容**：新增字段优先可选；旧客户端兼容路径要保留（例如无 SKU 参数自动取首个启用 SKU、旧购物车按商品回退、旧整体库存接口）；废弃数据优先停用而非物理删除。
-11. **数据库迁移只能向前**：不修改已应用的 Flyway 迁移；新变更追加新版本号（下一版 `V14__*.sql`）；生产/本地/测试都依赖自动迁移。
+11. **数据库迁移只能向前**：不修改已应用的 Flyway 迁移；新变更追加新版本号（下一版 `V15__*.sql`）；生产/本地/测试都依赖自动迁移。
 12. **配置与密钥**：环境相关放环境变量并给本地默认值；真实密码、密钥、云凭据不写进仓库/文档/知识库。

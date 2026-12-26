@@ -432,7 +432,19 @@ async function handleReviewed() {
         <div class="items-total">
           <div class="total-lines">
             <span>商品金额 {{ formatMoney(order.originalAmount ?? order.totalAmount) }}</span>
-            <span v-if="Number(order.discountAmount ?? 0) > 0" class="total-discount">
+            <div v-if="order.coupons && order.coupons.length > 0" class="total-discount coupon-discounts">
+              <span class="coupon-discounts-total">
+                优惠券抵扣合计 -{{ formatMoney(order.discountAmount ?? 0) }}
+              </span>
+              <span
+                v-for="coupon in order.coupons"
+                :key="coupon.userCouponId ?? coupon.couponName"
+                class="coupon-discount-line"
+              >
+                {{ coupon.couponName || '优惠券' }} -{{ formatMoney(coupon.discountAmount) }}
+              </span>
+            </div>
+            <span v-else-if="Number(order.discountAmount ?? 0) > 0" class="total-discount">
               优惠券{{ order.couponName ? `「${order.couponName}」` : '' }}
               -{{ formatMoney(order.discountAmount) }}
             </span>
@@ -680,6 +692,21 @@ async function handleReviewed() {
 .total-discount {
   color: #e24a17;
   font-weight: 600;
+}
+
+.coupon-discounts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 500;
+}
+
+.coupon-discounts-total {
+  font-weight: 700;
+}
+
+.coupon-discount-line {
+  color: #b44a22;
 }
 
 .total-pay {

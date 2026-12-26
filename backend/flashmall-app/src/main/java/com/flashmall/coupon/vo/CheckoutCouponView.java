@@ -10,5 +10,13 @@ public record CheckoutCouponView(
         BigDecimal thresholdAmount,
         BigDecimal discountAmount,
         LocalDateTime validEnd,
-        boolean usable) {
+        boolean usable,
+        boolean stackable,
+        String scopeType,
+        Long scopeId,
+        String scopeName,
+        boolean excludeSeckill,
+        BigDecimal eligibleAmount,
+        BigDecimal estimatedDiscount,
+        String unusableReason) {
 }

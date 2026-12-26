@@ -151,6 +151,10 @@ onMounted(() => {
             </span>
           </div>
           <p class="coupon-condition">{{ conditionText(coupon) }}</p>
+          <p class="coupon-desc">
+            范围：{{ coupon.scopeName || '全场通用' }}{{ coupon.excludeSeckill ? '（不含秒杀商品）' : '' }}
+            · {{ coupon.stackable ? '可叠加（每单最多 3 张）' : '不可叠加（每单单独使用）' }}
+          </p>
           <p class="coupon-valid">
             有效期：{{ formatDate(coupon.validStart) }} 至 {{ formatDate(coupon.validEnd) }}
           </p>

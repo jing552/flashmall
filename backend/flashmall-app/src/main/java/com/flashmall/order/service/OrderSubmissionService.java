@@ -5,6 +5,7 @@ import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.coupon.service.CouponService;
 import com.flashmall.order.dto.CreateOrderRequest;
 import com.flashmall.order.dto.OrderItemRequest;
+import com.flashmall.order.mq.OrderCreateCoupon;
 import com.flashmall.order.mq.OrderCreateItem;
 import com.flashmall.order.mq.OrderCreateMessage;
 import com.flashmall.order.mq.OrderCreatePublisher;
@@ -108,7 +109,7 @@ public class OrderSubmissionService {
             }
         }
 
-        CouponService.ReservedCoupon couponUsage = null;
+        CouponService.ReservedCoupons couponUsage = null;
         SeckillService.SeckillReservation seckillUsage = null;
         try {
             SeckillActivity seckillActivity = null;
@@ -134,11 +135,19 @@ public class OrderSubmissionService {
             if (seckillActivity != null) {
                 seckillUsage = seckillService.reserveForOrder(userId, seckillActivity, seckillQuantity, orderNo);
             }
-            if (request.userCouponId() != null) {
-                couponUsage = couponService.reserveForOrder(userId, request.userCouponId(),
-                        originalAmount, orderNo);
+            List<Long> couponIds = resolveCouponIds(request);
+            if (!couponIds.isEmpty()) {
+                List<CouponService.OrderItemContext> couponItems = new ArrayList<>();
+                for (int i = 0; i < lines.size(); i++) {
+                    Product product = lines.get(i).product();
+                    OrderCreateItem item = snapshot.items().get(i);
+                    couponItems.add(new CouponService.OrderItemContext(
+                            product.getId(), product.getCategoryId(), product.getShopId(), item.subtotal()));
+                }
+                couponUsage = couponService.reserveForOrder(
+                        userId, couponIds, couponItems, seckillActivity != null, orderNo);
             }
-            BigDecimal discountAmount = couponUsage == null ? ZERO_AMOUNT : couponUsage.discountAmount();
+            BigDecimal discountAmount = couponUsage == null ? ZERO_AMOUNT : couponUsage.totalDiscount();
             BigDecimal payableAmount = originalAmount.subtract(discountAmount)
                     .max(ZERO_AMOUNT)
                     .setScale(2, RoundingMode.HALF_UP);
@@ -162,8 +171,12 @@ public class OrderSubmissionService {
                     originalAmount,
                     discountAmount,
                     payableAmount,
-                    couponUsage == null ? "" : couponUsage.couponName(),
-                    couponUsage == null ? null : couponUsage.userCouponId(),
+                    couponUsage == null ? "" : couponUsage.namesText(),
+                    couponUsage == null ? null : couponUsage.primaryUserCouponId(),
+                    couponUsage == null ? List.of() : couponUsage.coupons().stream()
+                            .map(c -> new OrderCreateCoupon(c.userCouponId(), c.couponId(),
+                                    c.couponName(), c.discountAmount()))
+                            .toList(),
                     seckillUsage == null ? null : seckillUsage.activityId(),
                     seckillUsage == null ? "" : seckillUsage.activityName(),
                     request.receiverName().trim(),
@@ -269,6 +282,25 @@ public class OrderSubmissionService {
             }
         }
         return new ArrayList<>(linesBySku.values());
+    }
+
+    private static List<Long> resolveCouponIds(CreateOrderRequest request) {
+        java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
+        if (request.userCouponId() != null) {
+            ids.add(request.userCouponId());
+        }
+        if (request.userCouponIds() != null) {
+            for (Long id : request.userCouponIds()) {
+                if (id != null) {
+                    ids.add(id);
+                }
+            }
+        }
+        if (ids.size() > CouponService.MAX_STACKABLE_COUPONS) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST,
+                    "每单最多叠加使用 3 张可叠加优惠券，请减少选择");
+        }
+        return new ArrayList<>(ids);
     }
 
     private OrderSnapshot buildSnapshot(List<RequestedLine> lines, Long seckillSkuId, BigDecimal seckillPrice) {

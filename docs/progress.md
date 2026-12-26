@@ -4,10 +4,10 @@
 
 ## 快速概览
 
-- **当前完成范围**：M1–M17 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>）。
-- **后端质量**：全量 37 个集成测试通过（M17 在 `CoreApiIntegrationTest` 新增手机号注册/验证码/账号与手机号双登录用例）。
-- **前端质量**：`pnpm build` 通过；Edge 无头浏览器全站巡检无控制台异常、无 4xx/5xx 请求；多规格详情选择/加购/购物车/后台规格编辑器与规格库存弹窗联调通过；账号+手机号注册、验证码倒计时、手机号/账号登录与个人资料展示联调通过；390px 窄屏页面检查通过。
-- **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → 登录/注册页精简、管理员权限边界、顶部三栏导航、头像菜单徽标、商品详情活动信息、结算页地址自动保存与窄屏适配。
+- **当前完成范围**：M1–M18 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>）。
+- **后端质量**：全量 38 个集成测试通过（M18 在 `CouponIntegrationTest` 新增适用范围/叠加/多券订单快照/取消释放用例）。
+- **前端质量**：`pnpm build` 通过；Edge 无头浏览器全站巡检无控制台异常、无 4xx/5xx 请求；优惠券多选试算（可叠加/不可叠加替换/逐张抵扣）与后台范围/叠加配置联调通过；多规格详情选择/加购/购物车/后台规格编辑器与规格库存弹窗联调通过；账号+手机号注册、验证码倒计时、手机号/账号登录与个人资料展示联调通过；390px 窄屏页面检查通过。
+- **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围（全场/分类/商品/店铺、排除秒杀）与可叠加规则、订单逐张券快照展示 → 登录/注册页精简、管理员权限边界、顶部三栏导航、头像菜单徽标、商品详情活动信息、结算页地址自动保存与窄屏适配。
 - **本地运行**：后端 `http://localhost:18080`、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
 
 ## 阶段索引
@@ -18,11 +18,21 @@
 | 交易与用户中心 | M3/M5（见 decisions）、M7 用户中心 |
 | 评价、运营与后台 | M9 评价回复与运营后台、M11 通知与运营内容 |
 | 多卖家与实时互动 | M10 多卖家与实时聊天、M12 统一账号与卖家资格 |
-| 营销活动 | M14 优惠券与年终好物节、M15 限时秒杀 |
+| 营销活动 | M14 优惠券与年终好物节、M15 限时秒杀、M18 优惠券适用范围与叠加（订单逐张券展示） |
 | 商品规格与库存 | M16 多规格 SKU（属性组合、独立价格/库存/图片、按 SKU 下单与秒杀） |
 | 账号与注册登录 | M17 账号文案统一、账号+手机号注册、模拟短信验证码、账号/手机号双登录 |
 | 体验优化与修复 | 欢迎弹窗下线、登录/注册精简、管理员边界、地址自动保存、顶部导航、头像徽标、我的订单数量提示、窄屏检查 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
+
+## 优惠券适用范围、叠加与订单逐张展示（M18，2026-12-26）
+
+- **方案（已确认）**：`S1 单适用范围`（每张券一个 `scopeType` + 单 `scopeId`，可选排除秒杀）+ `A 可叠加开关`（`stackable`，每单最多 3 张可叠加券；不可叠加券单独使用）。全场 / 指定分类 / 指定商品 / 指定店铺四类范围；可叠加券也允许单独使用。
+- **数据库（Flyway V14）**：`coupons` 新增 `scope_type VARCHAR(20) NOT NULL DEFAULT 'ALL'`、`scope_id BIGINT NULL`、`stackable TINYINT(1) NOT NULL DEFAULT 0`、`exclude_seckill TINYINT(1) NOT NULL DEFAULT 0` 与 `(scope_type, scope_id)` 索引；新增 `order_coupons(order_id, user_coupon_id, coupon_id, coupon_name, discount_amount, created_at)`（唯一 `(order_id, user_coupon_id)`、外键订单/用户券/券模板）并从历史 `orders.user_coupon_id` 回填券快照；旧券默认保持全场、不可叠加、不排除秒杀。
+- **后端规则**：`CouponService` 新增商品项上下文 `OrderItemContext(productId, categoryId, shopId, amount)`、范围名称解析与逐券评估：`eligibleAmount` 为订单内匹配范围的商品金额（秒杀单按秒杀价），各券独立判断门槛；`estimatedDiscount = min(discountAmount, eligibleAmount)`；多券按用户券 ID 升序依次受剩余商品金额封顶，总优惠不超过订单商品金额、实付不低于 0；秒杀订单 + `excludeSeckill` 返回不可用；单券路径保持 `userCouponId` 兼容，新增 `userCouponIds` 与字段合并去重、最多 3 张；不可叠加券与其他券同用、范围/门槛不符返回自然中文 400 提示。
+- **试算接口**：`POST /api/coupons/checkout/preview` 接收商品明细（`productId/skuId?/quantity`）、可选 `seckillId` 与 `selectedUserCouponIds`，返回每张券可用性/不可用原因/适用范围/适用金额/预计抵扣，以及 `appliedCoupons[]` 逐张券名称与抵扣金额、总优惠和应付金额；旧 `GET /api/coupons/checkout?amount=` 保留，仅全场券按总金额可用。
+- **交易联动**：`OrderCreateMessage` 携带 `OrderCreateCoupon[]` 多券快照，`OrderPersistenceService` 写入 `order_coupons` 并保留 `orders.coupon_name`（顿号拼接）/`user_coupon_id`（首张）/`discount_amount` 兼容；`PaymentService` 通过 `markUsedByOrder` 将所有 `LOCKED` 券置 `USED`；`OrderCancellationService`、超时取消与 `OrderCreateConsumer` 失败补偿按订单/订单号释放所有 `LOCKED` 券回 `UNUSED`；`OrderView` 新增 `coupons[]` 返回每张券名称与抵扣金额（旧订单无快照时回退旧字段）。
+- **前端**：`AdminCouponsView` 新建/编辑增加适用范围（选择分类/商品/店铺并校验必选）、可叠加、排除秒杀字段，列表显示范围/可叠加/排除秒杀标签；`CheckoutView` 改为多选券：不可叠加券选中后替换其他券并独占，可叠加券最多同选 3 张（超出提示），每次切换调用试算接口更新逐张抵扣，按钮显示范围/叠加标签/适用商品金额/不可用原因，摘要逐张展示券名与抵扣金额，提交携带 `userCouponIds`；`OrderDetailView` 展示优惠券抵扣合计及每张券名称/抵扣金额，`OrderListView` 订单卡片显示逐张券抵扣标签；活动页、我的优惠券展示范围与叠加说明，商品详情活动券概要仅展示适用于当前商品的券。
+- **验证（本地）**：后端 `mvn -B -ntp test` 全量 38 个测试通过（`CouponIntegrationTest` 4 个用例，新增 `couponScopeStackingAndOrderCouponsWork` 覆盖非法范围/缺分类/不存在商品、四类范围、排除秒杀、两张可叠加与三张叠加、不可叠加互斥、最多 3 张、平行门槛、封顶到 0 元、下单锁定/支付核销/取消释放/重复使用 409、旧接口兼容）；本地启动 Flyway V14 成功；`pnpm build` 通过；本地 Edge CDP 端到端验证：商品 35（防滑瑜伽垫 ¥129）结算页默认选中最优单券（独占券 -20 → ¥109），取消后勾选两张可叠加券（全场 -10 + 分类 -5 → ¥114，摘要逐张显示），点独占券自动替换为单券，提交订单成功跳转详情并逐张展示，订单列表出现两张券抵扣标签；后台优惠券列表展示范围/叠加标签、编辑弹窗回显指定分类/可叠加/排除秒杀字段；全程无控制台错误、无 4xx/5xx API 请求。
 
 ## 项目知识库搭建（2026-12-26）
 

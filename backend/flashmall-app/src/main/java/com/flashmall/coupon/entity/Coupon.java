@@ -14,6 +14,10 @@ public class Coupon {
     private String name;
     private BigDecimal thresholdAmount;
     private BigDecimal discountAmount;
+    private String scopeType;
+    private Long scopeId;
+    private Boolean stackable;
+    private Boolean excludeSeckill;
     private Integer totalQuantity;
     private Integer claimedCount;
     private LocalDateTime claimStart;
@@ -55,6 +59,38 @@ public class Coupon {
 
     public void setDiscountAmount(BigDecimal discountAmount) {
         this.discountAmount = discountAmount;
+    }
+
+    public String getScopeType() {
+        return scopeType;
+    }
+
+    public void setScopeType(String scopeType) {
+        this.scopeType = scopeType;
+    }
+
+    public Long getScopeId() {
+        return scopeId;
+    }
+
+    public void setScopeId(Long scopeId) {
+        this.scopeId = scopeId;
+    }
+
+    public Boolean getStackable() {
+        return stackable;
+    }
+
+    public void setStackable(Boolean stackable) {
+        this.stackable = stackable;
+    }
+
+    public Boolean getExcludeSeckill() {
+        return excludeSeckill;
+    }
+
+    public void setExcludeSeckill(Boolean excludeSeckill) {
+        this.excludeSeckill = excludeSeckill;
     }
 
     public Integer getTotalQuantity() {

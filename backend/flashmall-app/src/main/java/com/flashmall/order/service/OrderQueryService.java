@@ -7,10 +7,13 @@ import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.order.entity.Order;
+import com.flashmall.order.entity.OrderCoupon;
 import com.flashmall.order.entity.OrderItem;
 import com.flashmall.order.enums.OrderStatus;
+import com.flashmall.order.mapper.OrderCouponMapper;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.vo.OrderCouponView;
 import com.flashmall.order.vo.OrderItemView;
 import com.flashmall.order.vo.OrderView;
 import com.flashmall.review.entity.Review;
@@ -30,13 +33,16 @@ public class OrderQueryService {
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final OrderCouponMapper orderCouponMapper;
     private final ReviewMapper reviewMapper;
     private final UserMapper userMapper;
 
     public OrderQueryService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                             ReviewMapper reviewMapper, UserMapper userMapper) {
+                             OrderCouponMapper orderCouponMapper, ReviewMapper reviewMapper,
+                             UserMapper userMapper) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
+        this.orderCouponMapper = orderCouponMapper;
         this.reviewMapper = reviewMapper;
         this.userMapper = userMapper;
     }
@@ -120,6 +126,11 @@ public class OrderQueryService {
                 .orderByAsc(OrderItem::getId));
         Map<Long, List<OrderItem>> itemsByOrder = items.stream()
                 .collect(Collectors.groupingBy(OrderItem::getOrderId));
+        List<OrderCoupon> orderCoupons = orderCouponMapper.selectList(Wrappers.<OrderCoupon>lambdaQuery()
+                .in(OrderCoupon::getOrderId, orderIds)
+                .orderByAsc(OrderCoupon::getId));
+        Map<Long, List<OrderCoupon>> couponsByOrder = orderCoupons.stream()
+                .collect(Collectors.groupingBy(OrderCoupon::getOrderId));
         List<Long> itemIds = items.stream().map(OrderItem::getId).toList();
         Set<Long> reviewedItemIds = itemIds.isEmpty()
                 ? Set.of()
@@ -166,8 +177,24 @@ public class OrderQueryService {
                                         item.getQuantity(),
                                         item.getSubtotal(),
                                         reviewedItemIds.contains(item.getId())))
-                                .toList()))
+                                .toList(),
+                        couponViews(order, couponsByOrder.getOrDefault(order.getId(), List.of()))))
                 .toList();
+    }
+
+    private static List<OrderCouponView> couponViews(Order order, List<OrderCoupon> orderCoupons) {
+        if (!orderCoupons.isEmpty()) {
+            return orderCoupons.stream()
+                    .map(coupon -> new OrderCouponView(coupon.getUserCouponId(), coupon.getCouponId(),
+                            coupon.getCouponName(), coupon.getDiscountAmount()))
+                    .toList();
+        }
+        if (order.getUserCouponId() != null && order.getCouponName() != null
+                && !order.getCouponName().isBlank()) {
+            return List.of(new OrderCouponView(order.getUserCouponId(), null, order.getCouponName(),
+                    order.getDiscountAmount() == null ? java.math.BigDecimal.ZERO : order.getDiscountAmount()));
+        }
+        return List.of();
     }
 
     private static OrderStatus parseStatus(String status) {

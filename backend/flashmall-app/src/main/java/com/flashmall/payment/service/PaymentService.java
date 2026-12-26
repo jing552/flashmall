@@ -102,9 +102,7 @@ public class PaymentService {
             payment.setCreatedAt(now);
             payment.setUpdatedAt(now);
             paymentMapper.insert(payment);
-            if (order.getUserCouponId() != null) {
-                couponService.markUsed(order.getUserCouponId(), orderId, now);
-            }
+            couponService.markUsedByOrder(orderId, now);
             List<OrderItem> items = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
                     .eq(OrderItem::getOrderId, orderId));
             for (OrderItem item : items) {

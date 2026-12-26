@@ -96,8 +96,31 @@ const seckillActivity = computed<SeckillActivityView | null>(() => {
   return productSeckillActivities.value.find((activity) => activity.skuId === sku.id) ?? null
 })
 
+const applicableCampaignCoupons = computed(() => {
+  const current = product.value
+  if (!current) return []
+  const categoryIds = new Set<number>()
+  if (current.categoryId) categoryIds.add(current.categoryId)
+  return campaignCoupons.value.filter((coupon) => {
+    switch (coupon.scopeType) {
+      case 'CATEGORY':
+        return coupon.scopeId != null && categoryIds.has(Number(coupon.scopeId))
+      case 'PRODUCT':
+        return coupon.scopeId != null && Number(coupon.scopeId) === current.id
+      case 'SHOP':
+        return (
+          coupon.scopeId != null &&
+          current.shopId != null &&
+          Number(coupon.scopeId) === Number(current.shopId)
+        )
+      default:
+        return true
+    }
+  })
+})
+
 const couponSummary = computed(() =>
-  campaignCoupons.value
+  applicableCampaignCoupons.value
     .slice(0, 3)
     .map((coupon) =>
       Number(coupon.thresholdAmount) > 0
@@ -468,7 +491,7 @@ async function contactSeller() {
             <span class="sales-count">已售 {{ product.salesCount ?? 0 }} 件</span>
           </div>
 
-          <div v-if="seckillActivity || campaignCoupons.length > 0" class="detail-promos">
+          <div v-if="seckillActivity || applicableCampaignCoupons.length > 0" class="detail-promos">
             <div v-if="seckillActivity" class="promo-banner seckill-banner">
               <span class="promo-badge">⚡ 限时秒杀</span>
               <div class="promo-info">
@@ -492,7 +515,7 @@ async function contactSeller() {
               </el-button>
             </div>
 
-            <div v-if="campaignCoupons.length > 0" class="promo-banner coupon-banner">
+            <div v-if="applicableCampaignCoupons.length > 0" class="promo-banner coupon-banner">
               <span class="promo-badge">🎟️ 年终好物节</span>
               <div class="promo-info">
                 <div class="promo-price-row">

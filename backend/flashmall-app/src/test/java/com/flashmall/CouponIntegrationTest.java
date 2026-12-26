@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -276,6 +277,216 @@ class CouponIntegrationTest extends ApiTestSupport {
         assertThat(adminRow.get("claimedCount").asInt()).isEqualTo(3);
     }
 
+    @Test
+    void couponScopeStackingAndOrderCouponsWork() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        long categoryA = createCategory(adminToken, "券分类A");
+        long categoryB = createCategory(adminToken, "券分类B");
+        long productA = createPublishedProduct(adminToken, categoryA, "分类A商品", "120.00", 50);
+        long productB = createPublishedProduct(adminToken, categoryB, "分类B商品", "100.00", 50);
+        long shopId = okData(get("/api/products/" + productA), null, null).get("shopId").asLong();
+        long skuA = okData(get("/api/products/" + productA), null, null).get("skus").get(0).get("id").asLong();
+
+        expectError(post("/api/admin/coupons"), adminToken, 400, 40000, "不支持的优惠券适用范围，请刷新后重试",
+                couponBody("非法范围-" + suffix, "100.00", "10.00", 5, "UNKNOWN", null, false, false));
+        expectError(post("/api/admin/coupons"), adminToken, 400, 40000, "请选择优惠券适用的分类",
+                couponBody("缺分类-" + suffix, "100.00", "10.00", 5, "CATEGORY", null, false, false));
+        expectError(post("/api/admin/coupons"), adminToken, 400, 40000, "所选适用商品不存在，请重新选择",
+                couponBody("缺商品-" + suffix, "100.00", "10.00", 5, "PRODUCT", 99999999L, false, false));
+
+        String categoryName = "分类券-" + suffix;
+        String fullName = "全场可叠券-" + suffix;
+        String productName = "商品券-" + suffix;
+        String shopName = "店铺券-" + suffix;
+        String exclusiveName = "独占券-" + suffix;
+        String seckillExcludedName = "非秒杀券-" + suffix;
+        String capNameA = "叠加封顶券A-" + suffix;
+        String capNameB = "叠加封顶券B-" + suffix;
+        JsonNode categoryCoupon = okData(post("/api/admin/coupons"), adminToken,
+                couponBody(categoryName, "100.00", "20.00", 10, "CATEGORY", categoryA, true, false));
+        assertThat(categoryCoupon.get("scopeType").asText()).isEqualTo("CATEGORY");
+        assertThat(categoryCoupon.get("scopeName").asText()).contains("分类：");
+        assertThat(categoryCoupon.get("stackable").asBoolean()).isTrue();
+        long categoryCouponId = categoryCoupon.get("id").asLong();
+        long fullCouponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody(fullName, "200.00", "30.00", 10, "ALL", null, true, false)).get("id").asLong();
+        long productCouponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody(productName, "50.00", "10.00", 10, "PRODUCT", productB, true, false)).get("id").asLong();
+        long shopCouponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody(shopName, "100.00", "15.00", 10, "SHOP", shopId, true, false)).get("id").asLong();
+        long exclusiveCouponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody(exclusiveName, "100.00", "25.00", 10, "ALL", null, false, false)).get("id").asLong();
+        long seckillExcludedId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody(seckillExcludedName, "0.00", "5.00", 10, "ALL", null, true, true)).get("id").asLong();
+        long capCouponAId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody(capNameA, "100.00", "60.00", 10, "ALL", null, true, false)).get("id").asLong();
+        long capCouponBId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody(capNameB, "100.00", "60.00", 10, "ALL", null, true, false)).get("id").asLong();
+
+        List<Long> createdCouponIds = List.of(categoryCouponId, fullCouponId, productCouponId, shopCouponId,
+                exclusiveCouponId, seckillExcludedId, capCouponAId, capCouponBId);
+        String userToken = loginToken(registerUser(), "pass1234");
+        Map<Long, Long> userCouponByCoupon = new LinkedHashMap<>();
+        for (Long couponId : createdCouponIds) {
+            long userCouponId = okData(post("/api/coupons/" + couponId + "/claim"), userToken, null)
+                    .get("id").asLong();
+            userCouponByCoupon.put(couponId, userCouponId);
+        }
+        long userCategoryCoupon = userCouponByCoupon.get(categoryCouponId);
+        long userFullCoupon = userCouponByCoupon.get(fullCouponId);
+        long userProductCoupon = userCouponByCoupon.get(productCouponId);
+        long userShopCoupon = userCouponByCoupon.get(shopCouponId);
+        long userExclusiveCoupon = userCouponByCoupon.get(exclusiveCouponId);
+        long userSeckillExcluded = userCouponByCoupon.get(seckillExcludedId);
+        long userCapA = userCouponByCoupon.get(capCouponAId);
+        long userCapB = userCouponByCoupon.get(capCouponBId);
+
+        List<Map<String, Object>> mixedItems = List.of(cartItem(productA, 1), cartItem(productB, 1));
+        // 预览：分类券 + 全场可叠券 + 商品券 = 20 + 30 + 10 = 60，实付 160
+        JsonNode preview = okData(post("/api/coupons/checkout/preview"), userToken,
+                previewBody(mixedItems, null, List.of(userCategoryCoupon, userFullCoupon, userProductCoupon)));
+        assertThat(preview.get("originalAmount").decimalValue()).isEqualByComparingTo("220.00");
+        assertThat(preview.get("discountAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(preview.get("payableAmount").decimalValue()).isEqualByComparingTo("160.00");
+        assertThat(preview.get("maxStackable").asInt()).isEqualTo(3);
+        assertThat(preview.get("appliedCoupons")).hasSize(3);
+        assertThat(preview.get("appliedCoupons").findValuesAsText("couponName"))
+                .containsExactly(categoryName, fullName, productName);
+        assertThat(discountTexts(preview.get("appliedCoupons")))
+                .containsExactly("20.00", "30.00", "10.00");
+        JsonNode categoryPreview = findCheckoutCoupon(preview.get("coupons"), userCategoryCoupon);
+        assertThat(categoryPreview.get("scopeName").asText()).contains("分类：");
+        assertThat(categoryPreview.get("eligibleAmount").decimalValue()).isEqualByComparingTo("120.00");
+
+        // 店铺券：适用范围为当前店铺，门槛 100，优惠 15
+        JsonNode shopPreview = okData(post("/api/coupons/checkout/preview"), userToken,
+                previewBody(mixedItems, null, List.of(userShopCoupon)));
+        assertThat(shopPreview.get("discountAmount").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(findCheckoutCoupon(shopPreview.get("coupons"), userShopCoupon).get("scopeType").asText())
+                .isEqualTo("SHOP");
+
+        // 不可叠加券与可叠加券不能同时使用
+        expectError(post("/api/coupons/checkout/preview"), userToken, 400, 40000,
+                "所选优惠券不可叠加，请仅保留一张优惠券",
+                previewBody(mixedItems, null, List.of(userExclusiveCoupon, userCategoryCoupon)));
+        expectError(post("/api/orders").header("Idempotency-Key", "coupon-mix-" + UUID.randomUUID()), userToken,
+                400, 40000, "所选优惠券不可叠加，请仅保留一张优惠券",
+                orderBodyMulti(mixedItems, List.of(userExclusiveCoupon, userCategoryCoupon), null));
+        // 最多 3 张
+        expectError(post("/api/coupons/checkout/preview"), userToken, 400, 40000,
+                "每单最多叠加使用 3 张可叠加优惠券，请减少选择",
+                previewBody(mixedItems, null,
+                        List.of(userCategoryCoupon, userFullCoupon, userProductCoupon, userShopCoupon)));
+        expectError(post("/api/orders").header("Idempotency-Key", "coupon-four-" + UUID.randomUUID()), userToken,
+                400, 40000, "每单最多叠加使用 3 张可叠加优惠券，请减少选择",
+                orderBodyMulti(mixedItems,
+                        List.of(userCategoryCoupon, userFullCoupon, userProductCoupon, userShopCoupon), null));
+        // 分类券用于不匹配的分类商品：门槛/范围不通过
+        expectError(post("/api/coupons/checkout/preview"), userToken, 400, 40000,
+                "所选优惠券不适用于当前订单商品，请重新选择",
+                previewBody(List.of(cartItem(productB, 1)), null, List.of(userCategoryCoupon)));
+        expectError(post("/api/orders").header("Idempotency-Key", "coupon-scope-" + UUID.randomUUID()), userToken,
+                400, 40000, "所选优惠券不适用于当前订单商品，请重新选择",
+                orderBodyMulti(List.of(cartItem(productB, 1)), List.of(userCategoryCoupon), null));
+
+        // 叠加封顶：100 元商品两张满 100 减 60，合计封顶 100，实付 0；取消后两张券均释放
+        JsonNode capPreview = okData(post("/api/coupons/checkout/preview"), userToken,
+                previewBody(List.of(cartItem(productB, 1)), null, List.of(userCapA, userCapB)));
+        assertThat(capPreview.get("discountAmount").decimalValue()).isEqualByComparingTo("100.00");
+        assertThat(capPreview.get("payableAmount").decimalValue()).isEqualByComparingTo("0.00");
+        assertThat(discountTexts(capPreview.get("appliedCoupons")))
+                .containsExactly("60.00", "40.00");
+
+        // 成功下单三张叠加券：订单与支付展示三张券明细
+        JsonNode order = createOrderAndAwait(userToken,
+                orderBodyMulti(mixedItems, List.of(userCategoryCoupon, userFullCoupon, userProductCoupon), null));
+        long orderId = order.get("id").asLong();
+        assertThat(order.get("originalAmount").decimalValue()).isEqualByComparingTo("220.00");
+        assertThat(order.get("discountAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("160.00");
+        assertThat(order.get("couponName").asText()).isEqualTo(categoryName + "、" + fullName + "、" + productName);
+        assertThat(order.get("coupons")).hasSize(3);
+        assertThat(order.get("coupons").findValuesAsText("couponName"))
+                .containsExactly(categoryName, fullName, productName);
+        assertThat(discountTexts(order.get("coupons")))
+                .containsExactly("20.00", "30.00", "10.00");
+        Map<Long, String> mineByCoupon = new HashMap<>();
+        for (JsonNode mineCoupon : okData(get("/api/coupons/mine"), userToken, null)) {
+            mineByCoupon.put(mineCoupon.get("couponId").asLong(), mineCoupon.get("status").asText());
+        }
+        assertThat(mineByCoupon.get(categoryCouponId)).isEqualTo("LOCKED");
+        assertThat(mineByCoupon.get(fullCouponId)).isEqualTo("LOCKED");
+        assertThat(mineByCoupon.get(productCouponId)).isEqualTo("LOCKED");
+
+        JsonNode payment = okData(post("/api/orders/" + orderId + "/pay"), userToken, null);
+        assertThat(payment.get("amount").decimalValue()).isEqualByComparingTo("160.00");
+        mineByCoupon.clear();
+        for (JsonNode mineCoupon : okData(get("/api/coupons/mine"), userToken, null)) {
+            mineByCoupon.put(mineCoupon.get("couponId").asLong(), mineCoupon.get("status").asText());
+        }
+        assertThat(mineByCoupon.get(categoryCouponId)).isEqualTo("USED");
+        assertThat(mineByCoupon.get(fullCouponId)).isEqualTo("USED");
+        assertThat(mineByCoupon.get(productCouponId)).isEqualTo("USED");
+        expectError(post("/api/admin/coupons"), adminToken, 400, 40000, "满减券的优惠金额需小于使用门槛，请调整",
+                couponBody("错误门槛券-" + suffix, "50.00", "50.00", 10));
+        JsonNode adminRow = okData(get("/api/admin/coupons?keyword=" + categoryName), adminToken, null)
+                .get("records").get(0);
+        assertThat(adminRow.get("usedCount").asLong()).isEqualTo(1);
+        assertThat(adminRow.get("scopeType").asText()).isEqualTo("CATEGORY");
+        assertThat(adminRow.get("stackable").asBoolean()).isTrue();
+
+        expectError(post("/api/orders").header("Idempotency-Key", "coupon-used-" + UUID.randomUUID()), userToken,
+                409, 40900, "优惠券已被使用或暂不可用，请重新选择",
+                orderBodyMulti(List.of(cartItem(productA, 1)), List.of(userCategoryCoupon), null));
+
+        // 两张封顶券下单后取消，均返还
+        JsonNode capOrder = createOrderAndAwait(userToken,
+                orderBodyMulti(List.of(cartItem(productB, 1)), List.of(userCapA, userCapB), null));
+        assertThat(capOrder.get("discountAmount").decimalValue()).isEqualByComparingTo("100.00");
+        assertThat(capOrder.get("totalAmount").decimalValue()).isEqualByComparingTo("0.00");
+        assertThat(capOrder.get("coupons")).hasSize(2);
+        JsonNode cancelled = okData(post("/api/orders/" + capOrder.get("id").asLong() + "/cancel"), userToken, null);
+        assertThat(cancelled.get("status").asText()).isEqualTo("CANCELLED");
+        mineByCoupon.clear();
+        for (JsonNode mineCoupon : okData(get("/api/coupons/mine"), userToken, null)) {
+            mineByCoupon.put(mineCoupon.get("couponId").asLong(), mineCoupon.get("status").asText());
+        }
+        assertThat(mineByCoupon.get(capCouponAId)).isEqualTo("UNUSED");
+        assertThat(mineByCoupon.get(capCouponBId)).isEqualTo("UNUSED");
+        JsonNode capReusePreview = okData(post("/api/coupons/checkout/preview"), userToken,
+                previewBody(List.of(cartItem(productB, 1)), null, List.of(userCapA)));
+        assertThat(capReusePreview.get("discountAmount").decimalValue()).isEqualByComparingTo("60.00");
+
+        // 排除秒杀的券：秒杀订单不可用
+        DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        Map<String, Object> seckillBody = new LinkedHashMap<>();
+        seckillBody.put("name", "券秒杀活动-" + suffix);
+        seckillBody.put("productId", productA);
+        seckillBody.put("skuId", skuA);
+        seckillBody.put("seckillPrice", new BigDecimal("79.00"));
+        seckillBody.put("totalQuantity", 5);
+        seckillBody.put("perUserLimit", 1);
+        seckillBody.put("startTime", now.minusHours(1).format(formatter));
+        seckillBody.put("endTime", now.plusDays(1).format(formatter));
+        seckillBody.put("description", "测试秒杀券排除");
+        long seckillId = okData(post("/api/admin/seckill/activities"), adminToken, seckillBody).get("id").asLong();
+        JsonNode seckillPreview = okData(post("/api/coupons/checkout/preview"), userToken,
+                previewBody(List.of(Map.of("productId", productA, "skuId", skuA, "quantity", 1)),
+                        seckillId, List.of()));
+        JsonNode excludedView = findCheckoutCoupon(seckillPreview.get("coupons"), userSeckillExcluded);
+        assertThat(excludedView.get("usable").asBoolean()).isFalse();
+        assertThat(excludedView.get("unusableReason").asText()).isEqualTo("该优惠券不适用于秒杀订单");
+        int stockBeforeSeckillAttempt = okData(get("/api/products/" + productA), null, null)
+                .get("skus").get(0).get("stock").asInt();
+        expectError(post("/api/orders").header("Idempotency-Key", "coupon-seckill-" + UUID.randomUUID()), userToken,
+                400, 40000, "该优惠券不适用于秒杀订单，请重新选择",
+                orderBodyMulti(List.of(cartItem(productA, 1)), List.of(userSeckillExcluded), seckillId));
+        assertThat(okData(get("/api/products/" + productA), null, null).get("skus").get(0).get("stock").asInt())
+                .isEqualTo(stockBeforeSeckillAttempt);
+    }
+
     private JsonNode awaitOrderStatus(String userToken, long orderId, String expectedStatus, long timeoutMillis)
             throws Exception {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
@@ -303,6 +514,52 @@ class CouponIntegrationTest extends ApiTestSupport {
         body.put("validEnd", now.plusDays(3).format(formatter));
         body.put("description", "测试优惠券，全场通用");
         return body;
+    }
+
+    private Map<String, Object> couponBody(String name, String threshold, String discount, int totalQuantity,
+                                           String scopeType, Long scopeId, boolean stackable, boolean excludeSeckill) {
+        Map<String, Object> body = couponBody(name, threshold, discount, totalQuantity);
+        body.put("scopeType", scopeType);
+        body.put("scopeId", scopeId);
+        body.put("stackable", stackable);
+        body.put("excludeSeckill", excludeSeckill);
+        return body;
+    }
+
+    private Map<String, Object> previewBody(List<Map<String, Object>> items, Long seckillId,
+                                            List<Long> selectedUserCouponIds) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("items", items);
+        body.put("seckillId", seckillId);
+        body.put("selectedUserCouponIds", selectedUserCouponIds);
+        return body;
+    }
+
+    private Map<String, Object> orderBodyMulti(List<Map<String, Object>> items, List<Long> userCouponIds,
+                                               Long seckillId) {
+        Map<String, Object> body = orderBody(items, null);
+        body.remove("userCouponId");
+        body.put("userCouponIds", userCouponIds);
+        body.put("seckillId", seckillId);
+        return body;
+    }
+
+    private List<String> discountTexts(JsonNode array) {
+        List<String> result = new ArrayList<>();
+        for (JsonNode item : array) {
+            result.add(item.get("discountAmount").decimalValue()
+                    .setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+        }
+        return result;
+    }
+
+    private JsonNode findCheckoutCoupon(JsonNode array, long userCouponId) {
+        for (JsonNode item : array) {
+            if (item.get("userCouponId").asLong() == userCouponId) {
+                return item;
+            }
+        }
+        return null;
     }
 
     private JsonNode findById(JsonNode array, long id) {

@@ -1,6 +1,8 @@
 import type {
   AdminCouponView,
+  CheckoutCouponPreviewView,
   CheckoutCouponView,
+  CouponScopeType,
   CouponView,
   PageResult,
   UserCouponView,
@@ -27,6 +29,22 @@ export function listCheckoutCouponsApi(amount: number): Promise<CheckoutCouponVi
   })
 }
 
+export interface CheckoutCouponPreviewPayload {
+  items: { productId: number; skuId: number; quantity: number }[]
+  seckillId?: number
+  selectedUserCouponIds: number[]
+}
+
+export function previewCheckoutCouponsApi(
+  data: CheckoutCouponPreviewPayload,
+): Promise<CheckoutCouponPreviewView> {
+  return apiRequest<CheckoutCouponPreviewView>({
+    url: '/coupons/checkout/preview',
+    method: 'post',
+    data,
+  })
+}
+
 export interface AdminCouponQuery {
   page: number
   size: number
@@ -38,6 +56,10 @@ export interface CouponSavePayload {
   name: string
   thresholdAmount: number
   discountAmount: number
+  scopeType?: CouponScopeType
+  scopeId?: number | null
+  stackable?: boolean
+  excludeSeckill?: boolean
   totalQuantity: number
   claimStart: string
   claimEnd: string

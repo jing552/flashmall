@@ -8,7 +8,7 @@
 
 | 读者 | 建议阅读顺序 |
 |---|---|
-| 首次了解项目 | [knowledge/README.md](../knowledge/README.md) → [README.md](../README.md) → [features.md](features.md) → [decisions.md](decisions.md) 的「里程碑」与 M5/M14/M15/M16/M17 部分 |
+| 首次了解项目 | [knowledge/README.md](../knowledge/README.md) → [README.md](../README.md) → [features.md](features.md) → [decisions.md](decisions.md) 的「里程碑」与 M5/M14/M15/M16/M17/M18 部分 |
 | 前后端联调 / 二次开发 | [api.md](api.md) → [configuration.md](configuration.md) → [progress.md](progress.md) 的「验证」与「运行状态」 |
 | 部署与运维 | [configuration.md](configuration.md) → [deployment-4c8g.md](deployment-4c8g.md)（或 [deployment-2c4g.md](deployment-2c4g.md)）→ [../deploy/monitoring/README.md](../deploy/monitoring/README.md) |
 | 性能与压测 | [../bench/README.md](../bench/README.md) → [decisions.md](decisions.md) 中的 M5、M6、M15 |
@@ -37,4 +37,4 @@
 - **功能/API/配置与代码同步**：涉及页面、接口、环境变量、数据库迁移的改动，必须同步更新对应文档。
 - **进度与决策分开放**：`progress.md` 记录“做了什么、怎么验证、当前状态”；`decisions.md` 记录“为什么这样做、有哪些取舍”。
 - **敏感信息不入库**：真实密码、密钥、服务器凭据只放在部署环境文件或本机环境变量中，文档只写占位符或本地开发默认值。
-- **时间与阶段标注**：阶段性记录使用 `YYYY-MM-DD` 或里程碑编号（M1–M17）标注，便于回溯。
+- **时间与阶段标注**：阶段性记录使用 `YYYY-MM-DD` 或里程碑编号（M1–M18）标注，便于回溯。
