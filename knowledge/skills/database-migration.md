@@ -2,7 +2,7 @@
 
 ## 基本规则
 
-- 目录：`backend/flashmall-app/src/main/resources/db/migration/`；文件命名 `V<下一个数字>__<snake_case>.sql`（当前最新 V14，下一版 V15）。
+- 目录：`backend/flashmall-app/src/main/resources/db/migration/`；文件命名 `V<下一个数字>__<snake_case>.sql`（当前最新 V15，下一版 V16）。
 - **不修改已应用迁移**；迁移必须是前向兼容：本地已有数据、云端已有数据、Testcontainers 空库都要能执行。
 - MySQL 8 语法；字符集 `utf8mb4`；金额 `DECIMAL(10,2)`（订单/支付汇总可用 12,2）；时间 `DATETIME(3)`。
 - 新加非空列、唯一约束、外键前先处理历史数据：

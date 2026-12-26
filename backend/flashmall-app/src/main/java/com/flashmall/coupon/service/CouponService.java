@@ -18,14 +18,11 @@ import com.flashmall.coupon.vo.CheckoutCouponPreviewView;
 import com.flashmall.coupon.vo.CheckoutCouponView;
 import com.flashmall.coupon.vo.CouponView;
 import com.flashmall.coupon.vo.UserCouponView;
+import com.flashmall.order.service.CheckoutLineResolver;
 import com.flashmall.product.entity.Category;
 import com.flashmall.product.entity.Product;
-import com.flashmall.product.entity.ProductSku;
 import com.flashmall.product.mapper.CategoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
-import com.flashmall.product.service.ProductSkuService;
-import com.flashmall.seckill.entity.SeckillActivity;
-import com.flashmall.seckill.mapper.SeckillActivityMapper;
 import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
 import java.math.BigDecimal;
@@ -113,23 +110,20 @@ public class CouponService {
     private final UserCouponMapper userCouponMapper;
     private final CategoryMapper categoryMapper;
     private final ProductMapper productMapper;
-    private final ProductSkuService productSkuService;
     private final ShopMapper shopMapper;
-    private final SeckillActivityMapper seckillActivityMapper;
+    private final CheckoutLineResolver checkoutLineResolver;
     private final StringRedisTemplate stringRedisTemplate;
 
     public CouponService(CouponMapper couponMapper, UserCouponMapper userCouponMapper,
                          CategoryMapper categoryMapper, ProductMapper productMapper,
-                         ProductSkuService productSkuService, ShopMapper shopMapper,
-                         SeckillActivityMapper seckillActivityMapper,
+                         ShopMapper shopMapper, CheckoutLineResolver checkoutLineResolver,
                          StringRedisTemplate stringRedisTemplate) {
         this.couponMapper = couponMapper;
         this.userCouponMapper = userCouponMapper;
         this.categoryMapper = categoryMapper;
         this.productMapper = productMapper;
-        this.productSkuService = productSkuService;
         this.shopMapper = shopMapper;
-        this.seckillActivityMapper = seckillActivityMapper;
+        this.checkoutLineResolver = checkoutLineResolver;
         this.stringRedisTemplate = stringRedisTemplate;
     }
 
@@ -347,27 +341,22 @@ public class CouponService {
 
     @Transactional(readOnly = true)
     public CheckoutCouponPreviewView previewCheckout(Long userId, CheckoutCouponPreviewRequest request) {
-        boolean seckillOrder = request.seckillId() != null;
-        SeckillActivity activity = seckillOrder ? seckillActivityMapper.selectById(request.seckillId()) : null;
+        List<CheckoutLineResolver.Item> items = request.items().stream()
+                .map(item -> new CheckoutLineResolver.Item(
+                        item.productId(), item.skuId(), item.quantity()))
+                .toList();
+        CheckoutLineResolver.ResolvedCheckout resolved =
+                checkoutLineResolver.resolve(userId, items, request.seckillId());
+        boolean seckillOrder = resolved.seckillOrder();
         List<OrderItemContext> contexts = new ArrayList<>();
-        for (var item : request.items()) {
-            Product product = productMapper.selectById(item.productId());
-            if (product == null) {
-                throw new BusinessException(ErrorCode.BAD_REQUEST, "商品信息已更新，请刷新后重试");
-            }
-            ProductSku sku = productSkuService.resolveSku(product.getId(), item.skuId());
-            BigDecimal unitPrice = sku.getPrice();
-            if (activity != null && product.getId().equals(activity.getProductId())
-                    && sku.getId().equals(activity.getSkuId())) {
-                unitPrice = activity.getSeckillPrice();
-            }
-            BigDecimal amount = unitPrice.multiply(BigDecimal.valueOf(item.quantity()))
-                    .setScale(2, RoundingMode.HALF_UP);
-            contexts.add(new OrderItemContext(product.getId(), product.getCategoryId(), product.getShopId(), amount));
+        BigDecimal originalAmount = ZERO_AMOUNT;
+        for (CheckoutLineResolver.ResolvedLine line : resolved.lines()) {
+            Product product = line.product();
+            contexts.add(new OrderItemContext(
+                    product.getId(), product.getCategoryId(), product.getShopId(), line.subtotal()));
+            originalAmount = originalAmount.add(line.subtotal());
         }
-        BigDecimal originalAmount = contexts.stream()
-                .map(OrderItemContext::amount)
-                .reduce(ZERO_AMOUNT, BigDecimal::add);
+        originalAmount = originalAmount.setScale(2, RoundingMode.HALF_UP);
         List<EvaluatedCoupon> evaluated = evaluateCheckoutCoupons(userId, contexts, seckillOrder);
         Map<Long, EvaluatedCoupon> byUserCoupon = evaluated.stream()
                 .collect(Collectors.toMap(e -> e.userCoupon().getId(), Function.identity()));
@@ -699,6 +688,9 @@ public class CouponService {
         if (request.totalQuantity() < coupon.getClaimedCount()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "发行数量不能小于已领取数量，请调整");
         }
+        if (coupon.getClaimedCount() != null && coupon.getClaimedCount() > 0) {
+            validateLockedRuleFields(coupon, request);
+        }
         applyRequest(coupon, request);
         coupon.setUpdatedAt(LocalDateTime.now());
         couponMapper.updateById(coupon);
@@ -734,6 +726,19 @@ public class CouponService {
             throw new BusinessException(ErrorCode.NOT_FOUND, "优惠券不存在，请刷新后重试");
         }
         return coupon;
+    }
+
+    private void validateLockedRuleFields(Coupon existing, CouponSaveRequest request) {
+        CouponScopeType requestedScope = CouponScopeType.parse(request.scopeType());
+        Long requestedScopeId = requestedScope == CouponScopeType.ALL ? null : request.scopeId();
+        boolean unchanged = scopeTypeOf(existing) == requestedScope
+                && java.util.Objects.equals(scopeIdOf(existing), requestedScopeId)
+                && Boolean.TRUE.equals(existing.getStackable()) == Boolean.TRUE.equals(request.stackable())
+                && Boolean.TRUE.equals(existing.getExcludeSeckill()) == Boolean.TRUE.equals(request.excludeSeckill());
+        if (!unchanged) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST,
+                    "优惠券已被领取，适用范围、叠加与秒杀设置不可修改，请新建优惠券");
+        }
     }
 
     private void validateCouponRequest(CouponSaveRequest request) {

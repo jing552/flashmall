@@ -1,0 +1,2 @@
+ALTER TABLE orders
+    MODIFY COLUMN coupon_name VARCHAR(320) NOT NULL DEFAULT '';

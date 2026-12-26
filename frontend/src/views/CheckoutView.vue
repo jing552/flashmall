@@ -3,23 +3,17 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { getProductApi } from '../api/catalog'
-import { previewCheckoutCouponsApi } from '../api/coupon'
 import { ApiError, getErrorMessage } from '../api/http'
 import { createOrderApi, getOrderSubmissionApi } from '../api/order'
 import { getSeckillActivityApi } from '../api/seckill'
 import { createAddressApi, listAddressesApi } from '../api/user'
+import CheckoutCouponsPanel from '../components/checkout/CheckoutCouponsPanel.vue'
 import ProductImage from '../components/ProductImage.vue'
+import { useCheckoutCoupons } from '../composables/useCheckoutCoupons'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
-import { formatDateTime, formatMoney } from '../utils/format'
-import type {
-  AddressView,
-  CheckoutCouponApplyView,
-  CheckoutCouponPreviewView,
-  CheckoutCouponView,
-  Product,
-  SeckillActivityView,
-} from '../types'
+import { formatMoney } from '../utils/format'
+import type { AddressView, Product, SeckillActivityView } from '../types'
 
 interface CheckoutLine {
   productId: number
@@ -81,53 +75,32 @@ const rules: FormRules = {
   ],
 }
 
-const coupons = ref<CheckoutCouponView[]>([])
-const couponsLoading = ref(false)
-const couponApplying = ref(false)
-const selectedUserCouponIds = ref<number[]>([])
-const appliedCoupons = ref<CheckoutCouponApplyView[]>([])
-const previewDiscount = ref(0)
-const previewMaxStackable = ref(3)
-let previewSeq = 0
-
 const totalQuantity = computed(() => lines.value.reduce((sum, line) => sum + line.quantity, 0))
 const totalAmount = computed(
   () => lines.value.reduce((sum, line) => sum + Math.round(line.price * 100) * line.quantity, 0) / 100,
 )
 const invalidLines = computed(() => lines.value.filter((line) => !line.valid))
 const canSubmit = computed(() => lines.value.length > 0 && invalidLines.value.length === 0)
-const selectedCouponNames = computed(() =>
-  appliedCoupons.value.length > 0
-    ? appliedCoupons.value.map((coupon) => coupon.couponName).join('、')
-    : '未使用',
-)
-const discountAmount = computed(() => Math.min(previewDiscount.value, totalAmount.value))
-const payableAmount = computed(
-  () => Math.max(0, Math.round((totalAmount.value - discountAmount.value) * 100) / 100),
-)
 
-function formatCouponDate(value?: string): string {
-  return value ? formatDateTime(value).slice(0, 10) : '—'
-}
-
-function applyPreview(result: CheckoutCouponPreviewView) {
-  coupons.value = result.coupons
-  appliedCoupons.value = result.appliedCoupons
-  selectedUserCouponIds.value = result.selectedUserCouponIds
-  previewDiscount.value = result.discountAmount
-  previewMaxStackable.value = result.maxStackable
-}
-
-function resetCoupons() {
-  coupons.value = []
-  appliedCoupons.value = []
-  selectedUserCouponIds.value = []
-  previewDiscount.value = 0
-  previewMaxStackable.value = 3
-}
-
-function buildPreviewPayload(selectedIds: number[]) {
-  return {
+const {
+  coupons,
+  couponsLoading,
+  couponApplying,
+  selectedUserCouponIds,
+  appliedCoupons,
+  previewMaxStackable,
+  previewError,
+  couponBlocked,
+  selectedCouponNames,
+  discountAmount,
+  payableAmount,
+  loadCoupons,
+  clearCoupons,
+  toggleCoupon,
+} = useCheckoutCoupons({
+  totalAmount: () => totalAmount.value,
+  canSubmit: () => canSubmit.value,
+  buildPayload: (selectedIds) => ({
     items: lines.value.map((line) => ({
       productId: line.productId,
       skuId: line.skuId,
@@ -135,93 +108,8 @@ function buildPreviewPayload(selectedIds: number[]) {
     })),
     ...(seckillId.value !== null ? { seckillId: seckillId.value } : {}),
     selectedUserCouponIds: selectedIds,
-  }
-}
-
-async function fetchCouponSelection(
-  ids: number[],
-  previousIds: number[],
-  seq: number,
-  silent = false,
-) {
-  couponApplying.value = true
-  selectedUserCouponIds.value = ids
-  try {
-    const result = await previewCheckoutCouponsApi(buildPreviewPayload(ids))
-    if (seq !== previewSeq) return
-    applyPreview(result)
-  } catch (error) {
-    if (seq !== previewSeq) return
-    selectedUserCouponIds.value = previousIds
-    if (!silent) {
-      ElMessage.error(getErrorMessage(error, '优惠券试算失败，请重新选择'))
-    }
-  } finally {
-    if (seq === previewSeq) couponApplying.value = false
-  }
-}
-
-async function loadCoupons() {
-  if (!canSubmit.value || totalAmount.value <= 0) {
-    previewSeq++
-    couponApplying.value = false
-    resetCoupons()
-    return
-  }
-  couponsLoading.value = true
-  couponApplying.value = false
-  const seq = ++previewSeq
-  try {
-    const result = await previewCheckoutCouponsApi(buildPreviewPayload([]))
-    if (seq !== previewSeq) return
-    applyPreview(result)
-    const auto = result.coupons.find((coupon) => coupon.usable)
-    if (auto) {
-      await fetchCouponSelection([auto.userCouponId], result.selectedUserCouponIds, seq, true)
-    }
-  } catch {
-    if (seq === previewSeq) resetCoupons()
-  } finally {
-    if (seq === previewSeq) couponsLoading.value = false
-  }
-}
-
-function clearCoupons() {
-  if (couponApplying.value || selectedUserCouponIds.value.length === 0) return
-  const previousIds = selectedUserCouponIds.value
-  const seq = ++previewSeq
-  void fetchCouponSelection([], previousIds, seq)
-}
-
-function toggleCoupon(coupon: CheckoutCouponView) {
-  if (!coupon.usable || couponApplying.value) return
-  const current = selectedUserCouponIds.value
-  let next: number[]
-  if (current.includes(coupon.userCouponId)) {
-    next = current.filter((id) => id !== coupon.userCouponId)
-  } else if (!coupon.stackable) {
-    next = [coupon.userCouponId]
-  } else {
-    const stackableIds = current.filter((id) => {
-      const selected = coupons.value.find((item) => item.userCouponId === id)
-      return selected?.stackable === true
-    })
-    if (stackableIds.length >= previewMaxStackable.value) {
-      ElMessage.warning({
-        message: `每单最多叠加使用 ${previewMaxStackable.value} 张可叠加优惠券，请先取消一张`,
-        duration: 3000,
-      })
-      return
-    }
-    next = [...stackableIds, coupon.userCouponId]
-  }
-  const seq = ++previewSeq
-  void fetchCouponSelection(next, current, seq)
-}
-
-function isCouponSelected(userCouponId: number): boolean {
-  return selectedUserCouponIds.value.includes(userCouponId)
-}
+  }),
+})
 
 function parsePositiveInt(value: unknown, fallback: number): number {
   const raw = Array.isArray(value) ? value[0] : value
@@ -494,7 +382,7 @@ async function waitForOrderCreation(orderNo: string): Promise<number | null> {
 }
 
 async function submitOrder() {
-  if (submitting.value || !canSubmit.value || couponApplying.value) return
+  if (submitting.value || !canSubmit.value || couponApplying.value || couponBlocked.value) return
   form.receiverName = form.receiverName.trim()
   form.receiverPhone = form.receiverPhone.trim()
   form.receiverAddress = form.receiverAddress.trim()
@@ -643,71 +531,16 @@ async function submitOrder() {
           />
         </section>
 
-        <section class="fm-card checkout-card coupon-card">
-          <div class="card-head">
-            <h2>优惠券</h2>
-            <router-link :to="{ name: 'campaign-year-end' }" class="manage-address">去领券中心</router-link>
-          </div>
-          <p class="coupon-rule-tip">
-            可叠加券最多同享 {{ previewMaxStackable }} 张，不可叠加券仅可单独使用；每张券按各自的适用范围和门槛独立计算。
-          </p>
-
-          <div v-if="couponsLoading && coupons.length === 0" class="coupon-empty">优惠券加载中...</div>
-          <div v-else-if="coupons.length === 0" class="coupon-empty">
-            暂无可用优惠券，
-            <router-link :to="{ name: 'campaign-year-end' }" class="coupon-link">去领券中心看看</router-link>
-          </div>
-          <div v-else class="coupon-options">
-            <button
-              type="button"
-              class="coupon-option none-option"
-              :class="{ active: selectedUserCouponIds.length === 0 }"
-              :disabled="couponApplying"
-              @click="clearCoupons"
-            >
-              <span class="option-radio"></span>
-              <span class="coupon-option-main">
-                <strong>不使用优惠券</strong>
-                <small>保留优惠券，下次下单再用</small>
-              </span>
-            </button>
-            <button
-              v-for="coupon in coupons"
-              :key="coupon.userCouponId"
-              type="button"
-              class="coupon-option"
-              :class="{
-                active: isCouponSelected(coupon.userCouponId),
-                disabled: !coupon.usable,
-                stackable: coupon.stackable,
-              }"
-              :disabled="!coupon.usable || couponApplying"
-              @click="toggleCoupon(coupon)"
-            >
-              <span class="option-radio"></span>
-              <span class="coupon-option-main">
-                <span class="coupon-title">
-                  <strong>{{ coupon.name }}</strong>
-                  <em v-if="coupon.stackable" class="coupon-tag stackable-tag">可叠加</em>
-                  <em v-else class="coupon-tag exclusive-tag">不可叠加</em>
-                  <em v-if="coupon.excludeSeckill" class="coupon-tag">不含秒杀</em>
-                </span>
-                <small>
-                  {{ Number(coupon.thresholdAmount) > 0 ? `满 ${Number(coupon.thresholdAmount)} 元可用` : '无门槛使用' }}
-                  · {{ coupon.scopeName }}
-                  · 有效期至 {{ formatCouponDate(coupon.validEnd) }}
-                </small>
-                <small>本单适用商品金额 {{ formatMoney(coupon.eligibleAmount) }}</small>
-                <small v-if="!coupon.usable" class="coupon-unusable-tip">
-                  {{ coupon.unusableReason || '当前订单暂不可用' }}
-                </small>
-              </span>
-              <span class="coupon-option-amount">
-                -{{ formatMoney(coupon.usable ? coupon.estimatedDiscount : coupon.discountAmount) }}
-              </span>
-            </button>
-          </div>
-        </section>
+        <CheckoutCouponsPanel
+          :coupons="coupons"
+          :selected-user-coupon-ids="selectedUserCouponIds"
+          :loading="couponsLoading"
+          :applying="couponApplying"
+          :max-stackable="previewMaxStackable"
+          :preview-error="previewError"
+          @toggle="toggleCoupon"
+          @clear="clearCoupons"
+        />
 
         <section class="fm-card checkout-card">
           <div class="card-head">
@@ -828,7 +661,7 @@ async function submitOrder() {
             round
             class="submit-btn"
             :loading="submitting"
-            :disabled="submitting || !canSubmit || couponApplying"
+            :disabled="submitting || !canSubmit || couponApplying || couponBlocked"
             @click="submitOrder"
           >
             提交订单
@@ -1160,167 +993,6 @@ async function submitOrder() {
   line-height: 1.7;
 }
 
-.coupon-empty {
-  padding: 10px 2px;
-  color: #9a8f88;
-  font-size: 13px;
-}
-
-.coupon-link {
-  color: #f4511e;
-  font-weight: 600;
-}
-
-.coupon-rule-tip {
-  margin: -4px 0 12px;
-  color: #a39891;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.coupon-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.coupon-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid #f0e2d8;
-  border-radius: 14px;
-  background: #fff;
-  color: #4a3d36;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-
-.coupon-option:hover:not(.disabled) {
-  border-color: #f6a37f;
-}
-
-.coupon-option.active {
-  border-color: #f4511e;
-  background: #fff4ee;
-  box-shadow: inset 0 0 0 1px #f4511e;
-}
-
-.coupon-option.disabled {
-  background: #faf7f5;
-  color: #a39891;
-  cursor: not-allowed;
-}
-
-.option-radio {
-  position: relative;
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid #d8c8bd;
-  border-radius: 50%;
-  background: #fff;
-}
-
-.coupon-option.active .option-radio {
-  border-color: #f4511e;
-}
-
-.coupon-option.active .option-radio::after {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  background: #f4511e;
-}
-
-.coupon-option.stackable .option-radio {
-  border-radius: 4px;
-}
-
-.coupon-option.stackable.active .option-radio::after {
-  border-radius: 2px;
-}
-
-.coupon-title {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  min-width: 0;
-}
-
-.coupon-title strong {
-  min-width: 0;
-}
-
-.coupon-tag {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: #f5f0ec;
-  color: #8a7f78;
-  font-size: 10px;
-  font-style: normal;
-  font-weight: 700;
-  line-height: 1.5;
-}
-
-.coupon-tag.stackable-tag {
-  background: #eef8f1;
-  color: #2e8b57;
-}
-
-.coupon-tag.exclusive-tag {
-  background: #fff0e7;
-  color: #d9531e;
-}
-
-.coupon-option-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.coupon-option-main strong {
-  color: #2c2320;
-  font-size: 13.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.coupon-option.disabled .coupon-option-main strong {
-  color: #a39891;
-}
-
-.coupon-option-main small {
-  color: #9a8f88;
-  font-size: 11.5px;
-  line-height: 1.45;
-}
-
-.coupon-unusable-tip {
-  color: #c48b74;
-}
-
-.coupon-option-amount {
-  flex: 0 0 auto;
-  color: #e24a17;
-  font-size: 15px;
-  font-weight: 800;
-}
-
-.coupon-option.disabled .coupon-option-amount {
-  color: #b5aaa3;
-}
-
 .coupon-summary-name {
   max-width: 190px;
   overflow: hidden;
@@ -1365,12 +1037,6 @@ async function submitOrder() {
 .discount-text {
   color: #e24a17;
   font-weight: 700;
-}
-
-@media (max-width: 620px) {
-  .coupon-options {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 900px) {

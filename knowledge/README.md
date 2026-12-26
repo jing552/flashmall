@@ -8,13 +8,13 @@
 
 - **项目**：FlashMall，全栈高并发电商学习/作品集项目，目标是做出可演示、可扩展、接近真实业务的完整商城系统。
 - **用户画像**：技术用户、正在学习全栈开发过程中；可直接使用准确技术术语交流，不需要刻意简化，重要技术取舍仍先给 2–3 个方案与利弊分析（详见 `rules/collaboration-and-coding.md`）。
-- **技术栈**：Java 21（本机 JDK 22 编译）+ Spring Boot 3.5.16 + MySQL 8 + Flyway（当前 V14）+ Redis 7 + RabbitMQ + MyBatis-Plus；Vue 3 + Vite + TypeScript + Element Plus + Pinia；WebSocket/STOMP；Prometheus + Grafana。
+- **技术栈**：Java 21（本机 JDK 22 编译）+ Spring Boot 3.5.16 + MySQL 8 + Flyway（当前 V15）+ Redis 7 + RabbitMQ + MyBatis-Plus；Vue 3 + Vite + TypeScript + Element Plus + Pinia；WebSocket/STOMP；Prometheus + Grafana。
 - **云端演示**：<http://47.115.218.199>（阿里云 4C8G，nginx 80 反代 `/api`、`/ws`、`/actuator`；**用户已明确决定继续使用 IP + HTTP，不购买域名/不做 HTTPS**）。
 - **本地运行**：后端 `http://localhost:18080`、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
 - **当前完成范围**：M1–M18。包括商品与多规格 SKU、购物车/订单/模拟支付/评价、优惠券（单适用范围、可叠加与订单逐张券快照）与年终活动、限时秒杀、统一账号与角色权限、手机号注册与模拟验证码、多卖家店铺与实时聊天、通知中心、运营内容、搜索热榜、卖家/平台后台、监控与压测基线。
 - **当前数据规模**：本地 5 分类 / 6 店铺 / 22 在售商品；云端 43 个在售商品（37 存量 + 5 个新增多规格商品 + 2 个测试店铺测试商品）；云端公开秒杀 3 场、年终活动券 3 张；演示商品图共 27 张（`frontend/public/demo-products/`）；「机械键盘 Pro」以及云端新增 5 个商品配置多规格 SKU（4+4+6+4+6 个 SKU）。
-- **质量基线**：后端 38 个集成测试全绿（`mvn -B -ntp test`）；前端 `pnpm build` 通过；Edge CDP 全站巡检与 390px 无页面级横向溢出检查通过。
-- **最近变更**：M18 优惠券升级为单适用范围（全场/分类/商品/店铺、可排除秒杀）+ 可叠加开关（可叠加券最多同单 3 张，不可叠加券单独使用），每张券按各自适用商品金额独立判断门槛并封顶，结算页多选券逐张试算，订单新增 `order_coupons` 快照并逐张展示券名与抵扣金额；旧券/旧接口/旧单券下单字段保持兼容。Flyway V14；2026-12-26 已部署云端（健康 `UP`，入口 `index-CbAzT0VI.js`），既有 3 张活动券默认全场不可叠加、历史带券订单已回填逐张快照。
+- **质量基线**：后端 41 个集成测试全绿（`mvn -B -ntp test`）；前端 `pnpm build` 通过；Playwright（Edge 通道）4 个冒烟用例通过（`pnpm test:e2e`，需本地后端 18080 + Vite 5173）；Edge CDP 全站巡检与 390px 无页面级横向溢出检查通过。
+- **最近变更**：M18 优惠券升级为单适用范围（全场/分类/商品/店铺、可排除秒杀）+ 可叠加开关（可叠加券最多同单 3 张，不可叠加券单独使用），每张券按各自适用商品金额独立判断门槛并封顶，结算页多选券逐张试算，订单新增 `order_coupons` 快照并逐张展示券名与抵扣金额；旧券/旧接口/旧单券下单字段保持兼容。随后 M18 优化：V15 扩宽 `orders.coupon_name` 至 320；`CheckoutLineResolver` 统一试算与下单校验；已领取券锁定范围/叠加/秒杀设置；后台商品/店铺选择器远程搜索；`CheckoutView` 拆出 `useCheckoutCoupons` 与 `CheckoutCouponsPanel`；新增 Playwright 4 条冒烟用例。2026-12-26 已部署云端（健康 `UP`，入口 `index-CbAzT0VI.js` 为优化前首版；优化包部署后以 `docs/progress.md` 最新记录为准）。
 - **短期状态**：当前没有未完成的功能任务；下一步工作以用户新需求为准，完成后更新本页快照与 `sdd/product-and-roadmap.md`。
 
 ## 2. 新对话阅读路径

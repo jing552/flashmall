@@ -18,17 +18,19 @@ $env:JAVA_HOME='C:\Program Files\BellSoft\LibericaJDK-22\'
 
 - 测试依赖 Docker Desktop（Testcontainers MySQL 8 / Redis 7 / RabbitMQ）；Docker 未启动时先启动 Docker Desktop 并等容器可用。
 - 测试日志建议重定向到新文件（不要复用可能被旧进程锁定的日志文件），完成后用 `Select-String` 查看 `Tests run:`/`BUILD SUCCESS`。
-- 当前基线：37 个测试，约 4–5 分钟。新增功能改动公共 helper（如注册、登录、商品创建）时建议跑全量。
+- 当前基线：41 个测试，约 5 分钟。新增功能改动公共 helper（如注册、登录、商品创建）时建议跑全量。
 
 ## 2. 前端
 
 ```powershell
 cd D:\ProjectFile\flashmall\frontend
-pnpm build   # vue-tsc -b && vite build
+pnpm build      # vue-tsc -b && vite build
+pnpm test:e2e   # Playwright + 本机 Edge，4 个冒烟用例；需本地后端 18080 与 Vite 5173 运行中
 ```
 
 - 构建有大 chunk 提示属正常（当前入口约 1.1MB）；只要 `built in ...` 且无 TS 错误即成功（PowerShell 可能把 stderr 提示显示成红色 `NativeCommandError`，以退出码/输出产物判断）。
 - 本地开发：`pnpm dev --host 127.0.0.1`（5173，代理 `/api`、`/ws` 到 18080）。
+- Playwright 配置：`playwright.config.ts` 使用 `channel: 'msedge'`（不下载浏览器）、`workers: 1`；`e2e/support.ts` 通过本地 API 自建独立优惠券/买家（`admin/admin123`，可用 `E2E_ADMIN_PASSWORD`、`E2E_API_URL`、`E2E_BASE_URL` 覆盖），测试产物 `test-results/` 已忽略。
 
 ## 3. 真实接口冒烟
 
@@ -51,6 +53,7 @@ pnpm build   # vue-tsc -b && vite build
 - [ ] 需求验收标准逐条满足
 - [ ] 后端定向/全量测试结果真实通过
 - [ ] 前端 `pnpm build` 通过
+- [ ] 涉及页面/接口契约时 `pnpm test:e2e` 通过（或说明未运行原因）
 - [ ] 接口正常/异常/权限/兼容冒烟
 - [ ] 涉及 UI：真实页面流程 + 控制台无异常 + 390px 无页面级溢出
 - [ ] 涉迁移：Flyway 在本地/云端执行成功，旧数据可用

@@ -4,7 +4,6 @@ import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.coupon.service.CouponService;
 import com.flashmall.order.dto.CreateOrderRequest;
-import com.flashmall.order.dto.OrderItemRequest;
 import com.flashmall.order.mq.OrderCreateCoupon;
 import com.flashmall.order.mq.OrderCreateItem;
 import com.flashmall.order.mq.OrderCreateMessage;
@@ -16,15 +15,10 @@ import com.flashmall.order.vo.CreateOrderResponse;
 import com.flashmall.order.vo.OrderView;
 import com.flashmall.product.entity.Product;
 import com.flashmall.product.entity.ProductSku;
-import com.flashmall.product.enums.ProductStatus;
-import com.flashmall.product.mapper.ProductMapper;
-import com.flashmall.product.service.ProductSkuService;
 import com.flashmall.product.service.StockService;
 import com.flashmall.product.service.StockService.ReserveOutcome;
 import com.flashmall.seckill.entity.SeckillActivity;
 import com.flashmall.seckill.service.SeckillService;
-import com.flashmall.shop.entity.Shop;
-import com.flashmall.shop.mapper.ShopMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -32,16 +26,11 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -59,33 +48,28 @@ public class OrderSubmissionService {
     private static final BigDecimal ZERO_AMOUNT = new BigDecimal("0.00");
     private static final String STATUS_CREATING = "CREATING";
 
-    private final ProductMapper productMapper;
-    private final ProductSkuService skuService;
     private final OrderQueryService orderQueryService;
     private final StockService stockService;
     private final OrderSubmissionTracker submissionTracker;
     private final OrderCreatePublisher orderCreatePublisher;
     private final MeterRegistry meterRegistry;
-    private final ShopMapper shopMapper;
     private final CouponService couponService;
     private final SeckillService seckillService;
+    private final CheckoutLineResolver checkoutLineResolver;
 
-    public OrderSubmissionService(ProductMapper productMapper, ProductSkuService skuService,
-                                  OrderQueryService orderQueryService, StockService stockService,
+    public OrderSubmissionService(OrderQueryService orderQueryService, StockService stockService,
                                   OrderSubmissionTracker submissionTracker,
                                   OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry,
-                                  ShopMapper shopMapper, CouponService couponService,
-                                  SeckillService seckillService) {
-        this.productMapper = productMapper;
-        this.skuService = skuService;
+                                  CouponService couponService, SeckillService seckillService,
+                                  CheckoutLineResolver checkoutLineResolver) {
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
         this.submissionTracker = submissionTracker;
         this.orderCreatePublisher = orderCreatePublisher;
         this.meterRegistry = meterRegistry;
-        this.shopMapper = shopMapper;
         this.couponService = couponService;
         this.seckillService = seckillService;
+        this.checkoutLineResolver = checkoutLineResolver;
     }
 
     public CreateOrderResponse submit(Long userId, CreateOrderRequest request, String rawIdempotencyKey) {
@@ -113,36 +97,29 @@ public class OrderSubmissionService {
         SeckillService.SeckillReservation seckillUsage = null;
         try {
             SeckillActivity seckillActivity = null;
-            Long seckillSkuId = null;
-            BigDecimal seckillPrice = null;
             int seckillQuantity = 0;
 
-            List<RequestedLine> lines = resolveLines(userId, request.items());
-            if (request.seckillId() != null) {
-                if (lines.size() != 1) {
-                    throw new BusinessException(ErrorCode.BAD_REQUEST,
-                            "秒杀订单一次只能购买一件秒杀商品，请重新选择");
-                }
-                RequestedLine line = lines.get(0);
-                seckillActivity = seckillService.requireActiveForSubmit(
-                        request.seckillId(), line.product().getId(), line.sku().getId(), line.quantity());
-                seckillSkuId = line.sku().getId();
-                seckillPrice = seckillActivity.getSeckillPrice();
-                seckillQuantity = line.quantity();
-            }
-            OrderSnapshot snapshot = buildSnapshot(lines, seckillSkuId, seckillPrice);
+            List<CheckoutLineResolver.Item> items = request.items().stream()
+                    .map(item -> new CheckoutLineResolver.Item(
+                            item.productId(), item.skuId(), item.quantity()))
+                    .toList();
+            CheckoutLineResolver.ResolvedCheckout resolved =
+                    checkoutLineResolver.resolve(userId, items, request.seckillId());
+            List<CheckoutLineResolver.ResolvedLine> lines = resolved.lines();
+            seckillActivity = resolved.seckillActivity();
+            OrderSnapshot snapshot = buildSnapshot(lines);
             BigDecimal originalAmount = snapshot.totalAmount();
             if (seckillActivity != null) {
+                seckillQuantity = lines.get(0).quantity();
                 seckillUsage = seckillService.reserveForOrder(userId, seckillActivity, seckillQuantity, orderNo);
             }
             List<Long> couponIds = resolveCouponIds(request);
             if (!couponIds.isEmpty()) {
                 List<CouponService.OrderItemContext> couponItems = new ArrayList<>();
-                for (int i = 0; i < lines.size(); i++) {
-                    Product product = lines.get(i).product();
-                    OrderCreateItem item = snapshot.items().get(i);
+                for (CheckoutLineResolver.ResolvedLine line : lines) {
+                    Product product = line.product();
                     couponItems.add(new CouponService.OrderItemContext(
-                            product.getId(), product.getCategoryId(), product.getShopId(), item.subtotal()));
+                            product.getId(), product.getCategoryId(), product.getShopId(), line.subtotal()));
                 }
                 couponUsage = couponService.reserveForOrder(
                         userId, couponIds, couponItems, seckillActivity != null, orderNo);
@@ -257,33 +234,6 @@ public class OrderSubmissionService {
         return new CreateOrderResponse(view.id(), view.orderNo(), view.status());
     }
 
-    private List<RequestedLine> resolveLines(Long userId, List<OrderItemRequest> requestItems) {
-        Set<Long> productIds = requestItems.stream()
-                .map(OrderItemRequest::productId)
-                .collect(Collectors.toSet());
-        Map<Long, Product> products = productMapper.selectByIds(productIds).stream()
-                .collect(Collectors.toMap(Product::getId, Function.identity()));
-        assertNotOwnProducts(userId, products);
-        Map<Long, RequestedLine> linesBySku = new LinkedHashMap<>();
-        for (OrderItemRequest item : requestItems) {
-            Product product = products.get(item.productId());
-            if (product == null) {
-                throw new BusinessException(ErrorCode.NOT_FOUND, "商品信息已更新，请刷新后重试");
-            }
-            if (!ProductStatus.ON_SALE.name().equals(product.getStatus())) {
-                throw new BusinessException(ErrorCode.CONFLICT, "「" + product.getName() + "」已下架，请选择其他商品");
-            }
-            ProductSku sku = skuService.resolveSku(product.getId(), item.skuId());
-            if (linesBySku.putIfAbsent(sku.getId(), new RequestedLine(product, sku, item.quantity())) != null) {
-                String message = item.skuId() == null
-                        ? "同一商品请合并购买数量后再下单"
-                        : "同一商品规格请合并购买数量后再下单";
-                throw new BusinessException(ErrorCode.BAD_REQUEST, message);
-            }
-        }
-        return new ArrayList<>(linesBySku.values());
-    }
-
     private static List<Long> resolveCouponIds(CreateOrderRequest request) {
         java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
         if (request.userCouponId() != null) {
@@ -303,21 +253,17 @@ public class OrderSubmissionService {
         return new ArrayList<>(ids);
     }
 
-    private OrderSnapshot buildSnapshot(List<RequestedLine> lines, Long seckillSkuId, BigDecimal seckillPrice) {
+    private OrderSnapshot buildSnapshot(List<CheckoutLineResolver.ResolvedLine> lines) {
         List<OrderCreateItem> items = new ArrayList<>();
         Map<Long, String> displayNames = new HashMap<>();
         TreeMap<Long, Integer> quantities = new TreeMap<>();
         BigDecimal totalAmount = ZERO_AMOUNT;
-        for (RequestedLine line : lines) {
+        for (CheckoutLineResolver.ResolvedLine line : lines) {
             Product product = line.product();
             ProductSku sku = line.sku();
             int quantity = line.quantity();
-            BigDecimal unitPrice = sku.getId().equals(seckillSkuId) && seckillPrice != null
-                    ? seckillPrice
-                    : sku.getPrice();
-            BigDecimal subtotal = unitPrice
-                    .multiply(BigDecimal.valueOf(quantity))
-                    .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal unitPrice = line.unitPrice();
+            BigDecimal subtotal = line.subtotal();
             totalAmount = totalAmount.add(subtotal);
             String imageUrl = sku.getImageUrl() != null && !sku.getImageUrl().isBlank()
                     ? sku.getImageUrl()
@@ -332,26 +278,10 @@ public class OrderSubmissionService {
                     unitPrice,
                     quantity,
                     subtotal));
-            displayNames.put(sku.getId(), skuService.displayName(product.getName(), sku));
+            displayNames.put(sku.getId(), checkoutLineResolver.displayName(line));
             quantities.put(sku.getId(), quantity);
         }
         return new OrderSnapshot(items, displayNames, quantities, totalAmount);
-    }
-
-    private void assertNotOwnProducts(Long userId, Map<Long, Product> products) {
-        Set<Long> shopIds = products.values().stream()
-                .map(Product::getShopId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        if (shopIds.isEmpty()) {
-            return;
-        }
-        boolean ownsProduct = shopMapper.selectByIds(shopIds).stream()
-                .map(Shop::getSellerUserId)
-                .anyMatch(ownerId -> userId != null && userId.equals(ownerId));
-        if (ownsProduct) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "不能购买自己店铺的商品，请移除后再下单");
-        }
     }
 
     private static String normalizeIdempotencyKey(String raw) {
@@ -387,9 +317,6 @@ public class OrderSubmissionService {
     private static String generateNo(String prefix) {
         return prefix + LocalDateTime.now().format(NO_FORMATTER)
                 + String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
-    }
-
-    private record RequestedLine(Product product, ProductSku sku, int quantity) {
     }
 
     private record OrderSnapshot(List<OrderCreateItem> items, Map<Long, String> displayNames,

@@ -112,7 +112,14 @@ const formRef = ref<FormInstance>()
 const categoryOptions = ref<Category[]>([])
 const productOptions = ref<Product[]>([])
 const shopOptions = ref<SellerView[]>([])
-const scopeOptionsLoading = ref(false)
+const categoryLoading = ref(false)
+const productLoading = ref(false)
+const shopLoading = ref(false)
+const editingClaimedCount = ref(0)
+let productSearchSeq = 0
+let shopSearchSeq = 0
+
+const ruleLocked = computed(() => dialogMode.value === 'edit' && editingClaimedCount.value > 0)
 
 const scopeLabel = computed(() => {
   switch (form.scopeType) {
@@ -127,20 +134,72 @@ const scopeLabel = computed(() => {
   }
 })
 
-async function loadScopeOptions() {
-  scopeOptionsLoading.value = true
+function productOptionLabel(item: Product): string {
+  return item.shopName ? `${item.name}（${item.shopName}）` : item.name
+}
+
+function shopOptionLabel(item: SellerView): string {
+  return item.shopName || item.username
+}
+
+async function loadCategories() {
+  if (categoryOptions.value.length > 0) return
+  categoryLoading.value = true
   try {
-    const [categories, products, sellers] = await Promise.allSettled([
-      listCategoriesApi(),
-      adminListProductsApi({ page: 1, size: 100 }),
-      adminListSellersApi({ page: 1, size: 100 }),
-    ])
-    if (categories.status === 'fulfilled') categoryOptions.value = categories.value
-    if (products.status === 'fulfilled') productOptions.value = products.value.records
-    if (sellers.status === 'fulfilled') shopOptions.value = sellers.value.records
+    categoryOptions.value = await listCategoriesApi()
+  } catch {
+    // 保留现有选项；分类选择失败时用户可重新打开弹窗重试
   } finally {
-    scopeOptionsLoading.value = false
+    categoryLoading.value = false
   }
+}
+
+async function searchProducts(keyword: string) {
+  const seq = ++productSearchSeq
+  productLoading.value = true
+  try {
+    const trimmed = keyword.trim()
+    const result = await adminListProductsApi({
+      page: 1,
+      size: 50,
+      ...(trimmed ? { keyword: trimmed } : {}),
+    })
+    if (seq !== productSearchSeq) return
+    const selected = productOptions.value.find((item) => item.id === form.scopeId)
+    const records = result.records
+    productOptions.value =
+      selected && !records.some((item) => item.id === selected.id) ? [selected, ...records] : records
+  } catch {
+    // 远程搜索失败时保留已加载选项
+  } finally {
+    if (seq === productSearchSeq) productLoading.value = false
+  }
+}
+
+async function searchShops(keyword: string) {
+  const seq = ++shopSearchSeq
+  shopLoading.value = true
+  try {
+    const trimmed = keyword.trim()
+    const result = await adminListSellersApi({
+      page: 1,
+      size: 50,
+      ...(trimmed ? { keyword: trimmed } : {}),
+    })
+    if (seq !== shopSearchSeq) return
+    const selected = shopOptions.value.find((item) => item.shopId === form.scopeId)
+    const records = result.records
+    shopOptions.value =
+      selected && !records.some((item) => item.shopId === selected.shopId) ? [selected, ...records] : records
+  } catch {
+    // 远程搜索失败时保留已加载选项
+  } finally {
+    if (seq === shopSearchSeq) shopLoading.value = false
+  }
+}
+
+async function loadScopeOptions() {
+  await Promise.allSettled([loadCategories(), searchProducts(''), searchShops('')])
 }
 
 function ensureScopeOption(scopeType: CouponScopeType, scopeId?: number | null, scopeName?: string) {
@@ -152,7 +211,6 @@ function ensureScopeOption(scopeType: CouponScopeType, scopeId?: number | null, 
     ]
   } else if (scopeType === 'PRODUCT' && !productOptions.value.some((item) => item.id === scopeId)) {
     productOptions.value = [
-      ...productOptions.value,
       {
         id: scopeId,
         categoryId: 0,
@@ -161,10 +219,10 @@ function ensureScopeOption(scopeType: CouponScopeType, scopeId?: number | null, 
         stock: 0,
         status: '',
       },
+      ...productOptions.value,
     ]
   } else if (scopeType === 'SHOP' && !shopOptions.value.some((item) => item.shopId === scopeId)) {
     shopOptions.value = [
-      ...shopOptions.value,
       {
         userId: 0,
         username: '',
@@ -176,6 +234,7 @@ function ensureScopeOption(scopeType: CouponScopeType, scopeId?: number | null, 
         productCount: 0,
         createdAt: '',
       },
+      ...shopOptions.value,
     ]
   }
 }
@@ -309,6 +368,7 @@ function toPickerValue(value?: string): string {
 function openCreate() {
   dialogMode.value = 'create'
   editingId.value = null
+  editingClaimedCount.value = 0
   const range = defaultRange()
   Object.assign(form, {
     name: '',
@@ -333,6 +393,7 @@ function openCreate() {
 function openEdit(coupon: AdminCouponView) {
   dialogMode.value = 'edit'
   editingId.value = coupon.id
+  editingClaimedCount.value = Number(coupon.claimedCount ?? 0)
   const scopeType: CouponScopeType = coupon.scopeType ?? 'ALL'
   Object.assign(form, {
     name: coupon.name,
@@ -559,6 +620,14 @@ async function handleToggleStatus(coupon: AdminCouponView) {
       :show-close="!saving"
     >
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="112px" @submit.prevent>
+        <el-alert
+          v-if="ruleLocked"
+          type="info"
+          :closable="false"
+          show-icon
+          :title="`该优惠券已被领取 ${editingClaimedCount} 张，适用范围、叠加与秒杀设置已锁定；如需调整请新建优惠券`"
+          class="rule-lock-alert"
+        />
         <el-form-item label="优惠券名称" prop="name">
           <el-input v-model="form.name" maxlength="100" show-word-limit placeholder="如：满 100 减 15" />
         </el-form-item>
@@ -590,7 +659,12 @@ async function handleToggleStatus(coupon: AdminCouponView) {
         </el-form-item>
 
         <el-form-item label="适用范围" prop="scopeType">
-          <el-select v-model="form.scopeType" style="width: 190px" @change="handleScopeTypeChange">
+          <el-select
+            v-model="form.scopeType"
+            style="width: 190px"
+            :disabled="ruleLocked"
+            @change="handleScopeTypeChange"
+          >
             <el-option label="全场通用" value="ALL" />
             <el-option label="指定分类" value="CATEGORY" />
             <el-option label="指定商品" value="PRODUCT" />
@@ -601,41 +675,64 @@ async function handleToggleStatus(coupon: AdminCouponView) {
 
         <el-form-item v-if="form.scopeType !== 'ALL'" :label="scopeLabel" prop="scopeId">
           <el-select
+            v-if="form.scopeType === 'CATEGORY'"
             v-model="form.scopeId"
             filterable
-            :loading="scopeOptionsLoading"
+            :loading="categoryLoading"
+            :disabled="ruleLocked"
             :placeholder="`请选择${scopeLabel}`"
-            style="width: 320px"
+            style="width: 360px"
           >
-            <template v-if="form.scopeType === 'CATEGORY'">
-              <el-option v-for="item in categoryOptions" :key="item.id" :label="item.name" :value="item.id" />
-            </template>
-            <template v-else-if="form.scopeType === 'PRODUCT'">
-              <el-option
-                v-for="item in productOptions"
-                :key="item.id"
-                :label="item.name"
-                :value="item.id"
-              />
-            </template>
-            <template v-else>
-              <el-option
-                v-for="item in shopOptions"
-                :key="item.shopId"
-                :label="item.shopName"
-                :value="item.shopId"
-              />
-            </template>
+            <el-option v-for="item in categoryOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
+          <el-select
+            v-else-if="form.scopeType === 'PRODUCT'"
+            v-model="form.scopeId"
+            filterable
+            remote
+            reserve-keyword
+            :remote-method="searchProducts"
+            :loading="productLoading"
+            :disabled="ruleLocked"
+            :placeholder="`搜索并选择${scopeLabel}`"
+            style="width: 360px"
+          >
+            <el-option
+              v-for="item in productOptions"
+              :key="item.id"
+              :label="productOptionLabel(item)"
+              :value="item.id"
+            />
+          </el-select>
+          <el-select
+            v-else
+            v-model="form.scopeId"
+            filterable
+            remote
+            reserve-keyword
+            :remote-method="searchShops"
+            :loading="shopLoading"
+            :disabled="ruleLocked"
+            :placeholder="`搜索并选择${scopeLabel}`"
+            style="width: 360px"
+          >
+            <el-option
+              v-for="item in shopOptions"
+              :key="item.shopId"
+              :label="shopOptionLabel(item)"
+              :value="item.shopId"
+            />
+          </el-select>
+          <span class="form-hint inline">商品与店铺支持输入关键字远程搜索</span>
         </el-form-item>
 
         <el-form-item label="叠加设置">
-          <el-checkbox v-model="form.stackable">可叠加使用</el-checkbox>
+          <el-checkbox v-model="form.stackable" :disabled="ruleLocked">可叠加使用</el-checkbox>
           <span class="form-hint inline">可叠加券最多同享 3 张；不勾选则每单仅可单独使用</span>
         </el-form-item>
 
         <el-form-item label="秒杀设置">
-          <el-checkbox v-model="form.excludeSeckill">排除秒杀商品</el-checkbox>
+          <el-checkbox v-model="form.excludeSeckill" :disabled="ruleLocked">排除秒杀商品</el-checkbox>
           <span class="form-hint inline">勾选后秒杀订单不可使用该券</span>
         </el-form-item>
 
@@ -726,6 +823,11 @@ async function handleToggleStatus(coupon: AdminCouponView) {
 </template>
 
 <style scoped>
+.rule-lock-alert {
+  margin-bottom: 14px;
+  border-radius: 10px;
+}
+
 .table-loading {
   padding: 22px 8px;
 }

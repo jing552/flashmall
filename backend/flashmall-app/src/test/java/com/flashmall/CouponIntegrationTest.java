@@ -1,11 +1,15 @@
 package com.flashmall;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.flashmall.order.service.OrderPersistenceService;
 import com.flashmall.support.ApiTestSupport;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -23,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -30,6 +35,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
@@ -41,6 +47,9 @@ import org.testcontainers.utility.DockerImageName;
 @AutoConfigureMockMvc
 @Testcontainers
 class CouponIntegrationTest extends ApiTestSupport {
+
+    @MockitoSpyBean
+    private OrderPersistenceService orderPersistenceService;
 
     @Container
     @ServiceConnection
@@ -485,6 +494,174 @@ class CouponIntegrationTest extends ApiTestSupport {
                 orderBodyMulti(List.of(cartItem(productA, 1)), List.of(userSeckillExcluded), seckillId));
         assertThat(okData(get("/api/products/" + productA), null, null).get("skus").get(0).get("stock").asInt())
                 .isEqualTo(stockBeforeSeckillAttempt);
+
+        // 试算与下单共用校验：下架商品、库存不足、无效规格、秒杀超限购
+        String offShelfName = "下架商品-" + suffix;
+        long offShelfProductId = createPublishedProduct(adminToken, categoryA, offShelfName, "30.00", 5);
+        okData(patch("/api/admin/products/" + offShelfProductId + "/status"), adminToken,
+                Map.of("status", "OFF_SHELF"));
+        expectError(post("/api/coupons/checkout/preview"), userToken, 409, 40900,
+                "「" + offShelfName + "」已下架，请选择其他商品",
+                previewBody(List.of(Map.of("productId", offShelfProductId, "quantity", 1)), null, List.of()));
+        expectError(post("/api/coupons/checkout/preview"), userToken, 409, 40900,
+                "「分类A商品」库存不足，请调整购买数量后再试",
+                previewBody(List.of(cartItem(productA, 9999)), null, List.of()));
+        expectError(post("/api/coupons/checkout/preview"), userToken, 409, 40900,
+                "所选商品规格不存在或已下架，请刷新后重试",
+                previewBody(List.of(Map.of("productId", productA, "skuId", 99999999L, "quantity", 1)),
+                        null, List.of()));
+        expectError(post("/api/coupons/checkout/preview"), userToken, 400, 40000,
+                "每人限购 1 件，请调整购买数量",
+                previewBody(List.of(Map.of("productId", productA, "skuId", skuA, "quantity", 2)),
+                        seckillId, List.of()));
+    }
+
+    @Test
+    void longCouponNamesPersistInStackedOrderAndTimeoutReleasesAllCoupons() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        long categoryId = createCategory(adminToken, "长券名分类");
+        long productId = createPublishedProduct(adminToken, categoryId, "长券名商品", "300.00", 5);
+        String userToken = loginToken(registerUser(), "pass1234");
+
+        List<String> names = List.of(
+                "长券甲" + "测".repeat(97),
+                "长券乙" + "测".repeat(97),
+                "长券丙" + "测".repeat(97));
+        assertThat(names).allSatisfy(name -> assertThat(name).hasSize(100));
+        List<Long> userCouponIds = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) {
+            long couponId = okData(post("/api/admin/coupons"), adminToken,
+                    couponBody(names.get(i), "0.00", String.valueOf(i + 1) + ".00",
+                            10, "ALL", null, true, false)).get("id").asLong();
+            userCouponIds.add(okData(post("/api/coupons/" + couponId + "/claim"), userToken, null)
+                    .get("id").asLong());
+        }
+
+        JsonNode order = createOrderAndAwait(userToken,
+                orderBodyMulti(List.of(cartItem(productId, 1)), userCouponIds, null));
+        long orderId = order.get("id").asLong();
+        String joinedName = String.join("、", names);
+        assertThat(joinedName).hasSize(302);
+        assertThat(order.get("couponName").asText()).isEqualTo(joinedName);
+        assertThat(order.get("discountAmount").decimalValue()).isEqualByComparingTo("6.00");
+        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("294.00");
+        assertThat(order.get("coupons")).hasSize(3);
+        assertThat(order.get("coupons").findValuesAsText("couponName")).containsExactlyElementsOf(names);
+
+        Map<Long, String> statusByUserCoupon = couponStatuses(userToken);
+        assertThat(userCouponIds).allSatisfy(id -> assertThat(statusByUserCoupon.get(id)).isEqualTo("LOCKED"));
+
+        JsonNode timedOut = awaitOrderStatus(userToken, orderId, "CANCELLED", 20_000);
+        assertThat(timedOut).as("stacked coupon order should be cancelled after payment timeout").isNotNull();
+        assertThat(timedOut.get("cancelReason").asText()).isEqualTo("超时未支付");
+        Map<Long, String> released = couponStatuses(userToken);
+        assertThat(userCouponIds).allSatisfy(id -> assertThat(released.get(id)).isEqualTo("UNUSED"));
+    }
+
+    @Test
+    void claimedCouponRuleFieldsAreLockedButOtherFieldsRemainEditable() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        long categoryId = createCategory(adminToken, "锁定规则分类");
+        String name = "锁定规则券-" + suffix;
+        Map<String, Object> createBody = couponBody(name, "100.00", "20.00", 10, "CATEGORY", categoryId, false, false);
+        long couponId = okData(post("/api/admin/coupons"), adminToken, createBody).get("id").asLong();
+        String userToken = loginToken(registerUser(), "pass1234");
+        okData(post("/api/coupons/" + couponId + "/claim"), userToken, null);
+
+        Map<String, Object> changeStackable = couponBody(name, "100.00", "20.00", 10,
+                "CATEGORY", categoryId, true, false);
+        expectError(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/coupons/" + couponId), adminToken, 400, 40000,
+                "优惠券已被领取，适用范围、叠加与秒杀设置不可修改，请新建优惠券", changeStackable);
+        Map<String, Object> changeExclude = couponBody(name, "100.00", "20.00", 10,
+                "CATEGORY", categoryId, false, true);
+        expectError(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/coupons/" + couponId), adminToken, 400, 40000,
+                "优惠券已被领取，适用范围、叠加与秒杀设置不可修改，请新建优惠券", changeExclude);
+        Map<String, Object> changeScope = couponBody(name, "100.00", "20.00", 10,
+                "ALL", null, false, false);
+        expectError(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/coupons/" + couponId), adminToken, 400, 40000,
+                "优惠券已被领取，适用范围、叠加与秒杀设置不可修改，请新建优惠券", changeScope);
+
+        Map<String, Object> editOther = couponBody(name, "100.00", "20.00", 12,
+                "CATEGORY", categoryId, false, false);
+        editOther.put("description", "规则不变，仅更新说明与数量");
+        JsonNode updated = okData(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/admin/coupons/" + couponId), adminToken, editOther);
+        assertThat(updated.get("description").asText()).isEqualTo("规则不变，仅更新说明与数量");
+        assertThat(updated.get("totalQuantity").asInt()).isEqualTo(12);
+        assertThat(updated.get("scopeType").asText()).isEqualTo("CATEGORY");
+        assertThat(updated.get("stackable").asBoolean()).isFalse();
+
+        // 未被领取的券仍可调整规则
+        long unclaimedId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody("未领取可改规则券-" + suffix, "100.00", "20.00", 10,
+                        "ALL", null, false, false)).get("id").asLong();
+        JsonNode editedUnclaimed = okData(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/admin/coupons/" + unclaimedId), adminToken,
+                couponBody("未领取可改规则券-" + suffix, "100.00", "20.00", 10,
+                        "ALL", null, true, true));
+        assertThat(editedUnclaimed.get("stackable").asBoolean()).isTrue();
+        assertThat(editedUnclaimed.get("excludeSeckill").asBoolean()).isTrue();
+    }
+
+    @Test
+    void persistenceFailureReleasesAllStackedCouponsAndRestoresStock() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        long categoryId = createCategory(adminToken, "落库失败分类");
+        long productId = createPublishedProduct(adminToken, categoryId, "落库失败商品", "50.00", 5);
+        String userToken = loginToken(registerUser(), "pass1234");
+        List<Long> userCouponIds = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            long couponId = okData(post("/api/admin/coupons"), adminToken,
+                    couponBody("落库失败可叠券" + i + "-" + suffix, "0.00", "1.00", 10,
+                            "ALL", null, true, false)).get("id").asLong();
+            userCouponIds.add(okData(post("/api/coupons/" + couponId + "/claim"), userToken, null)
+                    .get("id").asLong());
+        }
+        doThrow(new IllegalStateException("simulated order persistence failure"))
+                .when(orderPersistenceService).createFromMessage(any());
+        try {
+            String idempotencyKey = "persist-fail-" + UUID.randomUUID();
+            JsonNode accepted = okData(post("/api/orders").header("Idempotency-Key", idempotencyKey),
+                    userToken, orderBodyMulti(List.of(cartItem(productId, 1)), userCouponIds, null));
+            String orderNo = accepted.get("orderNo").asText();
+
+            String failureMessage = null;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+            while (System.nanoTime() < deadline) {
+                var result = mockMvc.perform(get("/api/orders/submissions/" + orderNo)
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                        .andReturn();
+                JsonNode json = objectMapper.readTree(
+                        result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+                if (result.getResponse().getStatus() == 409) {
+                    assertThat(json.get("code").asInt()).isEqualTo(40900);
+                    failureMessage = json.get("message").asText();
+                    break;
+                }
+                Thread.sleep(150);
+            }
+            assertThat(failureMessage).isEqualTo("下单失败，请稍后重试");
+            Map<Long, String> statuses = couponStatuses(userToken);
+            assertThat(userCouponIds).allSatisfy(id -> assertThat(statuses.get(id)).isEqualTo("UNUSED"));
+            assertThat(okData(get("/api/products/" + productId), null, null)
+                    .get("skus").get(0).get("stock").asInt()).isEqualTo(5);
+        } finally {
+            Mockito.reset(orderPersistenceService);
+        }
+    }
+
+    private Map<Long, String> couponStatuses(String userToken) throws Exception {
+        Map<Long, String> statuses = new HashMap<>();
+        for (JsonNode coupon : okData(get("/api/coupons/mine"), userToken, null)) {
+            statuses.put(coupon.get("id").asLong(), coupon.get("status").asText());
+        }
+        return statuses;
     }
 
     private JsonNode awaitOrderStatus(String userToken, long orderId, String expectedStatus, long timeoutMillis)

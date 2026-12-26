@@ -219,6 +219,23 @@ public class SeckillService {
         return activity;
     }
 
+    /**
+     * Read-only quota check for checkout preview; order submission still uses the atomic
+     * reserve path in {@link #reserveForOrder(Long, SeckillActivity, int, String)}.
+     */
+    public void assertUserQuota(Long userId, SeckillActivity activity, int quantity) {
+        if (userId == null || activity == null) {
+            return;
+        }
+        SeckillUserQuota quota = userQuotaMapper.selectOne(Wrappers.<SeckillUserQuota>lambdaQuery()
+                .eq(SeckillUserQuota::getActivityId, activity.getId())
+                .eq(SeckillUserQuota::getUserId, userId));
+        int used = quota == null || quota.getUsedQuantity() == null ? 0 : quota.getUsedQuantity();
+        if (used + quantity > activity.getPerUserLimit()) {
+            throw new BusinessException(ErrorCode.CONFLICT, LIMIT_MESSAGE);
+        }
+    }
+
     @Transactional
     public SeckillReservation reserveForOrder(Long userId, SeckillActivity activity, int quantity, String orderNo) {
         LocalDateTime now = LocalDateTime.now();

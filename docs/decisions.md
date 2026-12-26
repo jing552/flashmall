@@ -542,6 +542,16 @@
   - `OrderDetailView` 显示「优惠券抵扣合计」与每张券名称/抵扣金额；`OrderListView` 订单卡片展示逐张券抵扣标签；`CampaignView`/`AccountCouponsView` 展示范围与叠加说明；`ProductDetailView` 活动券概要按当前商品分类/商品/店铺过滤适用的券。
 - **验证与部署**：后端 `mvn -B -ntp test` 38 个测试通过（含 `CouponIntegrationTest` 4 个）；`pnpm build` 通过；本地 Flyway V14 成功，Edge CDP 端到端验证多券选择/替换/提交/订单详情逐张展示与后台配置回显，无控制台异常与 4xx/5xx 请求。2026-12-26 18:04 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261226180429`）：Flyway V14 执行成功、健康 `UP`、新入口 `index-CbAzT0VI.js`；云端冒烟确认 43 个商品、3 张旧活动券默认全场不可叠加、新试算接口与旧结算接口正常、历史带券订单回填后返回逐张 `coupons[]`、SPA 路由与静态资源 200（详见 [progress.md](progress.md)）。
 
+## 2026-12-26：M18 优化（长券名字段加固、试算/下单校验统一、规则锁定、远程搜索与 E2E）
+
+- **P0 `orders.coupon_name` 长度加固（Flyway V15）**：3 张最长 100 字的券名用顿号拼接可达 302 字，而原字段 `VARCHAR(100)` 在严格模式下会令异步落库失败；V15 扩为 `VARCHAR(320)`，保留旧字段兼容语义，逐张券名仍以 `order_coupons` 为准；新增 3 张 100 字券名叠加下单测试验证完整落库与返回。
+- **P1 试算与下单共用校验**：新增 `CheckoutLineResolver`，统一校验商品存在/在售、SKU 归属与启用、不能购买自己店铺商品、秒杀活动状态/绑定规格/每人限购/用户剩余额度、SKU 当前库存与数量，并统一计算秒杀价与行小计；`CouponService.previewCheckout` 与 `OrderSubmissionService` 均改用它，`SeckillService` 新增只读 `assertUserQuota` 供试算与提交前置校验；`OrderSubmissionService` 仍保留 `StockService.reserve` 的结果兜底处理并发。试算不预占库存、秒杀名额或优惠券。
+- **前端试算错误处理**：结算页拆出 `useCheckoutCoupons` 组合式函数与 `CheckoutCouponsPanel` 子组件；初始试算因商品/库存/秒杀校验失败时在优惠券区域展示具体原因并禁用提交按钮，避免“页面显示可选但提交才报错”。优惠券选择/取消/替换/3 张上限逻辑保持在组合式函数内。
+- **P1 多券失败与超时补偿测试**：`CouponIntegrationTest` 新增 3 个用例（共 7 个）：3 张 100 字券名叠加下单后等待支付超时自动取消，确认全部券释放回 `UNUSED`；模拟订单落库异常（`@MockitoSpyBean OrderPersistenceService` 抛错），确认消费失败补偿释放全部券并恢复 SKU 库存、提交状态返回 409；已领取券修改范围/叠加/排除秒杀返回 400，仅改说明/数量仍可保存，未领取券仍可改规则。
+- **P1/P2 后台远程搜索与规则锁定**：`AdminCouponsView` 的分类仍一次加载；商品与店铺选择器改为远程搜索（每次 50 条 + 关键字查询，保留已选编辑项兜底），不再受前 100 条限制；已被领取的券在编辑弹窗中锁定适用范围/叠加/秒杀控件并显示提示，后端 `CouponService.adminUpdate` 同步强制校验（`claimed_count > 0` 后修改规则字段返回 400「优惠券已被领取，适用范围、叠加与秒杀设置不可修改，请新建优惠券」）。
+- **P2 Playwright 冒烟**：前端新增 `@playwright/test`（复用本机 Edge `channel: 'msedge'`，无需下载浏览器）、`playwright.config.ts` 与 `e2e/` 4 个用例：管理员 UI 登录并检查优惠券标签与已领取规则锁定、后台远程搜索商品创建指定商品券并设置可叠加/排除秒杀、买家结算页多券叠加/独占替换/提交订单/订单详情与列表逐张展示、试算接口返回校验错误时展示原因并禁用提交。测试通过 API 自建独立券与买家数据，前置条件为本地后端 18080 与 Vite 5173 运行中。
+- **验证**：后端全量 `mvn -B -ntp test` **41 个测试通过**；前端 `pnpm build` 通过；本地 `pnpm test:e2e` **4 个用例通过**；本地 Flyway V15 成功（`orders.coupon_name` 为 `varchar(320)`）；云端部署与验证记录见 [progress.md](progress.md)。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -565,3 +575,4 @@
 | M16 商品多规格 SKU | 规格属性组合独立价格/库存/图片、购物车/订单/秒杀精确到 SKU、按 SKU 预扣与返还库存、后台 SKU 矩阵编辑与规格库存调整 | 完成（已部署云端并验证） |
 | M17 账号与手机号注册登录 | 「账号」文案统一、账号+手机号注册、Redis 验证码与演示固定码 111111、账号或手机号登录、账号与手机号互斥校验 | 完成（已部署云端并验证） |
 | M18 优惠券范围与叠加 | 单适用范围（全场/分类/商品/店铺）、排除秒杀、可叠加开关与最多 3 张、平行门槛与封顶、多券试算/锁定/核销/释放、订单逐张券快照与展示 | 完成（已部署云端并验证） |
+| M18 优化包 | V15 扩宽 `orders.coupon_name` 至 320、`CheckoutLineResolver` 统一试算/下单校验、已领券规则锁定、后台商品/店铺远程搜索、结算组件拆分、Playwright 4 条冒烟用例 | 完成（已部署云端并验证） |

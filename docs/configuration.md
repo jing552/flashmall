@@ -78,7 +78,7 @@
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-## 七、Flyway 迁移（V1–V14）
+## 七、Flyway 迁移（V1–V15）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -98,3 +98,4 @@
 | V12 | 多规格 SKU 表；老商品回填默认 SKU；购物车/订单/秒杀绑定 `sku_id` 并回填历史记录；库存按启用 SKU 汇总 |
 | V13 | 用户表新增 `phone` 字段与唯一索引（存量账号可为空，新注册账号必填手机号） |
 | V14 | 优惠券新增 `scope_type`/`scope_id`/`stackable`/`exclude_seckill`（默认 `ALL`/空/0/0，存量券保持全场不可叠加）；新增订单券快照表 `order_coupons` 并从存量单券订单回填 |
+| V15 | 将 `orders.coupon_name` 从 `VARCHAR(100)` 扩为 `VARCHAR(320)`，容纳 3 张 100 字上限优惠券拼接后的兼容摘要（逐张券名仍以 `order_coupons` 为准） |
