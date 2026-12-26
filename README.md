@@ -138,6 +138,7 @@ pnpm dev
 
 ## 文档导航
 
+- [knowledge/README.md](knowledge/README.md)：项目知识库入口（新对话必读：规则 / SDD 规范 / 项目技能、长期目标与当前短期状态）
 - [docs/README.md](docs/README.md)：文档总览、阅读路径与维护约定
 - [docs/features.md](docs/features.md)：页面清单、角色权限矩阵与功能说明
 - [docs/api.md](docs/api.md)：接口约定、分模块接口一览与订单/缓存/限流规则

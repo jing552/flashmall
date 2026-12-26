@@ -2,11 +2,13 @@
 
 本目录集中维护 FlashMall 的产品功能、接口、配置、部署与研发过程文档。项目 README 只保留概览与快速启动，详细信息从这里进入。
 
+> 新对话/长期协作请先读项目知识库 [`knowledge/README.md`](../knowledge/README.md)：按「规则 / SDD 规范 / 项目技能」组织，沉淀长期目标、短期状态、编码习惯与操作手册；本目录继续保存完整接口与历史记录。
+
 ## 推荐阅读路径
 
 | 读者 | 建议阅读顺序 |
 |---|---|
-| 首次了解项目 | [README.md](../README.md) → [features.md](features.md) → [decisions.md](decisions.md) 的「里程碑」与 M5/M14/M15/M16/M17 部分 |
+| 首次了解项目 | [knowledge/README.md](../knowledge/README.md) → [README.md](../README.md) → [features.md](features.md) → [decisions.md](decisions.md) 的「里程碑」与 M5/M14/M15/M16/M17 部分 |
 | 前后端联调 / 二次开发 | [api.md](api.md) → [configuration.md](configuration.md) → [progress.md](progress.md) 的「验证」与「运行状态」 |
 | 部署与运维 | [configuration.md](configuration.md) → [deployment-4c8g.md](deployment-4c8g.md)（或 [deployment-2c4g.md](deployment-2c4g.md)）→ [../deploy/monitoring/README.md](../deploy/monitoring/README.md) |
 | 性能与压测 | [../bench/README.md](../bench/README.md) → [decisions.md](decisions.md) 中的 M5、M6、M15 |

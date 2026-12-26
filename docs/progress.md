@@ -24,6 +24,16 @@
 | 体验优化与修复 | 欢迎弹窗下线、登录/注册精简、管理员边界、地址自动保存、顶部导航、头像徽标、我的订单数量提示、窄屏检查 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
 
+## 项目知识库搭建（2026-12-26）
+
+- 新增根目录 `AGENTS.md` 作为新对话自动入口，指向 `knowledge/README.md`。
+- 新建 `knowledge/` 三类知识库（全部为仓库内 Markdown，随代码版本化）：
+  - `rules/`：协作与编码习惯、产品/UX/权限与数据展示边界、架构与领域规则、交付/迁移/部署纪律；
+  - `sdd/`：SDD 工作流、功能规格与改动计划模板、长期愿景与里程碑路线、当前产品规格、当前数据与 API 规格摘要；
+  - `skills/`：功能交付、后端、前端、数据库迁移、交易/SKU/库存、验证、本地运行、云端部署、文档同步 9 个操作手册。
+- 内容提炼自历史决策与当前规格文档（`README.md`、`docs/decisions.md`、`progress.md`、`features.md`、`api.md`、`configuration.md` 及实际代码/测试），并记录最新决策：继续使用 IP + HTTP，不做域名/HTTPS；当前无未完成需求。
+- 校验：26 个 Markdown 文档相对链接检查 0 缺失；`git diff --check` 通过。后续功能/决策完成后按 `knowledge/skills/docs-and-knowledge-sync.md` 同步知识库快照与路线图。
+
 ## 云端演示库商品扩充（2026-12-26）
 
 - 通过云端 6 个卖家账号（`seller`、`seller2`、`seller_home`、`seller_style`、`seller_book`、`seller_lifestyle`）在各自店铺新增并上架 14 个商品，全部复用现有本地演示图：

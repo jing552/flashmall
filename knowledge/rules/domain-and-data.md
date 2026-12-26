@@ -1,0 +1,63 @@
+# 领域与数据规则
+
+> 接口全量契约见 [`docs/api.md`](../../docs/api.md)；实现以代码与测试为准。本文件记录改功能时最容易踩坑的领域不变量。
+
+## 数据表与迁移（V1–V13）
+
+- 用户与权限：`users`（`username` 唯一、`phone` 可空唯一、`nickname`、`role`、`password_hash`）；V13 新增 `phone`。
+- 商品：`categories`、`shops`、`products`（`category_id`、`shop_id`、`price`=启用 SKU 最低价、`status`、`sales_count`）、`product_skus`（V12：`spec_values` JSON 文本、`spec_summary`、`price`、`stock`、`image_url`、`enabled`）、`inventory`（`stock`=启用 SKU 汇总）。
+- 交易：`cart_items`（唯一 `(user_id, sku_id)`）、`orders`、`order_items`（唯一 `(order_id, sku_id)`，保存 `product_id/sku_id/product_name/sku_name/unit_price/quantity/subtotal` 快照）、`payments`、`reviews`（订单项唯一，含商家回复字段）。
+- 营销：`coupons`、`user_coupons`（用户+券唯一，`UNUSED/LOCKED/USED/EXPIRED`）；`seckill_activities`（绑定 `product_id + sku_id`、`seckill_price/total_quantity/claimed_count/per_user_limit`）、`seckill_user_quotas`、`seckill_orders`（`RESERVED/CONFIRMED/RELEASED`）。
+- 互动与运营：`product_favorites`、`user_addresses`、`chat_conversations`（买家+店铺+商品唯一）、`chat_messages`、`notifications`、`site_contents`、`seller_applications`。
+- 迁移历史摘要：V1 基础表→V2 交易→V3 用户中心→V4 销量→V5 评价回复→V6 店铺/聊天→V7 通知/内容→V8 开店申请→V9 优惠券→V10 年终活动→V11 秒杀→V12 SKU→V13 手机号。
+
+## 账号、手机号与权限
+
+- 注册必填：账号 `username`（3-30 位字母/数字/下划线）、手机号（`1[3-9]\d{9}`）、6 位验证码、密码（6-64）；昵称选填（默认同账号）。
+- 验证码：`POST /api/auth/sms-code`，Redis 存 5 分钟、60 秒重发冷却、注册成功一次性消耗；**当前演示环境固定为 `111111`**（`MOCK_SMS_CODE`，不接真实短信）。
+- 账号/手机号交叉唯一：账号不得等于任何已有手机号，手机号不得等于任何已有账号；管理员新建卖家账号同样检查。登录时先按账号查找、未命中再按手机号查找，再校验密码。
+- 存量账号 `phone=NULL`，仍可账号登录；目前未提供老账号绑定手机号功能。
+- 登录返回 Access Token（30m）+ Refresh Token（7d，一次性轮换，Redis 存储）；退出登录拉黑 access token 并吊销 refresh token。
+- 密码修改需校验原密码，新密码不能与原密码相同；成功后强制重新登录。
+
+## 商品与多规格 SKU
+
+- 商品状态：`OFF_SHELF`（新建默认）→ `ON_SALE`；只有 `ON_SALE` 商品对公开接口/前台可见可买。
+- 每个商品至少 1 个启用 SKU；最多 5 个规格属性、50 个 SKU 组合；属性名 ≤20 字符，属性值 ≤40 字符；同一 SKU 内属性名唯一，组合唯一（规范化为属性名排序后的 key）。
+- 规格摘要格式：例如 `键位：86键 / 颜色：黑色`；单规格默认 SKU 摘要为 `默认规格`。
+- 编辑提交 `skus[]` 时：相同组合复用原 SKU id；新组合插入；未提交的旧启用 SKU 置 `enabled=false` 停用（不物理删除）；默认单规格升级多规格时旧默认 SKU 复用给首个未匹配的新组合，保护旧秒杀/购物车引用。
+- 不传 `skus` 的旧商品创建/编辑请求保持单默认规格/单 SKU 改价兼容；不传 `skuId` 的加购/下单自动用首个启用 SKU。
+- 商品列表/详情：`price` 取启用 SKU 最低价，`stock` 取启用 SKU 库存之和，`skus[]` 只返回启用规格。
+- 演示商品「机械键盘 Pro」4 个 SKU：86键/68键 × 黑色/白色，价格 299/309/279/289，库存 30/24/28/20；其余商品目前是默认单规格。
+
+## 购物车与订单
+
+- 购物车按 SKU 分行，上限数量 9999；加购校验商品在售、SKU 归属并启用、库存足够、不能购买自己店铺商品（按用户所属店铺判断）。
+- 下单请求 `items[{productId, skuId?, quantity}]`：同一商品不同 SKU 可同时下单；重复 SKU 需合并；一次最多 50 行。
+- 下单只接受服务端价格快照（绝不信任前端价格）；订单项保存规格名/图片/单价/小计快照。
+- 订单状态机：`PENDING_PAYMENT → PAID → SHIPPED → COMPLETED`；`PENDING_PAYMENT → CANCELLED`（用户取消或 30 分钟超时）。已支付订单不支持取消/退款（模拟支付）。
+- 支付成功：写模拟流水、优惠券 `LOCKED → USED`、按订单项数量累计商品 `sales_count`、发通知；重复支付幂等返回原流水。
+- 取消/超时取消：条件更新抢取消权 → 回补 SKU 库存 + 同步商品汇总库存 + Redis → 释放优惠券 `LOCKED → UNUSED` → 释放秒杀名额 → 通知；重复取消幂等。
+- 售后评价仅 `COMPLETED` 订单可提交，每订单项一次，1–5 星 + 文本（≤500 字）；公开评价只展示昵称与商家回复。
+
+## 优惠券
+
+- 全场通用、一单一张、每人每券限 1 张；`threshold_amount` 为 0 即无门槛；优惠金额不超过商品金额。
+- 并发安全：Redis Lua 原子校验库存/限领 + DB `claimed_count < total_quantity` 条件更新 + 唯一索引兜底；失败回滚 Redis 占位。
+- 下单锁定 `UNUSED → LOCKED` 并绑定订单号；落库失败/取消/超时释放回 `UNUSED`；支付成功转 `USED`；过期展示 `EXPIRED`。
+- 公开接口绝不返回发行量/已领数量；管理端才可看 `totalQuantity/claimedCount/usedCount`。
+
+## 限时秒杀
+
+- 活动绑定具体 `skuId`；`seckillPrice` 必须低于该 SKU 原价；`totalQuantity` 新增部分不能超过该 SKU 当前库存；每人限购 ≤ 总量；已有用户参与（`claimed_count > 0`）后不允许更换商品或规格；数量不能小于已抢数量；结束时间必须晚于当前和开始时间。
+- 名额：Redis Lua 键 `flashmall:seckill:stock:{activityId}` 与 `flashmall:seckill:users:{activityId}`；数据库 `seckill_activities.claimed_count`、`seckill_user_quotas`、`seckill_orders` 兜底；取消/超时/失败释放名额并清 Redis。
+- 下单 `seckillId` 一次只能买 1 个 SKU 且数量 ≤ 每人限购；校验 `productId + skuId` 与活动一致；按秒杀价作为单价快照（`originalAmount` 秒杀价合计，可叠加优惠券）；同时扣减该 SKU 真实库存；秒杀订单不清空购物车。
+- 公开接口只返回 `skuId/skuName/productPrice/seckillPrice/perUserLimit/时间/状态`，不返回 `totalQuantity/claimedCount/stock`。
+
+## 聊天、通知、内容、搜索
+
+- 聊天：买家按商品向店铺发起/复用会话（不能咨询自己店铺），消息先落库再 WebSocket 推送；支持增量消息、已读、双方未读数；卖家按店铺隔离。
+- 通知：支付、发货、取消、完成、新评价、商家回复、离线聊天消息、卖家申请审核等写入 `notifications`，用户只能操作自己的通知。
+- 运营内容：`site_contents` 类型 `BANNER/ANNOUNCEMENT/POPUP`；前台只展示启用且在生效期内容；`POPUP` 保留但前台不展示。
+- 搜索：`POST /api/search/records` 记录关键词到 Redis ZSET；热搜无数据用静态词兜底；公开只返回关键词列表，不返回搜索次数；最近搜索存浏览器 `localStorage`（最多 8 条）。
+- 评价/卖家申请/店铺：店铺名唯一、卖家账号唯一；开店申请 `PENDING → APPROVED/REJECTED`，通过后建店并将用户角色升为 `SELLER`，驳回必须填原因并通知。

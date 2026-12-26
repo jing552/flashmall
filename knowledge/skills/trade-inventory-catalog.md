@@ -1,0 +1,54 @@
+# 技能：商品 / SKU / 购物车 / 订单 / 库存 / 优惠券 / 秒杀
+
+适用：修改交易链路、库存、促销玩法或排查相关 Bug。先读 [`rules/domain-and-data.md`](../rules/domain-and-data.md) 与 [`rules/architecture-and-tech.md`](../rules/architecture-and-tech.md)。
+
+## 核心链路
+
+```text
+商品(product) ─┬─ 启用SKU(product_skus.stock) ── 汇总到 inventory.stock / products.price(最低价)
+               └─ 购物车 cart_items (user_id + sku_id)
+                      │
+下单 POST /api/orders (items[{productId, skuId?, quantity}], 可选 userCouponId / seckillId / Idempotency-Key)
+  ├─ 校验商品ON_SALE、SKU归属/启用、不能买自己店铺商品、服务端价格快照
+  ├─ 秒杀：校验活动/规格/限购，Redis Lua 预占名额 + DB配额
+  ├─ 优惠券：校验归属/状态/有效期/门槛，锁定用户券 LOCKED
+  ├─ StockService.reserve：Redis Lua 按 skuId 升序原子预扣 flashmall:sku:stock:{skuId}
+  └─ 发布 RabbitMQ OrderCreateMessage → 立即返回 CREATING
+           │
+OrderPersistenceService（消费者，事务）
+  ├─ 插入 orders / order_items（sku快照）
+  ├─ 扣减 product_skus.stock（条件更新，防超卖最终兜底）+ 同步 inventory 汇总
+  ├─ 关联 coupon LOCKED / seckill CONFIRMED
+  ├─ 删除已购 SKU 的购物车行（秒杀单不清空）
+  └─ 发布 30 分钟超时取消延迟消息
+           │
+支付：PENDING_PAYMENT→PAID，券 USED，商品 sales_count 累加，通知，缓存版本 bump
+取消/超时：CANCELLED，回补 SKU DB + Redis + inventory 汇总，释放券/秒杀名额，通知
+```
+
+## 修改前检查
+
+- **SKU 结构/价格/图片**：`ProductSkuService.replaceSkus` 负责校验、按规范化组合 key 复用/新增/停用、重算最低价、同步汇总、Redis afterCommit。不要绕过它直接改 `inventory`。
+- **SKU 库存调整**：规格接口 `PUT .../skus/{skuId}/inventory` 直接改 SKU 库存 + 汇总 + Redis；旧整体接口按差额分配到启用 SKU 兼容。
+- **加购**：校验 SKU 启用/归属/库存；车行唯一键 `(user_id, sku_id)`；同一商品不同 SKU 分行。
+- **下单**：新增字段需同时改 `OrderItemRequest` → `OrderSubmissionService`（resolveLines/buildSnapshot）→ `OrderCreateItem`/`OrderCreateMessage` → `OrderPersistenceService` → `OrderItem`/`OrderItemView` → 前端 Checkout/订单展示/测试。任何一步漏改会导致消息反序列化字段缺失或订单快照丢失。
+- **失败补偿**：提交阶段失败释放券/秒杀；发布失败补偿 Redis；消费失败 `OrderCreateConsumer.fail` 补偿 Redis + 释放券/名额 + 标记失败 + 释放幂等键。数据库事务回滚兜底 DB 库存。
+- **缓存**：公众商品视图读取 SKU 列表后从 Redis 合并实时库存；`withSkuStocks` 重算总库存；旧缓存缺 `skus` 视为未命中。改 `ProductView` 字段需兼容反序列化。
+- **优惠券**：发券/锁券/核销/释放全部走 `CouponService` 条件更新 + Lua；新增券种或范围时保持相同防超发模式。
+- **秒杀**：活动绑定 `skuId`；`SeckillService.requireActiveForSubmit` 校验商品+规格+限购；`reserveForOrder` 预占名额；`releaseByOrderNo` 释放；旧规格停用后相关活动公开不可见，需在后台改绑（已有用户参与时不允许改绑，需新建活动）。
+
+## 高频排查
+
+| 症状 | 先查 |
+|---|---|
+| 商品列表/详情库存不对 | SKU 库存/Redis 键 `flashmall:sku:stock:{skuId}` 是否被正确 set/incr；`inventory` 汇总是否同步；缓存是否命中了旧版本 |
+| 下单提示库存不足但 DB 有库存 | Redis 预扣值是否过期/未初始化（懒加载 DB）；是否有未补偿的预扣；SKU 是否启用 |
+| 订单创建失败后名额/券未释放 | `OrderCreateConsumer.fail`/`OrderSubmissionService` catch/`OrderCancellationService` 补偿路径 |
+| 秒杀看不到/价格不对 | 活动绑定 `skuId` 是否启用、商品是否 ON_SALE、`seckillPrice < sku.price`、活动状态/时间窗口 |
+| 旧接口兼容失效 | 无 `skuId` 是否回退首个启用 SKU；`PUT/DELETE /api/cart/items/{productId}` 是否按 productId 回退；旧无 `skus` 编辑是否只改单 SKU 价格 |
+| 修改商品后前台没变化 | 是否 `cacheService.bumpProductVersion()`；SKU 结构改变必须 bump |
+
+## 必跑验证
+
+- `MultiSkuIntegrationTest`（SKU/购物车/订单/库存/秒杀）、`TradeApiIntegrationTest`、`SeckillIntegrationTest`、`CouponIntegrationTest` 定向或全量。
+- 手动/自动 API 冒烟：加购不同 SKU → 下单 → 查商品库存/规格库存 → 取消回补；秒杀错误规格拒绝 → 正确规格下单 → 取消返还。

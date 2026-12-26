@@ -1,0 +1,43 @@
+# 交付与运维规则
+
+## 测试与验证
+
+- 后端：`mvn -B -ntp test`（Testcontainers 启动 MySQL/Redis/RabbitMQ；**需要 Docker Desktop 运行**）。当前基线：**37 个测试全绿**（见 `docs/progress.md` 最新验证）。
+- 前端：`pnpm build`（`vue-tsc -b && vite build`）必须通过；涉及 UI 交互时用本地后端 + Vite 做浏览器/接口联调，并检查 390px 窄屏无页面级横向溢出。
+- 小改动跑定向测试/相关类；跨模块、鉴权、交易、库存、数据库迁移等大改动跑全量测试。
+- 测试必须验证真实行为与异常路径；不为了让测试通过而弱化断言或伪造结果。新增接口/校验/状态机应有对应测试或用例。
+- 接口/前端验证优先级：单元/集成测试 → 真实 `curl`/Node fetch 冒烟 → Edge CDP 页面流程 → 云端只读/半只读冒烟。
+
+## 数据库迁移（Flyway）
+
+- 已应用迁移（V1–V13）禁止修改，只能在 `backend/flashmall-app/src/main/resources/db/migration/` 追加新版本（下一版 `V14__...sql`）。
+- 迁移须同时兼容本地已存在数据、云端存量数据与全新 Testcontainers 空库：
+  - 新列先可空/给默认或回填后再收紧；历史数据必须可继续使用（参考 V12 默认 SKU 回填、V13 手机号可空）。
+  - 大表/外部键/唯一索引考虑现有数据冲突；MySQL 8 语法。
+- 同步更新 `docs/configuration.md` 迁移表与 `docs/progress.md`/决策记录。
+
+## 部署与环境
+
+- **本地**：后端 `18080`、Vite `5173`、Docker MySQL `3307` / Redis `6381` / RabbitMQ `5672`；项目期间保持服务运行供试用。
+- **云端**：`http://47.115.218.199`（阿里云 4C8G），nginx 80 托管 `/var/www/flashmall` 并反代 `/api`、`/ws`、`/actuator`；后端 systemd 服务 `flashmall`，jar `/opt/flashmall/flashmall-app.jar`，环境文件 `/opt/flashmall/flashmall.env`。
+- **明确决策**：继续使用 IP + HTTP，不购买域名、不配置 HTTPS；除非用户后续明确改变要求，否则不把域名/证书作为待办。
+- 运行时功能改动完成后：验证通过 → 提交并推送 `main` → 部署云端（备份旧 jar、替换 jar 与前端 dist、重启、等健康检查 `UP`、核对 Flyway 版本与前端入口资源）→ 云端冒烟。
+- 纯文档/知识库改动不需要部署云端，但需要提交推送。
+- 本地部署/重启注意：旧后端进程占用 jar 时 `mvn package` 会报重命名失败，先停止 18080/5173 监听进程再打包启动。
+
+## 安全与仓库卫生
+
+- 真实密钥（`JWT_SECRET`、云服务器密码、私钥、短信/OSS/支付凭据）只存在本机或云端环境文件，不写入仓库/知识库/聊天摘要。
+- README 可保留本地开发默认演示账号；云端敏感配置不入库。
+- 不提交 `node_modules`、`target`、`dist`、`.env`、IDE 临时文件、Testcontainers 临时数据。
+- 对外接口坚持最小暴露：买家端不返回内部计数、密码哈希；管理/卖家接口必须角色校验与所有权校验。
+
+## 文档、知识库与 Git
+
+- 提交前 `git diff --check`；约定提交信息风格：`feat: ...`、`fix: ...`、`docs: ...`；完成后 `git push origin main`。
+- 文档分工：
+  - `README.md`：项目门面，保持精简；
+  - `knowledge/`：新对话入口、长期规则/SDD 规格/技能手册（本知识库）；
+  - `docs/features.md`：页面与功能清单；`docs/api.md`：接口与业务规则；`docs/configuration.md`：环境变量/端口/迁移；`docs/progress.md`：做过什么与验证证据；`docs/decisions.md`：为什么这样选/取舍复盘；`docs/demo-images.md`：演示图来源与映射。
+- 每次功能/修复/决策完成后同步：知识库快照与路线图（`knowledge/README.md`、`knowledge/sdd/product-and-roadmap.md`）、相关规则/规格、`docs/progress.md`，重大取舍补 `docs/decisions.md`。
+- 知识库目录结构保持三类：`rules/`（规则）、`sdd/`（SDD 规范与当前规格）、`skills/`（操作技能）；新增内容先归入对应类别，不新造平行体系。
