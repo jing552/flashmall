@@ -13,6 +13,7 @@ public class SeckillActivity {
     private Long id;
     private String name;
     private Long productId;
+    private Long skuId;
     private BigDecimal seckillPrice;
     private Integer totalQuantity;
     private Integer claimedCount;
@@ -46,6 +47,14 @@ public class SeckillActivity {
 
     public void setProductId(Long productId) {
         this.productId = productId;
+    }
+
+    public Long getSkuId() {
+        return skuId;
+    }
+
+    public void setSkuId(Long skuId) {
+        this.skuId = skuId;
     }
 
     public BigDecimal getSeckillPrice() {

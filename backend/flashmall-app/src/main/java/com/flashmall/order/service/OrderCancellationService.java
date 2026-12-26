@@ -11,11 +11,14 @@ import com.flashmall.order.enums.OrderStatus;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
 import com.flashmall.order.vo.OrderView;
-import com.flashmall.product.mapper.InventoryMapper;
+import com.flashmall.product.mapper.ProductSkuMapper;
+import com.flashmall.product.service.ProductSkuService;
 import com.flashmall.product.service.StockService;
 import com.flashmall.seckill.service.SeckillService;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,7 +30,8 @@ public class OrderCancellationService {
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
-    private final InventoryMapper inventoryMapper;
+    private final ProductSkuMapper skuMapper;
+    private final ProductSkuService skuService;
     private final OrderQueryService orderQueryService;
     private final StockService stockService;
     private final NotificationService notificationService;
@@ -35,12 +39,14 @@ public class OrderCancellationService {
     private final SeckillService seckillService;
 
     public OrderCancellationService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                                    InventoryMapper inventoryMapper, OrderQueryService orderQueryService,
+                                    ProductSkuMapper skuMapper, ProductSkuService skuService,
+                                    OrderQueryService orderQueryService,
                                     StockService stockService, NotificationService notificationService,
                                     CouponService couponService, SeckillService seckillService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
-        this.inventoryMapper = inventoryMapper;
+        this.skuMapper = skuMapper;
+        this.skuService = skuService;
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
         this.notificationService = notificationService;
@@ -93,12 +99,17 @@ public class OrderCancellationService {
         }
         List<OrderItem> items = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
                 .eq(OrderItem::getOrderId, orderId));
+        Set<Long> productIds = new LinkedHashSet<>();
         for (OrderItem item : items) {
-            int restored = inventoryMapper.restoreStock(item.getProductId(), item.getQuantity());
+            int restored = skuMapper.restoreStock(item.getSkuId(), item.getQuantity());
             if (restored == 0) {
-                throw new IllegalStateException("Inventory missing while cancelling order " + orderId);
+                throw new IllegalStateException("SKU missing while cancelling order " + orderId);
             }
-            stockService.increaseAfterCommit(item.getProductId(), item.getQuantity());
+            productIds.add(item.getProductId());
+            stockService.increaseAfterCommit(item.getSkuId(), item.getQuantity());
+        }
+        for (Long productId : productIds) {
+            skuService.syncInventory(productId);
         }
         if (order.getUserCouponId() != null) {
             couponService.releaseOnCancel(order.getUserCouponId(), orderId, now);

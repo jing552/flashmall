@@ -14,8 +14,10 @@ import com.flashmall.order.service.OrderSubmissionTracker.IdempotencyState;
 import com.flashmall.order.vo.CreateOrderResponse;
 import com.flashmall.order.vo.OrderView;
 import com.flashmall.product.entity.Product;
+import com.flashmall.product.entity.ProductSku;
 import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.product.service.ProductSkuService;
 import com.flashmall.product.service.StockService;
 import com.flashmall.product.service.StockService.ReserveOutcome;
 import com.flashmall.seckill.entity.SeckillActivity;
@@ -29,6 +31,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,7 +46,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Fast order submission path: validate against product snapshots, reserve stock atomically in
+ * Fast order submission path: validate product/SKU snapshots, reserve SKU stock atomically in
  * Redis, publish a create-order message to RabbitMQ and return immediately. Persistence happens in
  * {@link OrderPersistenceService} via {@code OrderCreateConsumer}.
  */
@@ -56,6 +59,7 @@ public class OrderSubmissionService {
     private static final String STATUS_CREATING = "CREATING";
 
     private final ProductMapper productMapper;
+    private final ProductSkuService skuService;
     private final OrderQueryService orderQueryService;
     private final StockService stockService;
     private final OrderSubmissionTracker submissionTracker;
@@ -65,12 +69,14 @@ public class OrderSubmissionService {
     private final CouponService couponService;
     private final SeckillService seckillService;
 
-    public OrderSubmissionService(ProductMapper productMapper, OrderQueryService orderQueryService,
-                                  StockService stockService, OrderSubmissionTracker submissionTracker,
+    public OrderSubmissionService(ProductMapper productMapper, ProductSkuService skuService,
+                                  OrderQueryService orderQueryService, StockService stockService,
+                                  OrderSubmissionTracker submissionTracker,
                                   OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry,
                                   ShopMapper shopMapper, CouponService couponService,
                                   SeckillService seckillService) {
         this.productMapper = productMapper;
+        this.skuService = skuService;
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
         this.submissionTracker = submissionTracker;
@@ -83,7 +89,6 @@ public class OrderSubmissionService {
 
     public CreateOrderResponse submit(Long userId, CreateOrderRequest request, String rawIdempotencyKey) {
         String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
-        TreeMap<Long, Integer> quantities = collectQuantities(request.items());
         String orderNo = generateNo("FM");
         String token = UUID.randomUUID().toString();
 
@@ -107,22 +112,24 @@ public class OrderSubmissionService {
         SeckillService.SeckillReservation seckillUsage = null;
         try {
             SeckillActivity seckillActivity = null;
-            Long seckillProductId = null;
+            Long seckillSkuId = null;
             BigDecimal seckillPrice = null;
             int seckillQuantity = 0;
+
+            List<RequestedLine> lines = resolveLines(userId, request.items());
             if (request.seckillId() != null) {
-                if (quantities.size() != 1) {
+                if (lines.size() != 1) {
                     throw new BusinessException(ErrorCode.BAD_REQUEST,
                             "秒杀订单一次只能购买一件秒杀商品，请重新选择");
                 }
-                Map.Entry<Long, Integer> entry = quantities.firstEntry();
+                RequestedLine line = lines.get(0);
                 seckillActivity = seckillService.requireActiveForSubmit(
-                        request.seckillId(), entry.getKey(), entry.getValue());
-                seckillProductId = entry.getKey();
+                        request.seckillId(), line.product().getId(), line.sku().getId(), line.quantity());
+                seckillSkuId = line.sku().getId();
                 seckillPrice = seckillActivity.getSeckillPrice();
-                seckillQuantity = entry.getValue();
+                seckillQuantity = line.quantity();
             }
-            OrderSnapshot snapshot = buildSnapshot(userId, quantities, seckillProductId, seckillPrice);
+            OrderSnapshot snapshot = buildSnapshot(lines, seckillSkuId, seckillPrice);
             BigDecimal originalAmount = snapshot.totalAmount();
             if (seckillActivity != null) {
                 seckillUsage = seckillService.reserveForOrder(userId, seckillActivity, seckillQuantity, orderNo);
@@ -136,13 +143,13 @@ public class OrderSubmissionService {
                     .max(ZERO_AMOUNT)
                     .setScale(2, RoundingMode.HALF_UP);
             submissionTracker.initSubmission(orderNo, userId);
-            ReserveOutcome outcome = stockService.reserve(quantities);
+            ReserveOutcome outcome = stockService.reserve(snapshot.quantities());
             if (outcome.status() == ReserveOutcome.Status.INSUFFICIENT) {
-                String productName = snapshot.productNames()
-                        .getOrDefault(outcome.failedProductId(), null);
-                String message = productName == null
+                String displayName = snapshot.displayNames()
+                        .getOrDefault(outcome.failedSkuId(), null);
+                String message = displayName == null
                         ? "部分商品库存不足，请调整购买数量后再试"
-                        : "「" + productName + "」库存不足，请调整购买数量后再试";
+                        : "「" + displayName + "」库存不足，请调整购买数量后再试";
                 throw new BusinessException(ErrorCode.CONFLICT, message);
             }
             if (outcome.status() == ReserveOutcome.Status.UNAVAILABLE) {
@@ -168,7 +175,7 @@ public class OrderSubmissionService {
             try {
                 orderCreatePublisher.publish(message);
             } catch (RuntimeException ex) {
-                stockService.compensate(quantities);
+                stockService.compensate(snapshot.quantities());
                 log.error("Failed to publish order create message, orderNo={}: {}", orderNo, ex.getMessage());
                 throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "下单服务繁忙，请稍后重试");
             }
@@ -237,41 +244,66 @@ public class OrderSubmissionService {
         return new CreateOrderResponse(view.id(), view.orderNo(), view.status());
     }
 
-    private OrderSnapshot buildSnapshot(Long userId, TreeMap<Long, Integer> quantities,
-                                        Long seckillProductId, BigDecimal seckillPrice) {
-        Map<Long, Product> products = productMapper.selectByIds(quantities.keySet()).stream()
+    private List<RequestedLine> resolveLines(Long userId, List<OrderItemRequest> requestItems) {
+        Set<Long> productIds = requestItems.stream()
+                .map(OrderItemRequest::productId)
+                .collect(Collectors.toSet());
+        Map<Long, Product> products = productMapper.selectByIds(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
         assertNotOwnProducts(userId, products);
-        List<OrderCreateItem> items = new ArrayList<>();
-        Map<Long, String> productNames = new HashMap<>();
-        BigDecimal totalAmount = ZERO_AMOUNT;
-        for (Map.Entry<Long, Integer> entry : quantities.entrySet()) {
-            Long productId = entry.getKey();
-            int quantity = entry.getValue();
-            Product product = products.get(productId);
+        Map<Long, RequestedLine> linesBySku = new LinkedHashMap<>();
+        for (OrderItemRequest item : requestItems) {
+            Product product = products.get(item.productId());
             if (product == null) {
                 throw new BusinessException(ErrorCode.NOT_FOUND, "商品信息已更新，请刷新后重试");
             }
             if (!ProductStatus.ON_SALE.name().equals(product.getStatus())) {
                 throw new BusinessException(ErrorCode.CONFLICT, "「" + product.getName() + "」已下架，请选择其他商品");
             }
-            BigDecimal unitPrice = productId.equals(seckillProductId) && seckillPrice != null
+            ProductSku sku = skuService.resolveSku(product.getId(), item.skuId());
+            if (linesBySku.putIfAbsent(sku.getId(), new RequestedLine(product, sku, item.quantity())) != null) {
+                String message = item.skuId() == null
+                        ? "同一商品请合并购买数量后再下单"
+                        : "同一商品规格请合并购买数量后再下单";
+                throw new BusinessException(ErrorCode.BAD_REQUEST, message);
+            }
+        }
+        return new ArrayList<>(linesBySku.values());
+    }
+
+    private OrderSnapshot buildSnapshot(List<RequestedLine> lines, Long seckillSkuId, BigDecimal seckillPrice) {
+        List<OrderCreateItem> items = new ArrayList<>();
+        Map<Long, String> displayNames = new HashMap<>();
+        TreeMap<Long, Integer> quantities = new TreeMap<>();
+        BigDecimal totalAmount = ZERO_AMOUNT;
+        for (RequestedLine line : lines) {
+            Product product = line.product();
+            ProductSku sku = line.sku();
+            int quantity = line.quantity();
+            BigDecimal unitPrice = sku.getId().equals(seckillSkuId) && seckillPrice != null
                     ? seckillPrice
-                    : product.getPrice();
+                    : sku.getPrice();
             BigDecimal subtotal = unitPrice
                     .multiply(BigDecimal.valueOf(quantity))
                     .setScale(2, RoundingMode.HALF_UP);
             totalAmount = totalAmount.add(subtotal);
+            String imageUrl = sku.getImageUrl() != null && !sku.getImageUrl().isBlank()
+                    ? sku.getImageUrl()
+                    : (product.getImageUrl() == null ? "" : product.getImageUrl());
+            String skuName = sku.getSpecSummary() == null ? "" : sku.getSpecSummary();
             items.add(new OrderCreateItem(
-                    productId,
+                    product.getId(),
+                    sku.getId(),
                     product.getName(),
-                    product.getImageUrl() == null ? "" : product.getImageUrl(),
+                    skuName,
+                    imageUrl,
                     unitPrice,
                     quantity,
                     subtotal));
-            productNames.put(productId, product.getName());
+            displayNames.put(sku.getId(), skuService.displayName(product.getName(), sku));
+            quantities.put(sku.getId(), quantity);
         }
-        return new OrderSnapshot(items, productNames, totalAmount);
+        return new OrderSnapshot(items, displayNames, quantities, totalAmount);
     }
 
     private void assertNotOwnProducts(Long userId, Map<Long, Product> products) {
@@ -288,16 +320,6 @@ public class OrderSubmissionService {
         if (ownsProduct) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "不能购买自己店铺的商品，请移除后再下单");
         }
-    }
-
-    private static TreeMap<Long, Integer> collectQuantities(List<OrderItemRequest> items) {
-        TreeMap<Long, Integer> quantities = new TreeMap<>();
-        for (OrderItemRequest item : items) {
-            if (quantities.putIfAbsent(item.productId(), item.quantity()) != null) {
-                throw new BusinessException(ErrorCode.BAD_REQUEST, "同一商品请合并购买数量后再下单");
-            }
-        }
-        return quantities;
     }
 
     private static String normalizeIdempotencyKey(String raw) {
@@ -335,7 +357,10 @@ public class OrderSubmissionService {
                 + String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
     }
 
-    private record OrderSnapshot(List<OrderCreateItem> items, Map<Long, String> productNames,
-                                 BigDecimal totalAmount) {
+    private record RequestedLine(Product product, ProductSku sku, int quantity) {
+    }
+
+    private record OrderSnapshot(List<OrderCreateItem> items, Map<Long, String> displayNames,
+                                 TreeMap<Long, Integer> quantities, BigDecimal totalAmount) {
     }
 }

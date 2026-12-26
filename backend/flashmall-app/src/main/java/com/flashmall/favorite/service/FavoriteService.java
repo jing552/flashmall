@@ -14,7 +14,7 @@ import com.flashmall.product.entity.Product;
 import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.CategoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
-import com.flashmall.product.service.StockService;
+import com.flashmall.product.service.ProductSkuService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,14 +32,14 @@ public class FavoriteService {
     private final ProductFavoriteMapper favoriteMapper;
     private final ProductMapper productMapper;
     private final CategoryMapper categoryMapper;
-    private final StockService stockService;
+    private final ProductSkuService skuService;
 
     public FavoriteService(ProductFavoriteMapper favoriteMapper, ProductMapper productMapper,
-                           CategoryMapper categoryMapper, StockService stockService) {
+                           CategoryMapper categoryMapper, ProductSkuService skuService) {
         this.favoriteMapper = favoriteMapper;
         this.productMapper = productMapper;
         this.categoryMapper = categoryMapper;
-        this.stockService = stockService;
+        this.skuService = skuService;
     }
 
     public PageResult<FavoriteView> page(Long userId, long page, long size) {
@@ -54,7 +54,7 @@ public class FavoriteService {
         List<Long> productIds = result.getRecords().stream().map(ProductFavorite::getProductId).distinct().toList();
         Map<Long, Product> products = productMapper.selectByIds(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
-        Map<Long, Integer> stocks = stockService.currentStocks(productIds);
+        Map<Long, Integer> stocks = skuService.currentProductStocks(productIds);
         Set<Long> categoryIds = products.values().stream().map(Product::getCategoryId).collect(Collectors.toSet());
         Map<Long, String> categoryNames = categoryIds.isEmpty()
                 ? Map.of()

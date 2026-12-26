@@ -191,10 +191,13 @@ async function handleReorder(order: OrderView) {
   try {
     for (const item of order.items) {
       try {
-        await cart.addItem(item.productId, item.quantity)
+        await cart.addItem(item.productId, item.quantity, item.skuId)
         added += 1
       } catch {
-        failedNames.push(item.productName)
+        const label = item.skuName && item.skuName !== '默认规格'
+          ? `${item.productName}（${item.skuName}）`
+          : item.productName
+        failedNames.push(label)
       }
     }
     if (added === 0) {
@@ -294,6 +297,9 @@ async function handleReviewed() {
                 >
                   {{ item.productName }}
                 </router-link>
+                <span v-if="item.skuName && item.skuName !== '默认规格'" class="order-item-sku">
+                  规格：{{ item.skuName }}
+                </span>
                 <span class="order-item-meta">{{ formatMoney(item.unitPrice) }} × {{ item.quantity }}</span>
               </div>
               <div class="order-item-side">
@@ -511,6 +517,13 @@ async function handleReviewed() {
 
 .order-item-name:hover {
   color: #f4511e;
+}
+
+.order-item-sku {
+  color: #c2410c;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
 }
 
 .order-item-meta {

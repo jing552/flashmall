@@ -13,7 +13,7 @@ import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
 import { formatDateTime, formatMoney } from '../utils/format'
-import type { CouponView, Product, ProductReviewsView, SeckillActivityView } from '../types'
+import type { CouponView, Product, ProductReviewsView, ProductSku, SeckillActivityView, SkuSpec } from '../types'
 
 const REVIEW_PAGE_SIZE = 5
 
@@ -32,7 +32,9 @@ const adding = ref(false)
 const favorited = ref(false)
 const favoriteLoading = ref(false)
 const contacting = ref(false)
-const seckillActivity = ref<SeckillActivityView | null>(null)
+const selectedSkuId = ref<number | null>(null)
+const selectedSpecs = ref<Record<string, string>>({})
+const productSeckillActivities = ref<SeckillActivityView[]>([])
 const campaignCoupons = ref<CouponView[]>([])
 
 const reviews = ref<ProductReviewsView | null>(null)
@@ -41,20 +43,58 @@ const reviewsLoading = ref(false)
 const reviewsError = ref('')
 let reviewSeq = 0
 
-const maxQuantity = computed(() => Math.min(Math.max(product.value?.stock ?? 1, 1), 9999))
+const activeSkus = computed<ProductSku[]>(() =>
+  (product.value?.skus ?? []).filter((sku) => sku.enabled),
+)
+const selectedSku = computed<ProductSku | null>(() => {
+  if (activeSkus.value.length === 0) return null
+  return activeSkus.value.find((sku) => sku.id === selectedSkuId.value) ?? activeSkus.value[0]
+})
+const specGroups = computed<Array<{ name: string; values: string[] }>>(() => {
+  const groups: Array<{ name: string; values: string[] }> = []
+  const index = new Map<string, number>()
+  for (const sku of activeSkus.value) {
+    for (const spec of sku.specs ?? []) {
+      let groupIndex = index.get(spec.name)
+      if (groupIndex === undefined) {
+        groupIndex = groups.length
+        index.set(spec.name, groupIndex)
+        groups.push({ name: spec.name, values: [] })
+      }
+      if (!groups[groupIndex].values.includes(spec.value)) {
+        groups[groupIndex].values.push(spec.value)
+      }
+    }
+  }
+  return groups
+})
+const displayImage = computed(() => selectedSku.value?.imageUrl || product.value?.imageUrl || '')
+const currentPrice = computed(() => selectedSku.value?.price ?? product.value?.price ?? 0)
+const selectedSkuStock = computed(() => selectedSku.value?.stock ?? 0)
+const maxQuantity = computed(() => Math.min(Math.max(selectedSkuStock.value, 1), 9999))
 const isOwnShopProduct = computed(
   () => Boolean(product.value && auth.user?.shopId && product.value.shopId === auth.user.shopId),
 )
 const canBuy = computed(
   () =>
-    Boolean(product.value) &&
+    Boolean(product.value && selectedSku.value) &&
     !auth.isAdmin &&
     !isOwnShopProduct.value &&
-    (product.value?.stock ?? 0) > 0 &&
+    selectedSkuStock.value > 0 &&
     quantity.value >= 1 &&
-    quantity.value <= (product.value?.stock ?? 0),
+    quantity.value <= selectedSkuStock.value,
 )
+const selectedSkuLabel = computed(() => {
+  const sku = selectedSku.value
+  return sku && sku.specSummary && sku.specSummary !== '默认规格' ? `（${sku.specSummary}）` : ''
+})
 const averageRating = computed(() => Number(reviews.value?.averageRating ?? 0))
+
+const seckillActivity = computed<SeckillActivityView | null>(() => {
+  const sku = selectedSku.value
+  if (!sku) return null
+  return productSeckillActivities.value.find((activity) => activity.skuId === sku.id) ?? null
+})
 
 const couponSummary = computed(() =>
   campaignCoupons.value
@@ -99,6 +139,60 @@ const seckillActionDisabled = computed(
       (seckillActivity.value?.status === 'RUNNING' && auth.isLoggedIn && !auth.isBuyer)),
 )
 
+function specsToRecord(specs?: SkuSpec[]): Record<string, string> {
+  const record: Record<string, string> = {}
+  for (const spec of specs ?? []) record[spec.name] = spec.value
+  return record
+}
+
+function initializeSelection(data: Product) {
+  const skus = (data.skus ?? []).filter((sku) => sku.enabled)
+  const preferred = skus.find((sku) => sku.id === selectedSkuId.value) ?? skus[0]
+  selectedSkuId.value = preferred?.id ?? null
+  selectedSpecs.value = specsToRecord(preferred?.specs)
+  quantity.value = 1
+}
+
+function chooseSpec(name: string, value: string) {
+  const candidates = activeSkus.value.filter((sku) =>
+    (sku.specs ?? []).some((spec) => spec.name === name && spec.value === value),
+  )
+  if (candidates.length === 0) return
+  const exact = candidates.find((sku) =>
+    specGroups.value.every((group) =>
+      (sku.specs ?? []).some(
+        (spec) => spec.name === group.name && spec.value === selectedSpecs.value[group.name],
+      ),
+    ),
+  )
+  const otherValues = specGroups.value
+    .filter((group) => group.name !== name)
+    .map((group) => selectedSpecs.value[group.name])
+    .filter(Boolean)
+  const target =
+    exact ??
+    [...candidates].sort((left, right) => {
+      const score = (sku: ProductSku) =>
+        (sku.specs ?? []).filter(
+          (spec) => spec.name !== name && otherValues.includes(spec.value),
+        ).length
+      return score(right) - score(left) || (right.stock > 0 ? 1 : 0) - (left.stock > 0 ? 1 : 0)
+    })[0]
+  selectedSkuId.value = target.id
+  selectedSpecs.value = specsToRecord(target.specs)
+  quantity.value = 1
+}
+
+function isSpecActive(name: string, value: string): boolean {
+  return selectedSpecs.value[name] === value
+}
+
+function isSpecAvailable(name: string, value: string): boolean {
+  return activeSkus.value.some((sku) =>
+    (sku.specs ?? []).some((spec) => spec.name === name && spec.value === value),
+  )
+}
+
 async function loadPromotions(id: number) {
   const [seckillResult, couponResult] = await Promise.allSettled([
     listSeckillActivitiesApi(),
@@ -107,15 +201,14 @@ async function loadPromotions(id: number) {
   if (productId.value !== id) return
   if (seckillResult.status === 'fulfilled') {
     const phaseRank: Record<string, number> = { RUNNING: 0, UPCOMING: 1, SOLD_OUT: 2, ENDED: 3 }
-    const matches = seckillResult.value
+    productSeckillActivities.value = seckillResult.value
       .filter((activity) => activity.productId === id)
       .sort(
         (left, right) =>
           (phaseRank[left.status] ?? 9) - (phaseRank[right.status] ?? 9),
       )
-    seckillActivity.value = matches[0] ?? null
   } else {
-    seckillActivity.value = null
+    productSeckillActivities.value = []
   }
   campaignCoupons.value = couponResult.status === 'fulfilled' ? couponResult.value : []
 }
@@ -126,7 +219,11 @@ function goSeckill() {
   if (activity.status === 'RUNNING') {
     void router.push({
       name: 'checkout',
-      query: { seckillId: String(activity.id), quantity: '1' },
+      query: {
+        seckillId: String(activity.id),
+        skuId: String(activity.skuId),
+        quantity: '1',
+      },
     })
     return
   }
@@ -157,7 +254,9 @@ async function loadProduct() {
   notFound.value = false
   product.value = null
   favorited.value = false
-  seckillActivity.value = null
+  selectedSkuId.value = null
+  selectedSpecs.value = {}
+  productSeckillActivities.value = []
   campaignCoupons.value = []
   reviews.value = null
   reviewPage.value = 1
@@ -173,7 +272,7 @@ async function loadProduct() {
     const data = await getProductApi(id)
     if (productId.value !== id) return
     product.value = data
-    quantity.value = 1
+    initializeSelection(data)
     void loadPromotions(id)
     void loadFavoriteStatus(id)
     void loadReviews(1)
@@ -240,7 +339,7 @@ async function toggleFavorite() {
 }
 
 async function addToCart() {
-  if (!product.value || adding.value) return
+  if (!product.value || !selectedSku.value || adding.value) return
   if (auth.isAdmin) {
     ElMessage.info('管理员账号仅支持浏览商品')
     return
@@ -251,13 +350,15 @@ async function addToCart() {
     return
   }
   if (!canBuy.value) {
-    ElMessage.warning('当前购买数量较多，请减少后再试')
+    ElMessage.warning(
+      selectedSkuStock.value <= 0 ? '当前规格已售罄，请选择其他规格' : '当前购买数量较多，请减少后再试',
+    )
     return
   }
   adding.value = true
   try {
-    await cart.addItem(product.value.id, quantity.value)
-    ElMessage.success(`已将 ${quantity.value} 件「${product.value.name}」加入购物车`)
+    await cart.addItem(product.value.id, quantity.value, selectedSku.value.id)
+    ElMessage.success(`已将 ${quantity.value} 件「${product.value.name}${selectedSkuLabel.value}」加入购物车`)
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '加入购物车失败，请稍后重试'))
     if (error instanceof ApiError && error.status === 409) {
@@ -269,7 +370,7 @@ async function addToCart() {
 }
 
 function buyNow() {
-  if (!product.value) return
+  if (!product.value || !selectedSku.value) return
   if (auth.isAdmin) {
     ElMessage.info('管理员账号仅支持浏览商品')
     return
@@ -280,12 +381,18 @@ function buyNow() {
     return
   }
   if (!canBuy.value) {
-    ElMessage.warning('当前购买数量较多，请减少后再试')
+    ElMessage.warning(
+      selectedSkuStock.value <= 0 ? '当前规格已售罄，请选择其他规格' : '当前购买数量较多，请减少后再试',
+    )
     return
   }
   void router.push({
     name: 'checkout',
-    query: { productId: String(product.value.id), quantity: String(quantity.value) },
+    query: {
+      productId: String(product.value.id),
+      skuId: String(selectedSku.value.id),
+      quantity: String(quantity.value),
+    },
   })
 }
 
@@ -342,7 +449,7 @@ async function contactSeller() {
     <template v-else>
       <section class="fm-card detail-card">
         <div class="detail-image">
-          <ProductImage :src="product.imageUrl" :alt="product.name" />
+          <ProductImage :src="displayImage" :alt="product.name" />
         </div>
 
         <div class="detail-info">
@@ -354,9 +461,10 @@ async function contactSeller() {
           <p class="detail-desc">{{ product.description || '暂无商品描述' }}</p>
 
           <div class="detail-price-box">
-            <div class="detail-price">{{ formatMoney(product.price) }}</div>
-            <span v-if="product.stock > 0" class="stock-ok">有货</span>
+            <div class="detail-price">{{ formatMoney(currentPrice) }}</div>
+            <span v-if="selectedSkuStock > 0" class="stock-ok">有货</span>
             <span v-else class="stock-empty">暂时缺货</span>
+            <span v-if="activeSkus.length > 1" class="sku-count">{{ activeSkus.length }} 个规格可选</span>
             <span class="sales-count">已售 {{ product.salesCount ?? 0 }} 件</span>
           </div>
 
@@ -366,7 +474,7 @@ async function contactSeller() {
               <div class="promo-info">
                 <div class="promo-price-row">
                   <strong>{{ formatMoney(seckillActivity.seckillPrice) }}</strong>
-                  <span class="promo-origin">{{ formatMoney(product.price) }}</span>
+                  <span class="promo-origin">{{ formatMoney(currentPrice) }}</span>
                   <span class="promo-state">{{ seckillStateLabel }}</span>
                 </div>
                 <span class="promo-desc">
@@ -403,16 +511,44 @@ async function contactSeller() {
           </div>
 
           <template v-else>
+            <div v-if="specGroups.length > 0" class="spec-selector">
+              <div v-for="group in specGroups" :key="group.name" class="spec-group">
+                <span class="spec-label">{{ group.name }}</span>
+                <div class="spec-options">
+                  <button
+                    v-for="value in group.values"
+                    :key="value"
+                    type="button"
+                    class="spec-option"
+                    :class="{
+                      active: isSpecActive(group.name, value),
+                      unavailable: !isSpecAvailable(group.name, value),
+                    }"
+                    :disabled="!isSpecAvailable(group.name, value)"
+                    @click="chooseSpec(group.name, value)"
+                  >
+                    {{ value }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <div class="detail-buy-row">
               <span class="buy-label">购买数量</span>
               <el-input-number
                 v-model="quantity"
                 :min="1"
                 :max="maxQuantity"
-                :disabled="isOwnShopProduct || product.stock <= 0 || adding"
+                :disabled="isOwnShopProduct || selectedSkuStock <= 0 || adding"
               />
               <span v-if="isOwnShopProduct" class="buy-limit own-shop-hint">
                 这是你店铺的商品，暂不支持购买
+              </span>
+              <span v-else-if="!selectedSku" class="buy-limit own-shop-hint">
+                当前商品暂无可选规格
+              </span>
+              <span v-else-if="selectedSkuStock <= 0" class="buy-limit own-shop-hint">
+                当前规格暂时缺货，请选择其他规格
               </span>
               <span v-else class="buy-limit">数量有限，售完即止</span>
             </div>
@@ -423,7 +559,7 @@ async function contactSeller() {
                 round
                 class="action-btn"
                 :loading="adding"
-                :disabled="!canBuy || product.stock <= 0"
+                :disabled="!canBuy || selectedSkuStock <= 0"
                 @click="addToCart"
               >
                 加入购物车
@@ -433,7 +569,7 @@ async function contactSeller() {
                 size="large"
                 round
                 class="action-btn"
-                :disabled="!canBuy || product.stock <= 0"
+                :disabled="!canBuy || selectedSkuStock <= 0"
                 @click="buyNow"
               >
                 立即购买
@@ -655,6 +791,83 @@ async function contactSeller() {
   color: #8a6a58;
   font-size: 13px;
   font-weight: 600;
+}
+
+.sku-count {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #c2410c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.spec-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid #f3e5dc;
+  border-radius: 14px;
+  background: #fffdfb;
+}
+
+.spec-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.spec-label {
+  flex: 0 0 64px;
+  padding-top: 6px;
+  color: #7c6c62;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.spec-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.spec-option {
+  padding: 6px 14px;
+  border: 1px solid #eadbd1;
+  border-radius: 999px;
+  background: #fff;
+  color: #5c4a40;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  word-break: break-word;
+}
+
+.spec-option:hover:not(:disabled) {
+  border-color: #f6a37f;
+  color: #d9431a;
+}
+
+.spec-option.active {
+  border-color: #f4511e;
+  background: #fff1e8;
+  color: #d9431a;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px #f4511e;
+}
+
+.spec-option.unavailable {
+  color: #c2b7af;
+  background: #f8f5f2;
+  border-style: dashed;
+  cursor: not-allowed;
 }
 
 .detail-buy-row {

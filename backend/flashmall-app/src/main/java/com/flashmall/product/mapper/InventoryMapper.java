@@ -16,4 +16,9 @@ public interface InventoryMapper extends BaseMapper<Inventory> {
     @Update("UPDATE inventory SET stock = stock + #{quantity}, updated_at = CURRENT_TIMESTAMP(3) "
             + "WHERE product_id = #{productId}")
     int restoreStock(@Param("productId") Long productId, @Param("quantity") int quantity);
+
+    @Update("UPDATE inventory SET stock = (SELECT COALESCE(SUM(s.stock), 0) FROM product_skus s "
+            + "WHERE s.product_id = #{productId} AND s.enabled = 1), "
+            + "updated_at = CURRENT_TIMESTAMP(3) WHERE product_id = #{productId}")
+    int syncStockFromSkus(@Param("productId") Long productId);
 }

@@ -14,17 +14,20 @@ import com.flashmall.order.mapper.OrderMapper;
 import com.flashmall.order.mq.OrderCreateItem;
 import com.flashmall.order.mq.OrderCreateMessage;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
-import com.flashmall.product.mapper.InventoryMapper;
+import com.flashmall.product.mapper.ProductSkuMapper;
+import com.flashmall.product.service.ProductSkuService;
 import com.flashmall.seckill.service.SeckillService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Persists orders consumed from the order-create queue. Redis stock has already been reserved by
- * the submission API; database conditional updates remain the final anti-oversell backstop.
+ * the submission API; database conditional updates on SKU rows remain the final anti-oversell backstop.
  */
 @Service
 public class OrderPersistenceService {
@@ -32,19 +35,21 @@ public class OrderPersistenceService {
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final CartItemMapper cartItemMapper;
-    private final InventoryMapper inventoryMapper;
+    private final ProductSkuMapper skuMapper;
+    private final ProductSkuService skuService;
     private final OrderTimeoutPublisher orderTimeoutPublisher;
     private final CouponService couponService;
     private final SeckillService seckillService;
 
     public OrderPersistenceService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                                   CartItemMapper cartItemMapper, InventoryMapper inventoryMapper,
-                                   OrderTimeoutPublisher orderTimeoutPublisher, CouponService couponService,
-                                   SeckillService seckillService) {
+                                   CartItemMapper cartItemMapper, ProductSkuMapper skuMapper,
+                                   ProductSkuService skuService, OrderTimeoutPublisher orderTimeoutPublisher,
+                                   CouponService couponService, SeckillService seckillService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.cartItemMapper = cartItemMapper;
-        this.inventoryMapper = inventoryMapper;
+        this.skuMapper = skuMapper;
+        this.skuService = skuService;
         this.orderTimeoutPublisher = orderTimeoutPublisher;
         this.couponService = couponService;
         this.seckillService = seckillService;
@@ -77,30 +82,41 @@ public class OrderPersistenceService {
             seckillService.attachOrder(message.orderNo(), order.getId());
         }
 
-        List<Long> productIds = new ArrayList<>();
+        Set<Long> skuIds = new LinkedHashSet<>();
+        Set<Long> productIds = new LinkedHashSet<>();
         for (OrderCreateItem itemMessage : message.items()) {
-            int deducted = inventoryMapper.deductStock(itemMessage.productId(), itemMessage.quantity());
+            int deducted = skuMapper.deductStock(itemMessage.skuId(), itemMessage.quantity());
             if (deducted == 0) {
+                String displayName = itemMessage.skuName() == null || itemMessage.skuName().isBlank()
+                        || "默认规格".equals(itemMessage.skuName())
+                        ? itemMessage.productName()
+                        : itemMessage.productName() + "（" + itemMessage.skuName() + "）";
                 throw new BusinessException(ErrorCode.CONFLICT,
-                        "「" + itemMessage.productName() + "」库存不足，请调整购买数量后再试");
+                        "「" + displayName + "」库存不足，请调整购买数量后再试");
             }
             OrderItem item = new OrderItem();
             item.setOrderId(order.getId());
             item.setProductId(itemMessage.productId());
+            item.setSkuId(itemMessage.skuId());
             item.setProductName(itemMessage.productName());
+            item.setSkuName(itemMessage.skuName() == null ? "" : itemMessage.skuName());
             item.setImageUrl(itemMessage.imageUrl() == null ? "" : itemMessage.imageUrl());
             item.setUnitPrice(itemMessage.unitPrice());
             item.setQuantity(itemMessage.quantity());
             item.setSubtotal(itemMessage.subtotal());
             item.setCreatedAt(createdAt);
             orderItemMapper.insert(item);
+            skuIds.add(itemMessage.skuId());
             productIds.add(itemMessage.productId());
         }
+        for (Long productId : productIds) {
+            skuService.syncInventory(productId);
+        }
 
-        if (!productIds.isEmpty() && message.seckillActivityId() == null) {
+        if (!skuIds.isEmpty() && message.seckillActivityId() == null) {
             cartItemMapper.delete(Wrappers.<CartItem>lambdaQuery()
                     .eq(CartItem::getUserId, message.userId())
-                    .in(CartItem::getProductId, productIds));
+                    .in(CartItem::getSkuId, new ArrayList<>(skuIds)));
         }
         orderTimeoutPublisher.publishAfterCommit(order.getId());
         return order;

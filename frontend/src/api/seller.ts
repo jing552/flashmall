@@ -1,4 +1,4 @@
-import type { AdminReview, InventoryView, PageResult, Product } from '../types'
+import type { AdminReview, InventoryView, PageResult, Product, SkuStockView } from '../types'
 import type { ProductCreatePayload, ProductUpdatePayload } from './admin'
 import { apiRequest } from './http'
 
@@ -27,6 +27,10 @@ export function sellerCreateProductApi(data: ProductCreatePayload): Promise<Prod
   return apiRequest<Product>({ url: '/seller/products', method: 'post', data })
 }
 
+export function sellerGetProductApi(id: number): Promise<Product> {
+  return apiRequest<Product>({ url: `/seller/products/${id}`, method: 'get' })
+}
+
 export function sellerUpdateProductApi(id: number, data: ProductUpdatePayload): Promise<Product> {
   return apiRequest<Product>({ url: `/seller/products/${id}`, method: 'put', data })
 }
@@ -49,6 +53,18 @@ export function sellerGetInventoryApi(id: number): Promise<InventoryView> {
 export function sellerUpdateInventoryApi(id: number, stock: number): Promise<InventoryView> {
   return apiRequest<InventoryView>({
     url: `/seller/products/${id}/inventory`,
+    method: 'put',
+    data: { stock },
+  })
+}
+
+export function sellerUpdateSkuInventoryApi(
+  productId: number,
+  skuId: number,
+  stock: number,
+): Promise<SkuStockView> {
+  return apiRequest<SkuStockView>({
+    url: `/seller/products/${productId}/skus/${skuId}/inventory`,
     method: 'put',
     data: { stock },
   })

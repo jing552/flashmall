@@ -12,6 +12,7 @@ public class CartItem {
     private Long id;
     private Long userId;
     private Long productId;
+    private Long skuId;
     private Integer quantity;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -38,6 +39,14 @@ public class CartItem {
 
     public void setProductId(Long productId) {
         this.productId = productId;
+    }
+
+    public Long getSkuId() {
+        return skuId;
+    }
+
+    public void setSkuId(Long skuId) {
+        this.skuId = skuId;
     }
 
     public Integer getQuantity() {

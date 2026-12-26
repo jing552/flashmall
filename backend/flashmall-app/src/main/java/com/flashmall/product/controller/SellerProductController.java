@@ -6,9 +6,11 @@ import com.flashmall.product.dto.InventoryUpdateRequest;
 import com.flashmall.product.dto.ProductCreateRequest;
 import com.flashmall.product.dto.ProductStatusRequest;
 import com.flashmall.product.dto.ProductUpdateRequest;
+import com.flashmall.product.dto.SkuStockRequest;
 import com.flashmall.product.service.ProductService;
 import com.flashmall.product.vo.InventoryView;
 import com.flashmall.product.vo.ProductView;
+import com.flashmall.product.vo.SkuStockView;
 import com.flashmall.shop.service.ShopService;
 import com.flashmall.user.security.AuthenticatedUser;
 import jakarta.validation.Valid;
@@ -95,5 +97,13 @@ public class SellerProductController {
                                                       @Valid @RequestBody InventoryUpdateRequest request) {
         Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
         return ApiResponse.ok(productService.updateInventoryForShop(shopId, id, request));
+    }
+
+    @PutMapping("/{id}/skus/{skuId}/inventory")
+    public ApiResponse<SkuStockView> updateSkuInventory(@AuthenticationPrincipal AuthenticatedUser currentUser,
+                                                        @PathVariable Long id, @PathVariable Long skuId,
+                                                        @Valid @RequestBody SkuStockRequest request) {
+        Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
+        return ApiResponse.ok(productService.updateSkuStockForShop(shopId, id, skuId, request));
     }
 }

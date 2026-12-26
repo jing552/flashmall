@@ -158,7 +158,9 @@ public class OrderQueryService {
                                 .map(item -> new OrderItemView(
                                         item.getId(),
                                         item.getProductId(),
+                                        item.getSkuId(),
                                         item.getProductName(),
+                                        item.getSkuName() == null ? "" : item.getSkuName(),
                                         item.getImageUrl(),
                                         item.getUnitPrice(),
                                         item.getQuantity(),

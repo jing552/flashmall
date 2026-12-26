@@ -171,10 +171,13 @@ async function handleReorder() {
   try {
     for (const item of order.value.items) {
       try {
-        await cart.addItem(item.productId, item.quantity)
+        await cart.addItem(item.productId, item.quantity, item.skuId)
         added += 1
       } catch {
-        failedNames.push(item.productName)
+        const label = item.skuName && item.skuName !== '默认规格'
+          ? `${item.productName}（${item.skuName}）`
+          : item.productName
+        failedNames.push(label)
       }
     }
     if (added === 0) {
@@ -402,6 +405,9 @@ async function handleReviewed() {
             >
               {{ item.productName }}
             </router-link>
+            <span v-if="item.skuName && item.skuName !== '默认规格'" class="detail-item-sku">
+              规格：{{ item.skuName }}
+            </span>
             <span class="detail-item-meta">{{ formatMoney(item.unitPrice) }} × {{ item.quantity }}</span>
           </div>
           <div class="detail-item-side">
@@ -616,6 +622,13 @@ async function handleReviewed() {
 
 .detail-item-name:hover {
   color: #f4511e;
+}
+
+.detail-item-sku {
+  color: #c2410c;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
 }
 
 .detail-item-meta {

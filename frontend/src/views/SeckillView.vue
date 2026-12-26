@@ -228,6 +228,9 @@ onBeforeUnmount(() => {
             <button type="button" class="seckill-product-name" @click="goProduct(activity)">
               {{ activity.productName }}
             </button>
+            <span v-if="activity.skuName && activity.skuName !== '默认规格'" class="seckill-sku-name">
+              规格：{{ activity.skuName }}
+            </span>
             <p v-if="activity.description" class="seckill-desc">{{ activity.description }}</p>
 
             <div class="price-row">
@@ -534,6 +537,17 @@ onBeforeUnmount(() => {
 
 .seckill-product-name:hover {
   color: #e53935;
+}
+
+.seckill-sku-name {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff1e8;
+  color: #c2410c;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 .seckill-desc {

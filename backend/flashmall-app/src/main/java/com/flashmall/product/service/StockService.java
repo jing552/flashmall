@@ -1,7 +1,7 @@
 package com.flashmall.product.service;
 
-import com.flashmall.product.entity.Inventory;
-import com.flashmall.product.mapper.InventoryMapper;
+import com.flashmall.product.entity.ProductSku;
+import com.flashmall.product.mapper.ProductSkuMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -20,7 +20,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Redis stock counters backed by the inventory table.
+ * Redis stock counters keyed by SKU id, backed by {@code product_skus.stock}.
  *
  * <p>Writes reserve stock atomically with a Lua script before the order message is published;
  * database conditional updates remain the final anti-oversell backstop.
@@ -29,7 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class StockService {
 
     private static final Logger log = LoggerFactory.getLogger(StockService.class);
-    private static final String KEY_PREFIX = "flashmall:stock:";
+    private static final String KEY_PREFIX = "flashmall:sku:stock:";
     private static final long INSUFFICIENT_RETURN_BASE = -1000L;
 
     private static final DefaultRedisScript<Long> RESERVE_SCRIPT = new DefaultRedisScript<>("""
@@ -59,29 +59,29 @@ public class StockService {
             """, Long.class);
 
     private final StringRedisTemplate redisTemplate;
-    private final InventoryMapper inventoryMapper;
+    private final ProductSkuMapper skuMapper;
     private final MeterRegistry meterRegistry;
 
-    public StockService(StringRedisTemplate redisTemplate, InventoryMapper inventoryMapper,
+    public StockService(StringRedisTemplate redisTemplate, ProductSkuMapper skuMapper,
                         MeterRegistry meterRegistry) {
         this.redisTemplate = redisTemplate;
-        this.inventoryMapper = inventoryMapper;
+        this.skuMapper = skuMapper;
         this.meterRegistry = meterRegistry;
     }
 
-    public String key(Long productId) {
-        return KEY_PREFIX + productId;
+    public String key(Long skuId) {
+        return KEY_PREFIX + skuId;
     }
 
     /**
      * Reads current stock counters, lazily initialising missing keys from the database.
      * Falls back to database stock if Redis is unavailable so public reads stay available.
      */
-    public Map<Long, Integer> currentStocks(Collection<Long> productIds) {
-        if (productIds == null || productIds.isEmpty()) {
+    public Map<Long, Integer> currentStocks(Collection<Long> skuIds) {
+        if (skuIds == null || skuIds.isEmpty()) {
             return Map.of();
         }
-        List<Long> ids = new ArrayList<>(new LinkedHashSet<>(productIds));
+        List<Long> ids = new ArrayList<>(new LinkedHashSet<>(skuIds));
         try {
             List<String> values = redisTemplate.opsForValue().multiGet(ids.stream().map(this::key).toList());
             Map<Long, Integer> result = new HashMap<>();
@@ -115,34 +115,34 @@ public class StockService {
         }
     }
 
-    public int currentStock(Long productId) {
-        return currentStocks(List.of(productId)).getOrDefault(productId, 0);
+    public int currentStock(Long skuId) {
+        return currentStocks(List.of(skuId)).getOrDefault(skuId, 0);
     }
 
-    public void setStock(Long productId, int stock) {
+    public void setStock(Long skuId, int stock) {
         try {
-            redisTemplate.opsForValue().set(key(productId), String.valueOf(Math.max(0, stock)));
+            redisTemplate.opsForValue().set(key(skuId), String.valueOf(Math.max(0, stock)));
         } catch (RuntimeException ex) {
-            log.warn("Failed to sync stock {} to Redis: {}", productId, ex.getMessage());
+            log.warn("Failed to sync stock {} to Redis: {}", skuId, ex.getMessage());
         }
     }
 
-    public void setStockAfterCommit(Long productId, int stock) {
-        runAfterCommit(() -> setStock(productId, stock));
+    public void setStockAfterCommit(Long skuId, int stock) {
+        runAfterCommit(() -> setStock(skuId, stock));
     }
 
-    public void increaseAfterCommit(Long productId, int quantity) {
+    public void increaseAfterCommit(Long skuId, int quantity) {
         runAfterCommit(() -> {
             try {
-                increaseIfPresent(productId, quantity);
+                increaseIfPresent(skuId, quantity);
             } catch (RuntimeException ex) {
-                log.warn("Failed to restore Redis stock for product {}: {}", productId, ex.getMessage());
+                log.warn("Failed to restore Redis stock for SKU {}: {}", skuId, ex.getMessage());
             }
         });
     }
 
     /**
-     * Atomically reserves stock for all items. Keys are ordered by ascending product id.
+     * Atomically reserves stock for all SKU lines. Keys are ordered by ascending SKU id.
      */
     public ReserveOutcome reserve(NavigableMap<Long, Integer> quantities) {
         if (quantities == null || quantities.isEmpty()) {
@@ -195,7 +195,7 @@ public class StockService {
                 increaseIfPresent(entry.getKey(), entry.getValue());
                 meterRegistry.counter("flashmall.stock.compensate").increment();
             } catch (RuntimeException ex) {
-                log.error("Failed to compensate Redis stock for product {}: {}",
+                log.error("Failed to compensate Redis stock for SKU {}: {}",
                         entry.getKey(), ex.getMessage());
             }
         }
@@ -225,19 +225,19 @@ public class StockService {
         return redisTemplate.execute(RESERVE_SCRIPT, keys, args);
     }
 
-    private long increaseIfPresent(Long productId, int quantity) {
-        Long result = redisTemplate.execute(INCREASE_IF_PRESENT_SCRIPT, List.of(key(productId)),
+    private long increaseIfPresent(Long skuId, int quantity) {
+        Long result = redisTemplate.execute(INCREASE_IF_PRESENT_SCRIPT, List.of(key(skuId)),
                 String.valueOf(quantity));
         return result == null ? 0L : result;
     }
 
-    private Map<Long, Integer> loadDbStocks(Collection<Long> productIds) {
-        if (productIds.isEmpty()) {
+    private Map<Long, Integer> loadDbStocks(Collection<Long> skuIds) {
+        if (skuIds.isEmpty()) {
             return Map.of();
         }
-        return inventoryMapper.selectByIds(productIds).stream()
-                .collect(Collectors.toMap(Inventory::getProductId,
-                        inventory -> inventory.getStock() == null ? 0 : inventory.getStock(),
+        return skuMapper.selectByIds(skuIds).stream()
+                .collect(Collectors.toMap(ProductSku::getId,
+                        sku -> sku.getStock() == null ? 0 : sku.getStock(),
                         (left, right) -> left));
     }
 
@@ -267,7 +267,7 @@ public class StockService {
         }
     }
 
-    public record ReserveOutcome(Status status, Long failedProductId) {
+    public record ReserveOutcome(Status status, Long failedSkuId) {
 
         public enum Status {
             SUCCESS,
@@ -279,8 +279,8 @@ public class StockService {
             return new ReserveOutcome(Status.SUCCESS, null);
         }
 
-        public static ReserveOutcome insufficient(Long productId) {
-            return new ReserveOutcome(Status.INSUFFICIENT, productId);
+        public static ReserveOutcome insufficient(Long skuId) {
+            return new ReserveOutcome(Status.INSUFFICIENT, skuId);
         }
 
         public static ReserveOutcome unavailable() {

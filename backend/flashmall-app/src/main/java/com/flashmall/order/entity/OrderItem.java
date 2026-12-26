@@ -13,7 +13,9 @@ public class OrderItem {
     private Long id;
     private Long orderId;
     private Long productId;
+    private Long skuId;
     private String productName;
+    private String skuName;
     private String imageUrl;
     private BigDecimal unitPrice;
     private Integer quantity;
@@ -46,6 +48,22 @@ public class OrderItem {
 
     public String getProductName() {
         return productName;
+    }
+
+    public Long getSkuId() {
+        return skuId;
+    }
+
+    public void setSkuId(Long skuId) {
+        this.skuId = skuId;
+    }
+
+    public String getSkuName() {
+        return skuName;
+    }
+
+    public void setSkuName(String skuName) {
+        this.skuName = skuName;
     }
 
     public void setProductName(String productName) {

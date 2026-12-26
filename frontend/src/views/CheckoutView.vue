@@ -16,7 +16,9 @@ import type { AddressView, CheckoutCouponView, Product, SeckillActivityView } fr
 
 interface CheckoutLine {
   productId: number
+  skuId: number
   name: string
+  skuName: string
   imageUrl?: string
   price: number
   stock: number
@@ -139,8 +141,8 @@ function parsePositiveInt(value: unknown, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
 }
 
-function parseProductIds(): number[] | null {
-  const raw = route.query.productIds
+function parseSkuIds(): number[] | null {
+  const raw = route.query.skuIds
   if (typeof raw !== 'string' || !raw.trim()) return null
   const ids = raw
     .split(',')
@@ -149,13 +151,19 @@ function parseProductIds(): number[] | null {
   return ids.length > 0 ? Array.from(new Set(ids)) : null
 }
 
+function normalizeSkuName(value?: string): string {
+  return value && value !== '默认规格' ? value : ''
+}
+
 function lineSubtotal(line: CheckoutLine): number {
   return (Math.round(line.price * 100) * line.quantity) / 100
 }
 
 function buildCartLine(item: {
   productId: number
+  skuId: number
   name: string
+  skuName?: string
   imageUrl?: string
   price: number
   stock: number
@@ -164,12 +172,14 @@ function buildCartLine(item: {
   stockEnough: boolean
 }): CheckoutLine {
   let invalidReason = ''
-  if (!item.onSale) invalidReason = '商品已下架'
+  if (!item.onSale) invalidReason = '商品或规格已下架'
   else if (item.stock <= 0) invalidReason = '商品已售罄'
   else if (item.quantity > item.stock || !item.stockEnough) invalidReason = '库存不足，请减少购买数量'
   return {
     productId: item.productId,
+    skuId: item.skuId,
     name: item.name,
+    skuName: normalizeSkuName(item.skuName),
     imageUrl: item.imageUrl,
     price: item.price,
     stock: item.stock,
@@ -213,7 +223,9 @@ async function load(silent = false) {
       lines.value = [
         {
           productId: activity.productId,
+          skuId: activity.skuId,
           name: activity.productName,
+          skuName: normalizeSkuName(activity.skuName),
           imageUrl: activity.productImage,
           price: activity.seckillPrice,
           stock: quantity,
@@ -234,16 +246,27 @@ async function load(silent = false) {
         throw new Error(getErrorMessage(error, '商品信息有变化，请刷新后重试'))
       }
       const quantity = Math.min(parsePositiveInt(route.query.quantity, 1), 9999)
+      const enabledSkus = (product.skus ?? []).filter((sku) => sku.enabled)
+      const requestedSkuId = route.query.skuId === undefined ? null : Number(route.query.skuId)
+      const sku =
+        (requestedSkuId !== null && Number.isInteger(requestedSkuId)
+          ? enabledSkus.find((item) => item.id === requestedSkuId)
+          : undefined) ?? enabledSkus[0]
       let invalidReason = ''
-      if (product.stock <= 0) invalidReason = '商品已售罄'
-      else if (quantity > product.stock) invalidReason = '库存不足，请减少购买数量'
+      if (!sku) invalidReason = '商品规格已失效，请返回商品详情重新选择'
+      else if (requestedSkuId !== null && sku.id !== requestedSkuId) {
+        invalidReason = '所选规格已下架，请返回商品详情重新选择'
+      } else if (sku.stock <= 0) invalidReason = '该规格已售罄，请选择其他规格'
+      else if (quantity > sku.stock) invalidReason = '库存不足，请减少购买数量'
       lines.value = [
         {
           productId: product.id,
+          skuId: sku?.id ?? 0,
           name: product.name,
-          imageUrl: product.imageUrl,
-          price: product.price,
-          stock: product.stock,
+          skuName: normalizeSkuName(sku?.specSummary),
+          imageUrl: sku?.imageUrl || product.imageUrl,
+          price: sku?.price ?? product.price,
+          stock: sku?.stock ?? 0,
           quantity,
           valid: !invalidReason,
           invalidReason,
@@ -251,9 +274,9 @@ async function load(silent = false) {
       ]
     } else {
       await cart.fetchCart()
-      const requestedIds = parseProductIds()
+      const requestedIds = parseSkuIds()
       const selected = requestedIds
-        ? cart.items.filter((item) => requestedIds.includes(item.productId))
+        ? cart.items.filter((item) => requestedIds.includes(item.skuId))
         : [...cart.items]
       lines.value = selected.map((item) => buildCartLine(item))
       if (lines.value.length === 0) {
@@ -393,7 +416,11 @@ async function submitOrder() {
   try {
     const submission = await createOrderApi(
       {
-        items: lines.value.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+        items: lines.value.map((line) => ({
+          productId: line.productId,
+          skuId: line.skuId,
+          quantity: line.quantity,
+        })),
         receiverName: form.receiverName,
         receiverPhone: form.receiverPhone,
         receiverAddress: form.receiverAddress,
@@ -486,7 +513,12 @@ async function submitOrder() {
             <span class="muted">共 {{ totalQuantity }} 件</span>
           </div>
 
-          <div v-for="line in lines" :key="line.productId" class="checkout-line" :class="{ 'is-invalid': !line.valid }">
+          <div
+            v-for="line in lines"
+            :key="`${line.productId}-${line.skuId}`"
+            class="checkout-line"
+            :class="{ 'is-invalid': !line.valid }"
+          >
             <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-thumb">
               <ProductImage :src="line.imageUrl" :alt="line.name" />
             </router-link>
@@ -494,6 +526,7 @@ async function submitOrder() {
               <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-name">
                 {{ line.name }}
               </router-link>
+              <span v-if="line.skuName" class="line-sku">规格：{{ line.skuName }}</span>
               <span class="line-meta">
                 <span v-if="seckillActivity" class="seckill-pill">秒杀价</span>
                 {{ formatMoney(line.price) }} × {{ line.quantity }}
@@ -911,6 +944,12 @@ async function submitOrder() {
 
 .line-name:hover {
   color: #f4511e;
+}
+
+.line-sku {
+  color: #8a7f78;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .line-meta {

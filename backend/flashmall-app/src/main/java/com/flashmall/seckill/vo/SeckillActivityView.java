@@ -9,6 +9,8 @@ public record SeckillActivityView(
         Long productId,
         String productName,
         String productImage,
+        Long skuId,
+        String skuName,
         Long shopId,
         String shopName,
         BigDecimal productPrice,

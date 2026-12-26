@@ -24,7 +24,7 @@ export const useCartStore = defineStore('cart', () => {
   const selectedItems = computed<CartItemView[]>(() => {
     if (selectedIds.value === null) return items.value
     const selected = new Set(selectedIds.value)
-    return items.value.filter((item) => selected.has(item.productId))
+    return items.value.filter((item) => selected.has(item.skuId))
   })
 
   const allSelected = computed(() => items.value.length > 0 && selectedItems.value.length === items.value.length)
@@ -43,7 +43,7 @@ export const useCartStore = defineStore('cart', () => {
       return
     }
     if (selectedIds.value !== null) {
-      const validIds = new Set(cart.items.map((item) => item.productId))
+      const validIds = new Set(cart.items.map((item) => item.skuId))
       selectedIds.value = selectedIds.value.filter((id) => validIds.has(id))
     }
   }
@@ -63,16 +63,16 @@ export const useCartStore = defineStore('cart', () => {
     return task
   }
 
-  async function addItem(productId: number, quantity: number): Promise<void> {
-    applyCart(await addCartItemApi(productId, quantity))
+  async function addItem(productId: number, quantity: number, skuId?: number): Promise<void> {
+    applyCart(await addCartItemApi(productId, quantity, skuId))
   }
 
-  async function updateItem(productId: number, quantity: number): Promise<void> {
-    applyCart(await updateCartItemApi(productId, quantity))
+  async function updateItem(skuId: number, quantity: number): Promise<void> {
+    applyCart(await updateCartItemApi(skuId, quantity))
   }
 
-  async function removeItem(productId: number): Promise<void> {
-    await removeCartItemApi(productId)
+  async function removeItem(skuId: number): Promise<void> {
+    await removeCartItemApi(skuId)
     const cart = await getCartApi()
     applyCart(cart)
   }
@@ -95,21 +95,21 @@ export const useCartStore = defineStore('cart', () => {
     selectedIds.value = null
   }
 
-  function isSelected(productId: number): boolean {
-    return selectedIds.value === null || selectedIds.value.includes(productId)
+  function isSelected(skuId: number): boolean {
+    return selectedIds.value === null || selectedIds.value.includes(skuId)
   }
 
-  function toggleItem(productId: number, checked: boolean): void {
-    const base = selectedIds.value === null ? items.value.map((item) => item.productId) : selectedIds.value
+  function toggleItem(skuId: number, checked: boolean): void {
+    const base = selectedIds.value === null ? items.value.map((item) => item.skuId) : selectedIds.value
     if (checked) {
-      selectedIds.value = Array.from(new Set([...base, productId]))
+      selectedIds.value = Array.from(new Set([...base, skuId]))
     } else {
-      selectedIds.value = base.filter((id) => id !== productId)
+      selectedIds.value = base.filter((id) => id !== skuId)
     }
   }
 
   function toggleAll(checked: boolean): void {
-    selectedIds.value = checked ? items.value.map((item) => item.productId) : []
+    selectedIds.value = checked ? items.value.map((item) => item.skuId) : []
   }
 
   return {

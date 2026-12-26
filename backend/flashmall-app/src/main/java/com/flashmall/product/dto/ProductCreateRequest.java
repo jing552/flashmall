@@ -1,5 +1,6 @@
 package com.flashmall.product.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
@@ -8,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.util.List;
 
 public record ProductCreateRequest(
         @NotNull(message = "分类不能为空") Long categoryId,
@@ -25,5 +27,8 @@ public record ProductCreateRequest(
         @NotNull(message = "库存不能为空")
         @Min(value = 0, message = "库存不能小于 0")
         @Max(value = 99999999, message = "库存超出范围")
-        Integer stock) {
+        Integer stock,
+        @Size(max = 50, message = "每个商品最多设置 50 个规格，请精简一下")
+        @Valid
+        List<SkuSaveRequest> skus) {
 }

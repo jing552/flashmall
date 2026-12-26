@@ -111,7 +111,9 @@ public class OrderCreateConsumer {
         TreeMap<Long, Integer> quantities = new TreeMap<>();
         if (message.items() != null) {
             for (OrderCreateItem item : message.items()) {
-                quantities.merge(item.productId(), item.quantity(), Integer::sum);
+                if (item.skuId() != null) {
+                    quantities.merge(item.skuId(), item.quantity(), Integer::sum);
+                }
             }
         }
         stockService.compensate(quantities);

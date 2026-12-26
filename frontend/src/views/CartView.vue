@@ -43,8 +43,8 @@ function maxQuantity(stock: number): number {
   return stock > 0 ? Math.min(stock, 9999) : 1
 }
 
-function toggleItem(productId: number, value: unknown) {
-  cart.toggleItem(productId, Boolean(value))
+function toggleItem(skuId: number, value: unknown) {
+  cart.toggleItem(skuId, Boolean(value))
 }
 
 function toggleAll(value: unknown) {
@@ -55,9 +55,9 @@ async function handleQuantityChange(item: CartItemView, raw: number | undefined)
   if (updatingId.value !== null || removingId.value !== null || clearing.value) return
   const value = Number(raw)
   if (!Number.isFinite(value) || value === item.quantity) return
-  updatingId.value = item.productId
+  updatingId.value = item.skuId
   try {
-    await cart.updateItem(item.productId, value)
+    await cart.updateItem(item.skuId, value)
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '修改数量失败，请稍后重试'))
     await cart.fetchCart().catch(() => undefined)
@@ -70,9 +70,9 @@ async function handleRemove(item: CartItemView) {
   if (removingId.value !== null || updatingId.value !== null || clearing.value) return
   const ok = await confirmDialog(`确定从购物车移除「${item.name}」吗？`, '移除商品', 'warning')
   if (!ok) return
-  removingId.value = item.productId
+  removingId.value = item.skuId
   try {
-    await cart.removeItem(item.productId)
+    await cart.removeItem(item.skuId)
     ElMessage.success('商品已删除')
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '移除商品失败，请稍后重试'))
@@ -100,8 +100,8 @@ async function handleClear() {
 
 function goCheckout() {
   if (cart.selectedItems.length === 0 || hasInvalidSelected.value) return
-  const productIds = cart.selectedItems.map((item) => item.productId).join(',')
-  void router.push({ name: 'checkout', query: { productIds } })
+  const skuIds = cart.selectedItems.map((item) => item.skuId).join(',')
+  void router.push({ name: 'checkout', query: { skuIds } })
 }
 </script>
 
@@ -153,14 +153,14 @@ function goCheckout() {
         <div class="cart-items">
           <div
             v-for="item in cart.items"
-            :key="item.productId"
+            :key="item.skuId"
             class="cart-item"
             :class="{ 'is-invalid': !item.onSale || !item.stockEnough || item.quantity > item.stock }"
           >
             <el-checkbox
-              :model-value="cart.isSelected(item.productId)"
-              :disabled="updatingId === item.productId || removingId === item.productId"
-              @change="(value: unknown) => toggleItem(item.productId, value)"
+              :model-value="cart.isSelected(item.skuId)"
+              :disabled="updatingId === item.skuId || removingId === item.skuId"
+              @change="(value: unknown) => toggleItem(item.skuId, value)"
             />
 
             <router-link :to="{ name: 'product-detail', params: { id: String(item.productId) } }" class="cart-thumb">
@@ -174,6 +174,9 @@ function goCheckout() {
               >
                 {{ item.name }}
               </router-link>
+              <span v-if="item.skuName && item.skuName !== '默认规格'" class="cart-sku">
+                规格：{{ item.skuName }}
+              </span>
               <div class="cart-tags">
                 <span v-if="!item.onSale" class="warn-tag">商品已下架</span>
                 <span v-else-if="item.stock <= 0" class="warn-tag">商品已售罄</span>
@@ -191,7 +194,7 @@ function goCheckout() {
                 :model-value="item.quantity"
                 :min="1"
                 :max="maxQuantity(item.stock)"
-                :disabled="updatingId === item.productId || removingId === item.productId || clearing || !item.onSale || item.stock <= 0"
+                :disabled="updatingId === item.skuId || removingId === item.skuId || clearing || !item.onSale || item.stock <= 0"
                 size="small"
                 @change="(value: number | undefined) => handleQuantityChange(item, value)"
               />
@@ -201,7 +204,7 @@ function goCheckout() {
             <el-button
               text
               type="danger"
-              :loading="removingId === item.productId"
+              :loading="removingId === item.skuId"
               :disabled="removingId !== null || updatingId !== null || clearing"
               @click="handleRemove(item)"
             >
@@ -303,6 +306,17 @@ function goCheckout() {
 
 .cart-name:hover {
   color: #f4511e;
+}
+
+.cart-sku {
+  display: block;
+  margin-top: 3px;
+  color: #9a8f88;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cart-tags {

@@ -17,6 +17,8 @@ import com.flashmall.order.mq.OrderTimeoutPublisher;
 import com.flashmall.order.service.OrderCancellationService;
 import com.flashmall.order.service.OrderService;
 import com.flashmall.payment.service.PaymentService;
+import com.flashmall.product.entity.ProductSku;
+import com.flashmall.product.mapper.ProductSkuMapper;
 import com.flashmall.support.ApiTestSupport;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -70,6 +72,9 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
 
     @Autowired
     private OrderItemMapper orderItemMapper;
+
+    @Autowired
+    private ProductSkuMapper productSkuMapper;
 
     @Autowired
     private PaymentService paymentService;
@@ -385,9 +390,12 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
     }
 
     private long insertOrderItem(long orderId, long productId, String productName, String price) {
+        ProductSku defaultSku = defaultSkuOf(productId);
         OrderItem item = new OrderItem();
         item.setOrderId(orderId);
         item.setProductId(productId);
+        item.setSkuId(defaultSku.getId());
+        item.setSkuName(defaultSku.getSpecSummary());
         item.setProductName(productName);
         item.setImageUrl("");
         item.setUnitPrice(new BigDecimal(price));
@@ -396,5 +404,14 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
         item.setCreatedAt(LocalDateTime.now());
         orderItemMapper.insert(item);
         return item.getId();
+    }
+
+    private ProductSku defaultSkuOf(long productId) {
+        return productSkuMapper.selectList(com.baomidou.mybatisplus.core.toolkit.Wrappers
+                        .<ProductSku>lambdaQuery()
+                        .eq(ProductSku::getProductId, productId)
+                        .eq(ProductSku::getEnabled, true)
+                        .orderByAsc(ProductSku::getId))
+                .stream().findFirst().orElseThrow();
     }
 }

@@ -5,11 +5,11 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
-import com.flashmall.product.entity.Inventory;
 import com.flashmall.product.entity.Product;
+import com.flashmall.product.entity.ProductSku;
 import com.flashmall.product.enums.ProductStatus;
-import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.product.mapper.ProductSkuMapper;
 import com.flashmall.seckill.dto.SeckillSaveRequest;
 import com.flashmall.seckill.entity.SeckillActivity;
 import com.flashmall.seckill.entity.SeckillOrder;
@@ -26,6 +26,7 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -124,19 +125,19 @@ public class SeckillService {
     private final SeckillUserQuotaMapper userQuotaMapper;
     private final SeckillOrderMapper seckillOrderMapper;
     private final ProductMapper productMapper;
-    private final InventoryMapper inventoryMapper;
+    private final ProductSkuMapper skuMapper;
     private final ShopMapper shopMapper;
     private final StringRedisTemplate stringRedisTemplate;
 
     public SeckillService(SeckillActivityMapper activityMapper, SeckillUserQuotaMapper userQuotaMapper,
                           SeckillOrderMapper seckillOrderMapper, ProductMapper productMapper,
-                          InventoryMapper inventoryMapper, ShopMapper shopMapper,
+                          ProductSkuMapper skuMapper, ShopMapper shopMapper,
                           StringRedisTemplate stringRedisTemplate) {
         this.activityMapper = activityMapper;
         this.userQuotaMapper = userQuotaMapper;
         this.seckillOrderMapper = seckillOrderMapper;
         this.productMapper = productMapper;
-        this.inventoryMapper = inventoryMapper;
+        this.skuMapper = skuMapper;
         this.shopMapper = shopMapper;
         this.stringRedisTemplate = stringRedisTemplate;
     }
@@ -153,15 +154,19 @@ public class SeckillService {
             return List.of();
         }
         Map<Long, Product> products = loadProducts(activities);
+        Map<Long, ProductSku> skus = loadSkus(activities);
         Map<Long, Shop> shops = loadShops(products.values());
         return activities.stream()
                 .map(activity -> {
                     Product product = products.get(activity.getProductId());
-                    if (product == null || !ProductStatus.ON_SALE.name().equals(product.getStatus())) {
+                    ProductSku sku = skus.get(activity.getSkuId());
+                    if (product == null || sku == null
+                            || !Boolean.TRUE.equals(sku.getEnabled())
+                            || !ProductStatus.ON_SALE.name().equals(product.getStatus())) {
                         return null;
                     }
                     Shop shop = product.getShopId() == null ? null : shops.get(product.getShopId());
-                    return toPublicView(activity, product, shop, phaseOf(activity, now));
+                    return toPublicView(activity, product, sku, shop, phaseOf(activity, now));
                 })
                 .filter(Objects::nonNull)
                 .sorted(Comparator
@@ -180,11 +185,15 @@ public class SeckillService {
         if (product == null || !ProductStatus.ON_SALE.name().equals(product.getStatus())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "秒杀商品暂不可用，请看看其他活动");
         }
+        ProductSku sku = skuMapper.selectById(activity.getSkuId());
+        if (sku == null || !Boolean.TRUE.equals(sku.getEnabled()) || !product.getId().equals(sku.getProductId())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "秒杀商品规格暂不可用，请看看其他活动");
+        }
         Shop shop = product.getShopId() == null ? null : shopMapper.selectById(product.getShopId());
-        return toPublicView(activity, product, shop, phaseOf(activity, LocalDateTime.now()));
+        return toPublicView(activity, product, sku, shop, phaseOf(activity, LocalDateTime.now()));
     }
 
-    public SeckillActivity requireActiveForSubmit(Long seckillId, Long productId, int quantity) {
+    public SeckillActivity requireActiveForSubmit(Long seckillId, Long productId, Long skuId, int quantity) {
         SeckillActivity activity = activityMapper.selectById(seckillId);
         LocalDateTime now = LocalDateTime.now();
         if (activity == null || !STATUS_ENABLED.equals(activity.getStatus())) {
@@ -196,7 +205,8 @@ public class SeckillService {
         if (now.isAfter(activity.getEndTime())) {
             throw new BusinessException(ErrorCode.CONFLICT, "秒杀活动已结束，请看看其他好物");
         }
-        if (productId == null || !productId.equals(activity.getProductId())) {
+        if (productId == null || !productId.equals(activity.getProductId())
+                || skuId == null || !skuId.equals(activity.getSkuId())) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "秒杀商品信息有变化，请刷新后重试");
         }
         if (quantity <= 0 || quantity > activity.getPerUserLimit()) {
@@ -240,6 +250,7 @@ public class SeckillService {
             record.setUserId(userId);
             record.setOrderNo(orderNo);
             record.setProductId(activity.getProductId());
+            record.setSkuId(activity.getSkuId());
             record.setSeckillPrice(activity.getSeckillPrice());
             record.setQuantity(quantity);
             record.setStatus(ORDER_RESERVED);
@@ -384,9 +395,11 @@ public class SeckillService {
             return new PageResult<>(List.of(), result.getTotal(), page, size);
         }
         Map<Long, Product> products = loadProducts(result.getRecords());
+        Map<Long, ProductSku> skus = loadSkus(result.getRecords());
         LocalDateTime now = LocalDateTime.now();
         List<AdminSeckillView> views = result.getRecords().stream()
-                .map(activity -> toAdminView(activity, products.get(activity.getProductId()), now))
+                .map(activity -> toAdminView(activity, products.get(activity.getProductId()),
+                        skus.get(activity.getSkuId()), now))
                 .toList();
         return new PageResult<>(views, result.getTotal(), page, size);
     }
@@ -396,15 +409,16 @@ public class SeckillService {
         LocalDateTime now = LocalDateTime.now();
         validateRequest(request, now);
         Product product = requireActivityProduct(request.productId());
-        validateProductAndStock(request, product, 0);
+        ProductSku sku = resolveActivitySku(request, product);
+        validateProductAndStock(request, sku, 0);
         SeckillActivity activity = new SeckillActivity();
-        applyRequest(activity, request);
+        applyRequest(activity, request, sku.getId());
         activity.setClaimedCount(0);
         activity.setStatus(STATUS_ENABLED);
         activity.setCreatedAt(now);
         activity.setUpdatedAt(now);
         activityMapper.insert(activity);
-        return toAdminView(activity, product, now);
+        return toAdminView(activity, product, sku, now);
     }
 
     @Transactional
@@ -412,20 +426,22 @@ public class SeckillService {
         LocalDateTime now = LocalDateTime.now();
         validateRequest(request, now);
         SeckillActivity activity = requireActivity(id);
-        if (!activity.getProductId().equals(request.productId()) && activity.getClaimedCount() > 0) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "活动已有用户参与，暂不支持更换秒杀商品，请新建活动");
-        }
         int claimed = activity.getClaimedCount() == null ? 0 : activity.getClaimedCount();
         if (request.totalQuantity() < claimed) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "秒杀数量不能小于已抢购数量，请调整");
         }
         Product product = requireActivityProduct(request.productId());
-        validateProductAndStock(request, product, claimed);
-        applyRequest(activity, request);
+        ProductSku sku = resolveActivitySku(request, product);
+        if (claimed > 0 && (!activity.getProductId().equals(request.productId())
+                || !sku.getId().equals(activity.getSkuId()))) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "活动已有用户参与，暂不支持更换秒杀商品或规格，请新建活动");
+        }
+        validateProductAndStock(request, sku, claimed);
+        applyRequest(activity, request, sku.getId());
         activity.setUpdatedAt(now);
         activityMapper.updateById(activity);
         resetCache(activity.getId());
-        return toAdminView(activity, product, now);
+        return toAdminView(activity, product, sku, now);
     }
 
     @Transactional
@@ -440,7 +456,8 @@ public class SeckillService {
         activityMapper.updateById(activity);
         resetCache(activity.getId());
         Product product = productMapper.selectById(activity.getProductId());
-        return toAdminView(activity, product, LocalDateTime.now());
+        ProductSku sku = skuMapper.selectById(activity.getSkuId());
+        return toAdminView(activity, product, sku, LocalDateTime.now());
     }
 
     private void validateRequest(SeckillSaveRequest request, LocalDateTime now) {
@@ -466,13 +483,30 @@ public class SeckillService {
         return product;
     }
 
-    private void validateProductAndStock(SeckillSaveRequest request, Product product, int alreadyClaimed) {
-        if (request.seckillPrice().compareTo(product.getPrice()) >= 0) {
+    private ProductSku resolveActivitySku(SeckillSaveRequest request, Product product) {
+        if (request.skuId() != null) {
+            ProductSku sku = skuMapper.selectById(request.skuId());
+            if (sku == null || !Boolean.TRUE.equals(sku.getEnabled()) || !product.getId().equals(sku.getProductId())) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "所选商品规格不存在或已下架，请重新选择");
+            }
+            return sku;
+        }
+        List<ProductSku> skus = skuMapper.selectList(Wrappers.<ProductSku>lambdaQuery()
+                .eq(ProductSku::getProductId, product.getId())
+                .eq(ProductSku::getEnabled, true)
+                .orderByAsc(ProductSku::getId));
+        if (skus.isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "该商品暂无可售规格，请先到商品管理补充规格");
+        }
+        return skus.get(0);
+    }
+
+    private void validateProductAndStock(SeckillSaveRequest request, ProductSku sku, int alreadyClaimed) {
+        if (request.seckillPrice().compareTo(sku.getPrice()) >= 0) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "秒杀价需低于商品原价，请调整");
         }
         int additional = Math.max(0, request.totalQuantity() - alreadyClaimed);
-        Inventory inventory = inventoryMapper.selectById(product.getId());
-        int stock = inventory == null || inventory.getStock() == null ? 0 : inventory.getStock();
+        int stock = sku.getStock() == null ? 0 : sku.getStock();
         if (additional > stock) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "秒杀数量超过商品当前可售库存，请调整");
         }
@@ -486,9 +520,10 @@ public class SeckillService {
         return activity;
     }
 
-    private static void applyRequest(SeckillActivity activity, SeckillSaveRequest request) {
+    private static void applyRequest(SeckillActivity activity, SeckillSaveRequest request, Long skuId) {
         activity.setName(request.name().trim());
         activity.setProductId(request.productId());
+        activity.setSkuId(skuId);
         activity.setSeckillPrice(request.seckillPrice().setScale(2, RoundingMode.HALF_UP));
         activity.setTotalQuantity(request.totalQuantity());
         activity.setPerUserLimit(request.perUserLimit());
@@ -504,6 +539,16 @@ public class SeckillService {
         }
         return productMapper.selectByIds(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity(), (left, right) -> left));
+    }
+
+    private Map<Long, ProductSku> loadSkus(List<SeckillActivity> activities) {
+        Set<Long> skuIds = activities.stream().map(SeckillActivity::getSkuId)
+                .filter(Objects::nonNull).collect(Collectors.toCollection(HashSet::new));
+        if (skuIds.isEmpty()) {
+            return Map.of();
+        }
+        return skuMapper.selectByIds(skuIds).stream()
+                .collect(Collectors.toMap(ProductSku::getId, Function.identity(), (left, right) -> left));
     }
 
     private Map<Long, Shop> loadShops(java.util.Collection<Product> products) {
@@ -541,16 +586,21 @@ public class SeckillService {
     }
 
     private static SeckillActivityView toPublicView(SeckillActivity activity, Product product,
-                                                     Shop shop, String phase) {
+                                                     ProductSku sku, Shop shop, String phase) {
+        String image = sku.getImageUrl() != null && !sku.getImageUrl().isBlank()
+                ? sku.getImageUrl()
+                : (product.getImageUrl() == null ? "" : product.getImageUrl());
         return new SeckillActivityView(
                 activity.getId(),
                 activity.getName(),
                 product.getId(),
                 product.getName(),
-                product.getImageUrl() == null ? "" : product.getImageUrl(),
+                image,
+                sku.getId(),
+                sku.getSpecSummary() == null ? "" : sku.getSpecSummary(),
                 product.getShopId(),
                 shop == null ? "" : shop.getName(),
-                product.getPrice(),
+                sku.getPrice(),
                 activity.getSeckillPrice(),
                 activity.getPerUserLimit(),
                 activity.getStartTime(),
@@ -559,14 +609,20 @@ public class SeckillService {
                 phase);
     }
 
-    private static AdminSeckillView toAdminView(SeckillActivity activity, Product product, LocalDateTime now) {
+    private static AdminSeckillView toAdminView(SeckillActivity activity, Product product,
+                                                ProductSku sku, LocalDateTime now) {
+        String image = sku != null && sku.getImageUrl() != null && !sku.getImageUrl().isBlank()
+                ? sku.getImageUrl()
+                : (product == null || product.getImageUrl() == null ? "" : product.getImageUrl());
         return new AdminSeckillView(
                 activity.getId(),
                 activity.getName(),
                 activity.getProductId(),
                 product == null ? "" : product.getName(),
-                product == null || product.getImageUrl() == null ? "" : product.getImageUrl(),
-                product == null ? null : product.getPrice(),
+                image,
+                activity.getSkuId(),
+                sku == null || sku.getSpecSummary() == null ? "" : sku.getSpecSummary(),
+                sku == null ? null : sku.getPrice(),
                 activity.getSeckillPrice(),
                 activity.getTotalQuantity(),
                 activity.getClaimedCount(),

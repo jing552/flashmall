@@ -23,6 +23,8 @@ import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
 import com.flashmall.order.mq.OrderCreatePublisher;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
+import com.flashmall.product.entity.ProductSku;
+import com.flashmall.product.mapper.ProductSkuMapper;
 import com.flashmall.review.entity.Review;
 import com.flashmall.review.mapper.ReviewMapper;
 import com.flashmall.support.ApiTestSupport;
@@ -89,6 +91,9 @@ class SellerChatIntegrationTest extends ApiTestSupport {
 
     @Autowired
     private OrderItemMapper orderItemMapper;
+
+    @Autowired
+    private ProductSkuMapper productSkuMapper;
 
     @Autowired
     private ReviewMapper reviewMapper;
@@ -529,9 +534,12 @@ class SellerChatIntegrationTest extends ApiTestSupport {
     }
 
     private long insertOrderItem(long orderId, long productId, String productName, String price) {
+        ProductSku defaultSku = defaultSkuOf(productId);
         OrderItem item = new OrderItem();
         item.setOrderId(orderId);
         item.setProductId(productId);
+        item.setSkuId(defaultSku.getId());
+        item.setSkuName(defaultSku.getSpecSummary());
         item.setProductName(productName);
         item.setImageUrl("");
         item.setUnitPrice(new BigDecimal(price));
@@ -540,6 +548,15 @@ class SellerChatIntegrationTest extends ApiTestSupport {
         item.setCreatedAt(LocalDateTime.now());
         orderItemMapper.insert(item);
         return item.getId();
+    }
+
+    private ProductSku defaultSkuOf(long productId) {
+        return productSkuMapper.selectList(com.baomidou.mybatisplus.core.toolkit.Wrappers
+                        .<ProductSku>lambdaQuery()
+                        .eq(ProductSku::getProductId, productId)
+                        .eq(ProductSku::getEnabled, true)
+                        .orderByAsc(ProductSku::getId))
+                .stream().findFirst().orElseThrow();
     }
 
     private long insertReview(long orderId, long orderItemId, long productId, long userId, int rating,

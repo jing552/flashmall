@@ -132,6 +132,7 @@ const formRef = ref<FormInstance>()
 const form = reactive<{
   name: string
   productId: number | undefined
+  skuId: number | undefined
   seckillPrice: number | undefined
   totalQuantity: number | undefined
   perUserLimit: number | undefined
@@ -141,6 +142,7 @@ const form = reactive<{
 }>({
   name: '',
   productId: undefined,
+  skuId: undefined,
   seckillPrice: undefined,
   totalQuantity: 20,
   perUserLimit: 1,
@@ -150,6 +152,18 @@ const form = reactive<{
 })
 
 const selectedProduct = computed(() => products.value.find((item) => item.id === form.productId))
+const selectedProductSkus = computed(() =>
+  (selectedProduct.value?.skus ?? []).filter((sku) => sku.enabled),
+)
+const selectedSku = computed(() =>
+  selectedProductSkus.value.find((sku) => sku.id === form.skuId),
+)
+
+function handleProductChange() {
+  const firstSku = selectedProductSkus.value[0]
+  form.skuId = firstSku?.id
+  nextTick(() => formRef.value?.clearValidate(['skuId', 'seckillPrice', 'totalQuantity']))
+}
 
 const formRules: FormRules = {
   name: [
@@ -157,14 +171,15 @@ const formRules: FormRules = {
     { max: 100, message: '活动名称不能超过 100 个字符，请精简一下', trigger: 'blur' },
   ],
   productId: [{ required: true, message: '请选择秒杀商品', trigger: 'change' }],
+  skuId: [{ required: true, message: '请选择秒杀规格', trigger: 'change' }],
   seckillPrice: [
     { required: true, type: 'number', message: '请输入秒杀价', trigger: 'change' },
     { type: 'number', min: 0.01, message: '秒杀价必须大于 0', trigger: 'change' },
     {
       validator: (_rule, value: number, callback) => {
-        const product = selectedProduct.value
-        if (product && Number(value) >= Number(product.price)) {
-          callback(new Error('秒杀价需低于商品原价，请调整'))
+        const sku = selectedSku.value
+        if (sku && Number(value) >= Number(sku.price)) {
+          callback(new Error('秒杀价需低于规格原价，请调整'))
         } else {
           callback()
         }
@@ -181,15 +196,15 @@ const formRules: FormRules = {
           callback(new Error('秒杀数量不能小于已抢购数量，请调整'))
           return
         }
-        const product = selectedProduct.value
-        if (product && dialogMode.value === 'create' && Number(value) > Number(product.stock)) {
+        const sku = selectedSku.value
+        if (sku && dialogMode.value === 'create' && Number(value) > Number(sku.stock)) {
           callback(new Error('秒杀数量超过商品当前可售库存，请调整'))
           return
         }
         if (
-          product &&
+          sku &&
           dialogMode.value === 'edit' &&
-          Number(value) - editingClaimedCount.value > Number(product.stock)
+          Number(value) - editingClaimedCount.value > Number(sku.stock)
         ) {
           callback(new Error('秒杀数量超过商品当前可售库存，请调整'))
           return
@@ -254,6 +269,7 @@ function openCreate() {
   Object.assign(form, {
     name: '',
     productId: undefined,
+    skuId: undefined,
     seckillPrice: undefined,
     totalQuantity: 20,
     perUserLimit: 1,
@@ -270,9 +286,12 @@ function openEdit(activity: AdminSeckillView) {
   dialogMode.value = 'edit'
   editingId.value = activity.id
   editingClaimedCount.value = activity.claimedCount
+  const matchedProduct = products.value.find((item) => item.id === activity.productId)
+  const matchedSkuId = (matchedProduct?.skus ?? []).find((sku) => sku.id === activity.skuId)?.id
   Object.assign(form, {
     name: activity.name,
     productId: activity.productId,
+    skuId: matchedSkuId ?? activity.skuId,
     seckillPrice: Number(activity.seckillPrice),
     totalQuantity: Number(activity.totalQuantity),
     perUserLimit: Number(activity.perUserLimit),
@@ -289,10 +308,11 @@ async function handleSubmit() {
   if (saving.value) return
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
-  if (!form.productId) return
+  if (!form.productId || !form.skuId) return
   const payload: SeckillSavePayload = {
     name: form.name.trim(),
     productId: form.productId,
+    skuId: form.skuId,
     seckillPrice: Number(form.seckillPrice ?? 0),
     totalQuantity: Number(form.totalQuantity ?? 0),
     perUserLimit: Number(form.perUserLimit ?? 1),
@@ -349,7 +369,7 @@ async function handleToggleStatus(activity: AdminSeckillView) {
     <div class="admin-page-head">
       <div>
         <h2>秒杀活动</h2>
-        <p>配置限时秒杀商品、秒杀价、限量数量与每人限购，秒杀名额由 Redis 原子预扣并由数据库兜底</p>
+        <p>配置限时秒杀商品规格、秒杀价、限量数量与每人限购，秒杀名额由 Redis 原子预扣并由数据库兜底</p>
       </div>
       <el-button type="primary" round @click="openCreate">+ 新建秒杀活动</el-button>
     </div>
@@ -418,6 +438,9 @@ async function handleToggleStatus(activity: AdminSeckillView) {
                   </div>
                   <div class="product-info">
                     <strong>{{ row.productName || '—' }}</strong>
+                    <span v-if="row.skuName && row.skuName !== '默认规格'" class="product-sku-name">
+                      规格：{{ row.skuName }}
+                    </span>
                     <span v-if="row.productPrice">原价 {{ formatMoney(row.productPrice) }}</span>
                   </div>
                 </div>
@@ -504,18 +527,39 @@ async function handleToggleStatus(activity: AdminSeckillView) {
             placeholder="请选择已上架商品"
             style="width: 100%"
             :disabled="dialogMode === 'edit' && editingClaimedCount > 0"
+            @change="handleProductChange"
           >
             <el-option
               v-for="product in products"
               :key="product.id"
-              :label="`${product.name}（${formatMoney(product.price)}）`"
+              :label="`${product.name}（${formatMoney(product.price)} 起）`"
               :value="product.id"
             />
           </el-select>
-          <div v-if="selectedProduct" class="form-hint">
-            商品原价 {{ formatMoney(selectedProduct.price) }}，当前库存 {{ selectedProduct.stock }} 件
+          <div v-if="products.length === 0" class="form-hint">暂无可选商品，请先到商品管理上架商品</div>
+        </el-form-item>
+
+        <el-form-item label="秒杀规格" prop="skuId">
+          <el-select
+            v-model="form.skuId"
+            filterable
+            placeholder="请选择秒杀规格"
+            style="width: 100%"
+            :disabled="!selectedProduct || (dialogMode === 'edit' && editingClaimedCount > 0)"
+          >
+            <el-option
+              v-for="sku in selectedProductSkus"
+              :key="sku.id"
+              :label="`${sku.specSummary || '默认规格'}（${formatMoney(sku.price)}，库存 ${sku.stock} 件）`"
+              :value="sku.id"
+            />
+          </el-select>
+          <div v-if="selectedSku" class="form-hint">
+            规格原价 {{ formatMoney(selectedSku.price) }}，当前规格库存 {{ selectedSku.stock }} 件
           </div>
-          <div v-else-if="products.length === 0" class="form-hint">暂无可选商品，请先到商品管理上架商品</div>
+          <div v-else-if="selectedProduct && selectedProductSkus.length === 0" class="form-hint">
+            该商品暂无可售规格，请先到商品管理补充规格
+          </div>
         </el-form-item>
 
         <el-form-item label="秒杀价" prop="seckillPrice">
@@ -528,7 +572,7 @@ async function handleToggleStatus(activity: AdminSeckillView) {
             controls-position="right"
             style="width: 190px"
           />
-          <span class="form-hint inline">需低于商品原价</span>
+          <span class="form-hint inline">需低于所选规格原价</span>
         </el-form-item>
 
         <el-form-item label="秒杀数量" prop="totalQuantity">
@@ -540,7 +584,7 @@ async function handleToggleStatus(activity: AdminSeckillView) {
             controls-position="right"
             style="width: 190px"
           />
-          <span class="form-hint inline">不超过商品可售库存</span>
+          <span class="form-hint inline">不超过所选规格可售库存</span>
         </el-form-item>
 
         <el-form-item label="每人限购" prop="perUserLimit">
@@ -692,6 +736,14 @@ async function handleToggleStatus(activity: AdminSeckillView) {
 .product-info span {
   color: #9a8f88;
   font-size: 11.5px;
+}
+
+.product-info .product-sku-name {
+  color: #c2410c;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .price-cell {

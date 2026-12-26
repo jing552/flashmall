@@ -3,6 +3,7 @@ import { apiRequest } from './http'
 
 export interface OrderItemPayload {
   productId: number
+  skuId: number
   quantity: number
 }
 

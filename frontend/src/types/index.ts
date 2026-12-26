@@ -33,6 +33,22 @@ export interface Category {
   sortOrder: number
 }
 
+export interface SkuSpec {
+  name: string
+  value: string
+}
+
+export interface ProductSku {
+  id: number
+  productId: number
+  specs: SkuSpec[]
+  specSummary: string
+  price: number
+  stock: number
+  imageUrl?: string
+  enabled: boolean
+}
+
 export interface Product {
   id: number
   categoryId: number
@@ -48,6 +64,7 @@ export interface Product {
   status: string
   createdAt?: string
   updatedAt?: string
+  skus?: ProductSku[]
 }
 
 export interface InventoryView {
@@ -55,10 +72,19 @@ export interface InventoryView {
   stock: number
 }
 
+export interface SkuStockView {
+  productId: number
+  skuId: number
+  stock: number
+  totalStock: number
+}
+
 export interface CartItemView {
   id: number
   productId: number
+  skuId: number
   name: string
+  skuName: string
   imageUrl?: string
   price: number
   stock: number
@@ -79,7 +105,9 @@ export type OrderStatus = 'PENDING_PAYMENT' | 'PAID' | 'SHIPPED' | 'COMPLETED' |
 export interface OrderItemView {
   id: number
   productId: number
+  skuId: number
   productName: string
+  skuName?: string
   imageUrl?: string
   unitPrice: number
   quantity: number
@@ -322,6 +350,8 @@ export interface SeckillActivityView {
   productId: number
   productName: string
   productImage?: string
+  skuId: number
+  skuName?: string
   shopId?: number
   shopName?: string
   productPrice: number
@@ -339,6 +369,8 @@ export interface AdminSeckillView {
   productId: number
   productName: string
   productImage?: string
+  skuId: number
+  skuName?: string
   productPrice?: number
   seckillPrice: number
   totalQuantity: number

@@ -15,7 +15,9 @@ import com.flashmall.order.mapper.OrderMapper;
 import com.flashmall.order.mq.OrderCreatePublisher;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
 import com.flashmall.product.entity.Product;
+import com.flashmall.product.entity.ProductSku;
 import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.product.mapper.ProductSkuMapper;
 import com.flashmall.review.entity.Review;
 import com.flashmall.review.mapper.ReviewMapper;
 import com.flashmall.support.ApiTestSupport;
@@ -80,6 +82,9 @@ class AdminOperationsIntegrationTest extends ApiTestSupport {
 
     @Autowired
     private ProductMapper productMapper;
+
+    @Autowired
+    private ProductSkuMapper productSkuMapper;
 
     @Test
     void reviewReplyFlowWorks() throws Exception {
@@ -326,6 +331,8 @@ class AdminOperationsIntegrationTest extends ApiTestSupport {
         OrderItem item = new OrderItem();
         item.setOrderId(orderId);
         item.setProductId(productId);
+        item.setSkuId(defaultSkuOf(productId).getId());
+        item.setSkuName(defaultSkuOf(productId).getSpecSummary());
         item.setProductName(productName);
         item.setImageUrl("");
         item.setUnitPrice(new BigDecimal(price));
@@ -334,6 +341,15 @@ class AdminOperationsIntegrationTest extends ApiTestSupport {
         item.setCreatedAt(LocalDateTime.now());
         orderItemMapper.insert(item);
         return item.getId();
+    }
+
+    private ProductSku defaultSkuOf(long productId) {
+        return productSkuMapper.selectList(com.baomidou.mybatisplus.core.toolkit.Wrappers
+                        .<ProductSku>lambdaQuery()
+                        .eq(ProductSku::getProductId, productId)
+                        .eq(ProductSku::getEnabled, true)
+                        .orderByAsc(ProductSku::getId))
+                .stream().findFirst().orElseThrow();
     }
 
     private long insertReview(long orderId, long orderItemId, long productId, long userId, int rating,

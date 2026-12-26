@@ -13,21 +13,26 @@ import com.flashmall.product.dto.InventoryUpdateRequest;
 import com.flashmall.product.dto.ProductCreateRequest;
 import com.flashmall.product.dto.ProductStatusRequest;
 import com.flashmall.product.dto.ProductUpdateRequest;
+import com.flashmall.product.dto.SkuSaveRequest;
+import com.flashmall.product.dto.SkuStockRequest;
 import com.flashmall.product.entity.Category;
-import com.flashmall.product.entity.Inventory;
 import com.flashmall.product.entity.Product;
 import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.CategoryMapper;
-import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.vo.InventoryView;
+import com.flashmall.product.vo.ProductSkuView;
 import com.flashmall.product.vo.ProductView;
+import com.flashmall.product.vo.SkuStockView;
 import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,24 +53,24 @@ public class ProductService {
 
     private final ProductMapper productMapper;
     private final CategoryMapper categoryMapper;
-    private final InventoryMapper inventoryMapper;
     private final CategoryService categoryService;
     private final ProductCacheService cacheService;
     private final StockService stockService;
+    private final ProductSkuService skuService;
     private final ShopMapper shopMapper;
     private final ObjectMapper objectMapper;
     private final ReentrantLock[] loadLocks = new ReentrantLock[LOAD_LOCK_STRIPES];
 
     public ProductService(ProductMapper productMapper, CategoryMapper categoryMapper,
-                          InventoryMapper inventoryMapper, CategoryService categoryService,
-                          ProductCacheService cacheService, StockService stockService, ShopMapper shopMapper,
-                          ObjectMapper objectMapper) {
+                          CategoryService categoryService, ProductCacheService cacheService,
+                          StockService stockService, ProductSkuService skuService,
+                          ShopMapper shopMapper, ObjectMapper objectMapper) {
         this.productMapper = productMapper;
         this.categoryMapper = categoryMapper;
-        this.inventoryMapper = inventoryMapper;
         this.categoryService = categoryService;
         this.cacheService = cacheService;
         this.stockService = stockService;
+        this.skuService = skuService;
         this.shopMapper = shopMapper;
         this.objectMapper = objectMapper;
         for (int i = 0; i < LOAD_LOCK_STRIPES; i++) {
@@ -90,12 +95,10 @@ public class ProductService {
         product.setStatus(ProductStatus.OFF_SHELF.name());
         productMapper.insert(product);
 
-        Inventory inventory = new Inventory();
-        inventory.setProductId(product.getId());
-        inventory.setStock(request.stock());
-        inventoryMapper.insert(inventory);
-
-        stockService.setStockAfterCommit(product.getId(), request.stock());
+        List<SkuSaveRequest> skus = request.skus() == null || request.skus().isEmpty()
+                ? List.of(new SkuSaveRequest(List.of(), request.price(), request.stock(), ""))
+                : request.skus();
+        skuService.replaceSkus(product, skus);
         cacheService.bumpProductVersion();
         return adminGet(product.getId());
     }
@@ -116,8 +119,12 @@ public class ProductService {
         product.setName(request.name().trim());
         product.setDescription(normalize(request.description()));
         product.setImageUrl(normalize(request.imageUrl()));
-        product.setPrice(request.price());
         productMapper.updateById(product);
+        if (request.skus() != null && !request.skus().isEmpty()) {
+            skuService.replaceSkus(product, request.skus());
+        } else {
+            skuService.applyLegacyPrice(product, request.price());
+        }
         cacheService.bumpProductVersion();
         return adminGet(product.getId());
     }
@@ -207,7 +214,7 @@ public class ProductService {
             applyPublicSort(query, sortKey);
             Page<Product> result = productMapper.selectPage(new Page<>(page, size), query);
             List<ProductView> baseRecords = toViews(result.getRecords()).stream()
-                    .map(view -> withStock(view, 0))
+                    .map(this::stripStocks)
                     .toList();
             PageResult<ProductView> base = new PageResult<>(baseRecords, result.getTotal(), page, size);
             writeCache("product-list", cacheKey, base, cacheService.listTtl());
@@ -225,11 +232,7 @@ public class ProductService {
         if (baseViews.isEmpty()) {
             return List.of();
         }
-        List<Long> ids = baseViews.stream().map(ProductView::id).toList();
-        Map<Long, Integer> stocks = stockService.currentStocks(ids);
-        List<ProductView> views = baseViews.stream()
-                .map(view -> withStock(view, stocks.getOrDefault(view.id(), 0)))
-                .toList();
+        List<ProductView> views = mergeLiveStocks(baseViews);
         Map<Long, Long> scores = new HashMap<>();
         int weight = keywords.size();
         for (String keyword : keywords) {
@@ -285,7 +288,7 @@ public class ProductService {
         String cacheKey = cacheService.detailKey(version, id);
         ProductView cached = readDetailCache("product-detail", cacheKey, id);
         if (cached != null) {
-            return withStock(cached, stockService.currentStock(id));
+            return mergeLiveStocks(List.of(cached)).get(0);
         }
 
         String lockedKey = "detail:" + id;
@@ -294,16 +297,16 @@ public class ProductService {
         try {
             cached = readDetailCache("product-detail", cacheKey, id);
             if (cached != null) {
-                return withStock(cached, stockService.currentStock(id));
+                return mergeLiveStocks(List.of(cached)).get(0);
             }
             Product product = productMapper.selectById(id);
             if (product == null || !ProductStatus.ON_SALE.name().equals(product.getStatus())) {
                 cacheService.putNull(cacheKey);
                 throw new BusinessException(ErrorCode.NOT_FOUND, DETAIL_NOT_FOUND_MESSAGE);
             }
-            ProductView base = withStock(toView(product), 0);
+            ProductView base = stripStocks(toView(product));
             writeCache("product-detail", cacheKey, base, cacheService.detailTtl());
-            return withStock(base, stockService.currentStock(id));
+            return mergeLiveStocks(List.of(base)).get(0);
         } finally {
             lock.unlock();
         }
@@ -322,25 +325,25 @@ public class ProductService {
 
     public InventoryView getInventory(Long productId) {
         requireProduct(productId);
-        Inventory inventory = inventoryMapper.selectById(productId);
-        if (inventory == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "库存记录不存在");
-        }
-        return new InventoryView(productId, inventory.getStock());
+        return skuService.getTotalInventory(productId);
     }
 
     @Transactional
     public InventoryView updateInventory(Long productId, InventoryUpdateRequest request) {
         requireProduct(productId);
-        int updated = inventoryMapper.update(null, Wrappers.<Inventory>lambdaUpdate()
-                .eq(Inventory::getProductId, productId)
-                .set(Inventory::getStock, request.stock()));
-        if (updated == 0) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "库存记录不存在");
-        }
-        stockService.setStockAfterCommit(productId, request.stock());
-        Inventory inventory = inventoryMapper.selectById(productId);
-        return new InventoryView(productId, inventory.getStock());
+        return skuService.updateTotalInventory(productId, request.stock());
+    }
+
+    @Transactional
+    public SkuStockView updateSkuStock(Long productId, Long skuId, SkuStockRequest request) {
+        requireProduct(productId);
+        return skuService.updateSkuStock(productId, skuId, request.stock());
+    }
+
+    @Transactional
+    public SkuStockView updateSkuStockForShop(Long shopId, Long productId, Long skuId, SkuStockRequest request) {
+        requireOwnedProduct(shopId, productId);
+        return skuService.updateSkuStock(productId, skuId, request.stock());
     }
 
     private ProductView readDetailCache(String cacheName, String cacheKey, Long productId) {
@@ -352,7 +355,9 @@ public class ProductService {
             throw new BusinessException(ErrorCode.NOT_FOUND, DETAIL_NOT_FOUND_MESSAGE);
         }
         try {
-            return objectMapper.readValue(raw, ProductView.class);
+            ProductView view = objectMapper.readValue(raw, ProductView.class);
+            // Cache entries written before multi-SKU support have no skus field; treat as a miss.
+            return view.skus() == null ? null : view;
         } catch (JsonProcessingException ex) {
             cacheService.delete(cacheKey);
             return null;
@@ -365,14 +370,18 @@ public class ProductService {
             return null;
         }
         try {
-            return objectMapper.readValue(raw, pageType);
+            PageResult<ProductView> page = objectMapper.readValue(raw, pageType);
+            if (page.records() != null && page.records().stream().anyMatch(view -> view.skus() == null)) {
+                return null;
+            }
+            return page;
         } catch (JsonProcessingException ex) {
             cacheService.delete(cacheKey);
             return null;
         }
     }
 
-    private void writeCache(String cacheName, String cacheKey, Object value, java.time.Duration ttl) {
+    private void writeCache(String cacheName, String cacheKey, Object value, Duration ttl) {
         try {
             cacheService.putRaw(cacheKey, objectMapper.writeValueAsString(value), ttl);
         } catch (JsonProcessingException ex) {
@@ -382,22 +391,43 @@ public class ProductService {
     }
 
     private PageResult<ProductView> mergeStocks(PageResult<ProductView> page) {
-        if (page.records().isEmpty()) {
-            return page;
+        return new PageResult<>(mergeLiveStocks(page.records()), page.total(), page.page(), page.size());
+    }
+
+    private List<ProductView> mergeLiveStocks(List<ProductView> views) {
+        if (views.isEmpty()) {
+            return views;
         }
-        List<Long> ids = page.records().stream().map(ProductView::id).toList();
-        Map<Long, Integer> stocks = stockService.currentStocks(ids);
-        List<ProductView> merged = page.records().stream()
-                .map(view -> withStock(view, stocks.getOrDefault(view.id(), 0)))
+        List<Long> skuIds = views.stream()
+                .filter(view -> view.skus() != null)
+                .flatMap(view -> view.skus().stream())
+                .map(ProductSkuView::id)
                 .toList();
-        return new PageResult<>(merged, page.total(), page.page(), page.size());
+        Map<Long, Integer> stocks = stockService.currentStocks(skuIds);
+        return views.stream().map(view -> withSkuStocks(view, stocks)).toList();
     }
 
-    private ReentrantLock lockFor(String key) {
-        return loadLocks[(key.hashCode() & Integer.MAX_VALUE) % LOAD_LOCK_STRIPES];
+    private ProductView stripStocks(ProductView view) {
+        return withSkuStocks(view, Map.of());
     }
 
-    private static ProductView withStock(ProductView view, int stock) {
+    private ProductView withSkuStocks(ProductView view, Map<Long, Integer> stocks) {
+        List<ProductSkuView> sourceSkus = view.skus() == null ? List.of() : view.skus();
+        List<ProductSkuView> mergedSkus = new ArrayList<>(sourceSkus.size());
+        int totalStock = 0;
+        for (ProductSkuView sku : sourceSkus) {
+            int stock = stocks.getOrDefault(sku.id(), 0);
+            totalStock += stock;
+            mergedSkus.add(new ProductSkuView(
+                    sku.id(),
+                    sku.productId(),
+                    sku.specs(),
+                    sku.specSummary(),
+                    sku.price(),
+                    stock,
+                    sku.imageUrl(),
+                    sku.enabled()));
+        }
         return new ProductView(
                 view.id(),
                 view.categoryId(),
@@ -408,11 +438,16 @@ public class ProductService {
                 view.description(),
                 view.imageUrl(),
                 view.price(),
-                stock,
+                totalStock,
                 view.salesCount(),
                 view.status(),
                 view.createdAt(),
-                view.updatedAt());
+                view.updatedAt(),
+                mergedSkus);
+    }
+
+    private ReentrantLock lockFor(String key) {
+        return loadLocks[(key.hashCode() & Integer.MAX_VALUE) % LOAD_LOCK_STRIPES];
     }
 
     private static String normalizeSort(String sort) {
@@ -454,10 +489,11 @@ public class ProductService {
 
     private ProductView toView(Product product) {
         Category category = categoryMapper.selectById(product.getCategoryId());
-        Inventory inventory = inventoryMapper.selectById(product.getId());
         Shop shop = shopMapper.selectById(product.getShopId());
-        return toView(product, category == null ? "" : category.getName(),
-                shop == null ? "" : shop.getName(), inventory);
+        return buildView(product,
+                category == null ? "" : category.getName(),
+                shop == null ? "" : shop.getName(),
+                skuService.viewsByProductId(product.getId()));
     }
 
     private List<ProductView> toViews(List<Product> products) {
@@ -465,26 +501,28 @@ public class ProductService {
             return List.of();
         }
         List<Long> productIds = products.stream().map(Product::getId).toList();
-        Map<Long, Inventory> inventories = inventoryMapper.selectByIds(productIds).stream()
-                .collect(Collectors.toMap(Inventory::getProductId, Function.identity()));
+        Map<Long, List<ProductSkuView>> skusByProduct = skuService.viewsByProductIds(productIds);
         Set<Long> categoryIds = products.stream().map(Product::getCategoryId).collect(Collectors.toSet());
         Map<Long, String> categoryNames = categoryMapper.selectByIds(categoryIds).stream()
                 .collect(Collectors.toMap(Category::getId, Category::getName));
-        Set<Long> shopIds = products.stream().map(Product::getShopId).collect(Collectors.toSet());
+        Set<Long> shopIds = products.stream().map(Product::getShopId).filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
         Map<Long, String> shopNames = shopIds.isEmpty()
                 ? Map.of()
                 : shopMapper.selectByIds(shopIds).stream()
                         .collect(Collectors.toMap(Shop::getId, Shop::getName));
         return products.stream()
-                .map(product -> toView(
+                .map(product -> buildView(
                         product,
                         categoryNames.getOrDefault(product.getCategoryId(), ""),
                         shopNames.getOrDefault(product.getShopId(), ""),
-                        inventories.get(product.getId())))
+                        skusByProduct.getOrDefault(product.getId(), List.of())))
                 .toList();
     }
 
-    private ProductView toView(Product product, String categoryName, String shopName, Inventory inventory) {
+    private ProductView buildView(Product product, String categoryName, String shopName,
+                                  List<ProductSkuView> skus) {
+        int totalStock = skus.stream().mapToInt(ProductSkuView::stock).sum();
         return new ProductView(
                 product.getId(),
                 product.getCategoryId(),
@@ -495,11 +533,12 @@ public class ProductService {
                 product.getDescription(),
                 product.getImageUrl(),
                 product.getPrice(),
-                inventory == null ? 0 : inventory.getStock(),
+                totalStock,
                 product.getSalesCount() == null ? 0 : product.getSalesCount(),
                 product.getStatus(),
                 product.getCreatedAt(),
-                product.getUpdatedAt());
+                product.getUpdatedAt(),
+                skus);
     }
 
     private static String normalize(String value) {

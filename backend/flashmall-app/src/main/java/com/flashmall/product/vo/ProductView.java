@@ -2,6 +2,7 @@ package com.flashmall.product.vo;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record ProductView(
         Long id,
@@ -17,5 +18,6 @@ public record ProductView(
         int salesCount,
         String status,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt) {
+        LocalDateTime updatedAt,
+        List<ProductSkuView> skus) {
 }

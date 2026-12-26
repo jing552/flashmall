@@ -23,6 +23,7 @@ export interface AdminSeckillQuery {
 export interface SeckillSavePayload {
   name: string
   productId: number
+  skuId?: number
   seckillPrice: number
   totalQuantity: number
   perUserLimit: number

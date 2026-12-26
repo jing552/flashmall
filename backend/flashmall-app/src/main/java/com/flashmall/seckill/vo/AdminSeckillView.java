@@ -9,6 +9,8 @@ public record AdminSeckillView(
         Long productId,
         String productName,
         String productImage,
+        Long skuId,
+        String skuName,
         BigDecimal productPrice,
         BigDecimal seckillPrice,
         Integer totalQuantity,

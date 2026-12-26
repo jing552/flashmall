@@ -8,16 +8,18 @@ import com.flashmall.cart.vo.CartItemView;
 import com.flashmall.cart.vo.CartView;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
-import com.flashmall.product.entity.Inventory;
 import com.flashmall.product.entity.Product;
+import com.flashmall.product.entity.ProductSku;
 import com.flashmall.product.enums.ProductStatus;
-import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.product.mapper.ProductSkuMapper;
+import com.flashmall.product.service.ProductSkuService;
 import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -34,14 +36,16 @@ public class CartService {
 
     private final CartItemMapper cartItemMapper;
     private final ProductMapper productMapper;
-    private final InventoryMapper inventoryMapper;
+    private final ProductSkuMapper skuMapper;
+    private final ProductSkuService skuService;
     private final ShopMapper shopMapper;
 
-    public CartService(CartItemMapper cartItemMapper, ProductMapper productMapper, InventoryMapper inventoryMapper,
-                       ShopMapper shopMapper) {
+    public CartService(CartItemMapper cartItemMapper, ProductMapper productMapper,
+                       ProductSkuMapper skuMapper, ProductSkuService skuService, ShopMapper shopMapper) {
         this.cartItemMapper = cartItemMapper;
         this.productMapper = productMapper;
-        this.inventoryMapper = inventoryMapper;
+        this.skuMapper = skuMapper;
+        this.skuService = skuService;
         this.shopMapper = shopMapper;
     }
 
@@ -54,31 +58,42 @@ public class CartService {
         if (items.isEmpty()) {
             return new CartView(List.of(), 0, ZERO_AMOUNT);
         }
-        List<Long> productIds = items.stream().map(CartItem::getProductId).toList();
+        List<Long> productIds = items.stream().map(CartItem::getProductId).distinct().toList();
+        List<Long> skuIds = items.stream().map(CartItem::getSkuId).distinct().toList();
         Map<Long, Product> products = productMapper.selectByIds(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
-        Map<Long, Inventory> inventories = inventoryMapper.selectByIds(productIds).stream()
-                .collect(Collectors.toMap(Inventory::getProductId, Function.identity()));
+        Map<Long, ProductSku> skus = skuMapper.selectByIds(skuIds).stream()
+                .collect(Collectors.toMap(ProductSku::getId, Function.identity()));
 
         int totalQuantity = 0;
         BigDecimal totalAmount = ZERO_AMOUNT;
-        List<CartItemView> views = new java.util.ArrayList<>();
+        List<CartItemView> views = new ArrayList<>();
         for (CartItem item : items) {
             Product product = products.get(item.getProductId());
             if (product == null) {
                 continue;
             }
-            int stock = stockOf(inventories.get(item.getProductId()));
-            BigDecimal subtotal = product.getPrice()
+            ProductSku sku = skus.get(item.getSkuId());
+            boolean skuValid = sku != null && Boolean.TRUE.equals(sku.getEnabled())
+                    && product.getId().equals(sku.getProductId());
+            int stock = skuValid && sku.getStock() != null ? sku.getStock() : 0;
+            BigDecimal price = sku == null || sku.getPrice() == null ? product.getPrice() : sku.getPrice();
+            BigDecimal subtotal = price
                     .multiply(BigDecimal.valueOf(item.getQuantity()))
                     .setScale(2, RoundingMode.HALF_UP);
-            boolean onSale = ProductStatus.ON_SALE.name().equals(product.getStatus());
+            boolean onSale = ProductStatus.ON_SALE.name().equals(product.getStatus()) && skuValid;
+            String imageUrl = sku != null && sku.getImageUrl() != null && !sku.getImageUrl().isBlank()
+                    ? sku.getImageUrl()
+                    : product.getImageUrl();
+            String skuName = sku == null ? "规格已失效" : sku.getSpecSummary();
             views.add(new CartItemView(
                     item.getId(),
                     product.getId(),
+                    item.getSkuId(),
                     product.getName(),
-                    product.getImageUrl(),
-                    product.getPrice(),
+                    skuName,
+                    imageUrl,
+                    price,
                     stock,
                     item.getQuantity(),
                     subtotal,
@@ -94,17 +109,19 @@ public class CartService {
     public CartView addItem(Long userId, CartItemRequest request) {
         Product product = requireOnSaleProduct(request.productId());
         assertNotOwnProduct(userId, product);
-        int stock = requireStock(product.getId());
-        CartItem existing = findItem(userId, product.getId());
+        ProductSku sku = skuService.resolveSku(product.getId(), request.skuId());
+        int stock = stockOf(sku);
+        CartItem existing = findItem(userId, sku.getId());
         int currentQuantity = existing == null ? 0 : existing.getQuantity();
         int newQuantity = currentQuantity + request.quantity();
         if (newQuantity > MAX_QUANTITY) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "购买数量过多，请减少数量后再试");
         }
+        String displayName = skuService.displayName(product.getName(), sku);
         if (newQuantity > stock) {
             String message = currentQuantity > 0
-                    ? "「" + product.getName() + "」库存不足，请调整购物车中的数量后再试"
-                    : "「" + product.getName() + "」库存不足，请减少购买数量后再试";
+                    ? "「" + displayName + "」库存不足，请调整购物车中的数量后再试"
+                    : "「" + displayName + "」库存不足，请减少购买数量后再试";
             throw new BusinessException(ErrorCode.CONFLICT, message);
         }
         LocalDateTime now = LocalDateTime.now();
@@ -112,6 +129,7 @@ public class CartService {
             CartItem item = new CartItem();
             item.setUserId(userId);
             item.setProductId(product.getId());
+            item.setSkuId(sku.getId());
             item.setQuantity(newQuantity);
             item.setCreatedAt(now);
             item.setUpdatedAt(now);
@@ -129,17 +147,22 @@ public class CartService {
     }
 
     @Transactional
-    public CartView updateItem(Long userId, Long productId, int quantity) {
-        CartItem item = findItem(userId, productId);
+    public CartView updateItem(Long userId, Long skuId, int quantity) {
+        CartItem item = resolveCartItem(userId, skuId);
         if (item == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "购物车中已没有这件商品，请刷新后重试");
         }
-        Product product = requireOnSaleProduct(productId);
+        Long resolvedSkuId = item.getSkuId();
+        ProductSku sku = resolvedSkuId == null ? null : skuMapper.selectById(resolvedSkuId);
+        if (sku == null || !Boolean.TRUE.equals(sku.getEnabled())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "所选商品规格已下架，请移除后重新选择");
+        }
+        Product product = requireOnSaleProduct(sku.getProductId());
         assertNotOwnProduct(userId, product);
-        int stock = requireStock(productId);
+        int stock = stockOf(sku);
         if (quantity > stock) {
             throw new BusinessException(ErrorCode.CONFLICT,
-                    "「" + product.getName() + "」库存不足，请减少购买数量后再试");
+                    "「" + skuService.displayName(product.getName(), sku) + "」库存不足，请减少购买数量后再试");
         }
         item.setQuantity(quantity);
         item.setUpdatedAt(LocalDateTime.now());
@@ -148,10 +171,31 @@ public class CartService {
     }
 
     @Transactional
-    public void removeItem(Long userId, Long productId) {
-        cartItemMapper.delete(Wrappers.<CartItem>lambdaQuery()
+    public void removeItem(Long userId, Long skuId) {
+        CartItem item = resolveCartItem(userId, skuId);
+        if (item == null) {
+            return;
+        }
+        cartItemMapper.deleteById(item.getId());
+    }
+
+    /**
+     * Resolves an item by SKU id first (current API), then falls back to product id so legacy
+     * single-SKU callers using /cart/items/{productId} keep working.
+     */
+    private CartItem resolveCartItem(Long userId, Long pathId) {
+        CartItem bySku = findItem(userId, pathId);
+        if (bySku != null) {
+            return bySku;
+        }
+        if (pathId == null) {
+            return null;
+        }
+        List<CartItem> byProduct = cartItemMapper.selectList(Wrappers.<CartItem>lambdaQuery()
                 .eq(CartItem::getUserId, userId)
-                .eq(CartItem::getProductId, productId));
+                .eq(CartItem::getProductId, pathId)
+                .orderByAsc(CartItem::getId));
+        return byProduct.isEmpty() ? null : byProduct.get(0);
     }
 
     @Transactional
@@ -159,10 +203,13 @@ public class CartService {
         cartItemMapper.delete(Wrappers.<CartItem>lambdaQuery().eq(CartItem::getUserId, userId));
     }
 
-    private CartItem findItem(Long userId, Long productId) {
+    private CartItem findItem(Long userId, Long skuId) {
+        if (skuId == null) {
+            return null;
+        }
         return cartItemMapper.selectOne(Wrappers.<CartItem>lambdaQuery()
                 .eq(CartItem::getUserId, userId)
-                .eq(CartItem::getProductId, productId));
+                .eq(CartItem::getSkuId, skuId));
     }
 
     private Product requireOnSaleProduct(Long productId) {
@@ -186,12 +233,7 @@ public class CartService {
         }
     }
 
-    private int requireStock(Long productId) {
-        Inventory inventory = inventoryMapper.selectById(productId);
-        return stockOf(inventory);
-    }
-
-    private static int stockOf(Inventory inventory) {
-        return inventory == null || inventory.getStock() == null ? 0 : inventory.getStock();
+    private static int stockOf(ProductSku sku) {
+        return sku == null || sku.getStock() == null ? 0 : sku.getStock();
     }
 }

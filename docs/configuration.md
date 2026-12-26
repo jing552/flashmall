@@ -75,7 +75,7 @@
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-## 七、Flyway 迁移（V1–V11）
+## 七、Flyway 迁移（V1–V12）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -92,3 +92,4 @@
 | V9 | 优惠券、用户优惠券与订单优惠快照字段 |
 | V10 | 年终好物节公告链接与演示优惠券 |
 | V11 | 秒杀活动、用户配额、秒杀订单表与订单秒杀字段 |
+| V12 | 多规格 SKU 表；老商品回填默认 SKU；购物车/订单/秒杀绑定 `sku_id` 并回填历史记录；库存按启用 SKU 汇总 |

@@ -8,6 +8,7 @@ import type {
   Product,
   SellerApplicationView,
   SellerView,
+  SkuStockView,
 } from '../types'
 import { apiRequest } from './http'
 
@@ -19,6 +20,13 @@ export interface AdminProductQuery {
   status?: string
 }
 
+export interface SkuPayload {
+  specs: Array<{ name: string; value: string }>
+  price: number
+  stock: number
+  imageUrl?: string
+}
+
 export interface ProductCreatePayload {
   categoryId: number
   name: string
@@ -26,6 +34,7 @@ export interface ProductCreatePayload {
   imageUrl: string
   price: number
   stock: number
+  skus?: SkuPayload[]
 }
 
 export interface ProductUpdatePayload {
@@ -34,6 +43,7 @@ export interface ProductUpdatePayload {
   description: string
   imageUrl: string
   price: number
+  skus?: SkuPayload[]
 }
 
 export interface CategoryPayload {
@@ -65,6 +75,10 @@ export function adminCreateProductApi(data: ProductCreatePayload): Promise<Produ
   return apiRequest<Product>({ url: '/admin/products', method: 'post', data })
 }
 
+export function adminGetProductApi(id: number): Promise<Product> {
+  return apiRequest<Product>({ url: `/admin/products/${id}`, method: 'get' })
+}
+
 export function adminUpdateProductApi(id: number, data: ProductUpdatePayload): Promise<Product> {
   return apiRequest<Product>({ url: `/admin/products/${id}`, method: 'put', data })
 }
@@ -84,6 +98,18 @@ export function adminGetInventoryApi(id: number): Promise<InventoryView> {
 export function adminUpdateInventoryApi(id: number, stock: number): Promise<InventoryView> {
   return apiRequest<InventoryView>({
     url: `/admin/products/${id}/inventory`,
+    method: 'put',
+    data: { stock },
+  })
+}
+
+export function adminUpdateSkuInventoryApi(
+  productId: number,
+  skuId: number,
+  stock: number,
+): Promise<SkuStockView> {
+  return apiRequest<SkuStockView>({
+    url: `/admin/products/${productId}/skus/${skuId}/inventory`,
     method: 'put',
     data: { stock },
   })

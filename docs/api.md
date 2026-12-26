@@ -35,9 +35,9 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | `/api/categories` | 公开 | 分类列表 |
-| GET | `/api/products?page=&size=&categoryId=&keyword=&sort=&minPrice=&maxPrice=&inStockOnly=` | 公开 | 在售商品分页；`sort` 支持 `default`/`newest`/`sales_desc`/`price_asc`/`price_desc`；价格为闭区间；返回含 `salesCount` |
+| GET | `/api/products?page=&size=&categoryId=&keyword=&sort=&minPrice=&maxPrice=&inStockOnly=` | 公开 | 在售商品分页；`sort` 支持 `default`/`newest`/`sales_desc`/`price_asc`/`price_desc`；价格为闭区间；`price` 为启用 SKU 最低价，`stock` 为启用 SKU 库存之和，`skus` 为启用规格列表；返回含 `salesCount` |
 | GET | `/api/products/recommendations?keywords=&limit=16` | 公开 | 个性化推荐（关键词加权 + 有货优先 + 销量兜底，`limit` 1–24，不落库关键词） |
-| GET | `/api/products/{id}` | 公开 | 在售商品详情 |
+| GET | `/api/products/{id}` | 公开 | 在售商品详情；`skus[]` 包含 `id`、`specs[{name,value}]`、`specSummary`、`price`、`stock`、`imageUrl`、`enabled`，供详情页规格选择与结算校验 |
 | GET | `/api/products/{productId}/reviews?page=&size=` | 公开 | 商品评价分页 + 平均分/评价数（只暴露昵称） |
 | POST | `/api/orders/{orderId}/items/{itemId}/review` | 登录（仅本人已完成订单） | 评价订单商品（1–5 星 + 文本），每个订单商品仅一次 |
 
@@ -45,15 +45,15 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | `/api/cart` | 登录 | 查看购物车 |
-| POST | `/api/cart/items` | 登录 | 加入购物车（校验在售、库存与自有店铺限制） |
-| PUT / DELETE | `/api/cart/items/{productId}` | 登录 | 修改数量 / 移除商品 |
+| GET | `/api/cart` | 登录 | 查看购物车（每条按 SKU 返回 `skuId`、`skuName`、价格、小计、库存状态） |
+| POST | `/api/cart/items` | 登录 | 加入购物车：`{ productId, skuId?, quantity }`；未传 `skuId` 时取该商品首个启用规格以兼容旧调用；校验在售、规格归属与库存、自有店铺限制 |
+| PUT / DELETE | `/api/cart/items/{skuId}` | 登录 | 修改数量 / 移除规格行（优先按 `skuId` 匹配；兼容旧调用时回退按 `productId` 匹配首行） |
 | DELETE | `/api/cart` | 登录 | 清空购物车 |
-| POST | `/api/orders` | 登录 | 异步下单受理：`items` + 收货信息，可选 `userCouponId`、`seckillId`、`Idempotency-Key`；校验在售/限购/价格后预扣库存并投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }` |
+| POST | `/api/orders` | 登录 | 异步下单受理：`items[{ productId, skuId?, quantity }]` + 收货信息，可选 `userCouponId`、`seckillId`、`Idempotency-Key`；未传 `skuId` 时取首个启用规格；按 SKU 校验在售/限购/价格并预扣库存后投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }` |
 | GET | `/api/orders/submissions/{orderNo}` | 登录（仅本人） | 查询异步下单结果；完成后返回 `{ id, orderNo, status }`，失败返回业务错误 |
-| GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（含明细与是否已评价） |
+| GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（订单项含 `skuId` / `skuName` 规格快照与是否已评价） |
 | GET | `/api/orders/active-count` | 登录 | 未处理订单数量（`PENDING_PAYMENT` / `PAID` / `SHIPPED`），用于头像菜单数字提示 |
-| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情 |
+| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情（含规格快照） |
 | POST | `/api/orders/{id}/pay` | 登录（仅本人） | 模拟支付（`MOCK` 渠道），重复支付返回同一支付流水 |
 | POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单，回补库存并释放优惠券/秒杀名额；重复取消幂等 |
 | POST | `/api/orders/{id}/confirm` | 登录（仅本人） | 已发货订单确认收货 |
@@ -66,17 +66,18 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | `/api/seckill/activities` | 公开 | 进行中/即将开始/已抢光活动列表：商品、原价、秒杀价、每人限购、起止时间、展示状态；不返回总量/已抢/库存 |
-| GET | `/api/seckill/activities/{id}` | 公开 | 秒杀活动详情（不返回内部数量） |
+| GET | `/api/seckill/activities` | 公开 | 进行中/即将开始/已抢光活动列表：商品、绑定规格（`skuId`/`skuName`）、规格原价、秒杀价、每人限购、起止时间、展示状态；不返回总量/已抢/库存 |
+| GET | `/api/seckill/activities/{id}` | 公开 | 秒杀活动详情（含绑定规格，不返回内部数量） |
 
 ## 五、卖家工作台（仅 `SELLER`）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET / POST | `/api/seller/products` | 卖家 | 本店铺商品分页 / 新增商品（默认下架，归属当前卖家店铺） |
-| GET / PUT | `/api/seller/products/{id}` | 卖家 | 查看 / 编辑自己店铺商品（跨店铺 404） |
+| GET / POST | `/api/seller/products` | 卖家 | 本店铺商品分页 / 新增商品（默认下架，归属当前卖家店铺）；请求体支持 `skus[{ specs, price, stock, imageUrl }]`，省略时按单个默认规格创建 |
+| GET / PUT | `/api/seller/products/{id}` | 卖家 | 查看 / 编辑自己店铺商品（跨店铺 404）；返回启用 SKU 列表；传入 `skus` 时按规格组合同步增改/停用旧规格 |
 | PATCH | `/api/seller/products/{id}/status` | 卖家 | 自己店铺商品上下架（上架直接生效） |
-| GET / PUT | `/api/seller/products/{id}/inventory` | 卖家 | 查看 / 调整自己店铺商品库存 |
+| GET / PUT | `/api/seller/products/{id}/inventory` | 卖家 | 查看 / 按汇总值调整商品总库存（兼容接口；差额分配到启用规格并同步汇总） |
+| PUT | `/api/seller/products/{id}/skus/{skuId}/inventory` | 卖家 | 调整指定启用规格的库存（`{ stock }`），返回该规格库存与商品总库存；跨店铺/已停用规格 404 |
 | GET | `/api/seller/reviews?page=&size=&productId=&rating=&keyword=&replied=` | 卖家 | 仅本店铺商品评价分页与筛选 |
 | PUT / DELETE | `/api/seller/reviews/{id}/reply` | 卖家 | 回复/编辑或删除本店铺评价的商家回复（跨店铺 404） |
 | GET | `/api/seller/chat/conversations?page=&size=` | 卖家 | 本店铺会话分页（含买家、商品、未读数） |
@@ -112,10 +113,11 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET / POST | `/api/admin/products` | 全部店铺商品分页（筛选/关键字/状态）/ 新增商品 |
-| GET / PUT | `/api/admin/products/{id}` | 商品详情 / 编辑 |
+| GET / POST | `/api/admin/products` | 全部店铺商品分页（筛选/关键字/状态）/ 新增商品（支持 `skus` 多规格，省略时单个默认规格） |
+| GET / PUT | `/api/admin/products/{id}` | 商品详情（含启用 SKU）/ 编辑（传入 `skus` 时同步规格组合，省略时兼容更新单规格价格） |
 | PATCH | `/api/admin/products/{id}/status` | 商品上下架 |
-| GET / PUT | `/api/admin/products/{id}/inventory` | 查看 / 调整库存 |
+| GET / PUT | `/api/admin/products/{id}/inventory` | 查看 / 按汇总值调整库存（兼容接口） |
+| PUT | `/api/admin/products/{id}/skus/{skuId}/inventory` | 调整指定启用规格的库存（`{ stock }`） |
 | POST / PUT / DELETE | `/api/admin/categories`、`/api/admin/categories/{id}` | 新增 / 编辑 / 删除分类（分类下有商品禁止删除） |
 | GET | `/api/admin/orders?page=&size=&status=&keyword=` | 订单分页（关键字匹配订单号） |
 | GET | `/api/admin/orders/{id}` | 订单详情 |
@@ -133,8 +135,8 @@
 | GET / POST | `/api/admin/coupons` | 优惠券分页（状态/关键字）/ 新建优惠券 |
 | PUT | `/api/admin/coupons/{id}` | 编辑优惠券（发行数量不可小于已领数量，更新后重置库存缓存） |
 | PATCH | `/api/admin/coupons/{id}/status` | 启用 / 停用优惠券 |
-| GET / POST | `/api/admin/seckill/activities` | 秒杀活动分页（状态/关键字）/ 新建活动 |
-| PUT | `/api/admin/seckill/activities/{id}` | 编辑秒杀活动（已有用户参与时不可更换商品，数量不可小于已抢数量） |
+| GET / POST | `/api/admin/seckill/activities` | 秒杀活动分页（状态/关键字）/ 新建活动（绑定 `productId` 与 `skuId`，省略 `skuId` 时取首个启用规格） |
+| PUT | `/api/admin/seckill/activities/{id}` | 编辑秒杀活动（已有用户参与时不可更换商品或规格，数量不可小于已抢数量；秒杀价需低于所选 SKU 价格且数量不超过该 SKU 库存） |
 | PATCH | `/api/admin/seckill/activities/{id}/status` | 启用 / 停用秒杀活动 |
 
 ## 九、监控与健康检查
@@ -159,12 +161,19 @@
 - 支付流水、订单商品名称与价格、优惠券与秒杀信息均为下单/支付时快照，后续改价不影响历史订单。
 - 评价仅已完成订单可提交，`order_item_id` 唯一约束保证每个订单商品只能评价一次。
 
+### 多规格 SKU 规则（M16）
+
+- 数据模型：`product_skus` 每个 SKU 保存规格 JSON（如 `键位：86键 / 颜色：黑色`）、规格摘要、独立 `price`、`stock`、`imageUrl` 与启用状态；`inventory.stock` 保留为启用 SKU 库存汇总（商品总库存），`products.price` 为启用 SKU 最低价。
+- 管理端：商品新增/编辑可提交最多 50 个 SKU、每个 SKU 最多 5 个规格属性；按属性组合唯一性校验，重复组合/空属性/非法价格或库存返回 400；编辑时相同组合复用原 SKU，新组合新增，未提交的旧组合置为停用（不物理删除，已停用规格不再对外展示与售卖）；商品从默认单规格升级为多规格时复用旧默认 SKU 记录承载首个新组合，避免在途秒杀/购物车引用失效。
+- 买家端：商品详情返回启用 SKU；加购、下单精确到 `skuId`，同一商品不同规格可分别加购与同一订单购买；订单项保存 `productId/skuId/productName/skuName` 快照；按规格售罄不影响同商品其他规格。未传 `skuId` 的旧调用自动使用该商品首个启用 SKU。
+- 库存与秒杀：Redis 库存键改为 `flashmall:sku:stock:{skuId}`；`StockService` 按 SKU 升序原子预扣；数据库兜底为 `UPDATE product_skus SET stock = stock - ? WHERE id = ? AND enabled = 1 AND stock >= ?`；落库/取消后同步 `inventory.stock = SUM(启用 SKU stock)`。秒杀活动绑定具体 `skuId`，只能按对应商品+规格下单，并扣减/返还该 SKU 库存。
+
 ### 异步下单与防超卖
 
-- `POST /api/orders` 校验商品存在/在售/自有店铺限制并生成服务端价格快照，随后用 Redis + Lua 按 `productId` 升序一次性预扣全部库存（任一不足整单失败，无部分预扣），再投递持久化消息到 `flashmall.order.create.queue`（correlated publisher confirm + mandatory return），确认后返回 `CREATING`。
-- 消费者默认 8 并发、批量拉取（batch-size=20，最长等待 50ms）后逐条事务落库、写入订单明细、扣减数据库库存并清理购物车（秒杀订单不清空购物车）。
-- 防超卖兜底：`UPDATE inventory SET stock = stock - ? WHERE product_id = ? AND stock >= ?`，任一失败整单回滚；落库/消费失败补偿 Redis 预扣、释放优惠券与秒杀名额、释放幂等键。
-- 取消/超时取消通过状态条件更新抢占唯一取消权，事务内回补 MySQL 库存，after-commit 回补 Redis 库存；重复取消/重复消息幂等。
+- `POST /api/orders` 校验商品存在/在售/规格归属/自有店铺限制并生成服务端 SKU 价格快照，随后用 Redis + Lua 按 `skuId` 升序一次性预扣全部规格库存（任一不足整单失败，无部分预扣），再投递持久化消息到 `flashmall.order.create.queue`（correlated publisher confirm + mandatory return），确认后返回 `CREATING`。
+- 消费者默认 8 并发、批量拉取（batch-size=20，最长等待 50ms）后逐条事务落库、写入订单明细（含规格快照）、扣减数据库 SKU 库存、同步商品汇总库存并清理已购 SKU 对应的购物车行（秒杀订单不清空购物车）。
+- 防超卖兜底：`UPDATE product_skus SET stock = stock - ? WHERE id = ? AND enabled = 1 AND stock >= ?`，任一失败整单回滚；落库/消费失败补偿 Redis 预扣、释放优惠券与秒杀名额、释放幂等键。
+- 取消/超时取消通过状态条件更新抢占唯一取消权，事务内回补 MySQL SKU 库存并同步商品汇总库存，after-commit 回补 Redis SKU 库存；重复取消/重复消息幂等。
 - 下单幂等：`Idempotency-Key`（≤64 位字母/数字/下划线/连字符）；Redis 状态机记录处理中/完成/失败，失败后可重试。
 
 ### 优惠券规则（M14）
@@ -176,10 +185,10 @@
 
 ### 秒杀规则（M15）
 
-- 活动需启用且处于开始/结束时间窗口内；秒杀价需低于商品原价；总量不超过商品当前可售库存；每人限购不超过总量。
-- `POST /api/orders` 可选 `seckillId`，一次秒杀订单仅允许对应商品且数量不超过每人限购；按秒杀价生成订单项快照（`originalAmount` 为秒杀价合计，可继续使用优惠券）。
-- 名额预占：Redis Lua 原子扣减 `flashmall:seckill:stock:{activityId}` 并校验 `flashmall:seckill:users:{activityId}` 每人已占数量；数据库 `seckill_activities.claimed_count`、`seckill_user_quotas` 条件递增与 `seckill_orders` 记录兜底，失败补偿 Redis 并回滚。
-- 异步落库成功关联订单并置 `CONFIRMED`；提交失败、落库失败、用户取消或超时取消时置 `RELEASED` 并返还名额（事务提交后释放 Redis）；支付成功名额保持占用；秒杀订单与普通订单共享商品真实库存且不清空购物车。
+- 活动需启用且处于开始/结束时间窗口内，并绑定具体商品规格 `skuId`；秒杀价需低于该 SKU 原价；总量不超过该 SKU 当前可售库存；每人限购不超过总量。
+- `POST /api/orders` 可选 `seckillId`，一次秒杀订单仅允许对应商品+规格且数量不超过每人限购；按秒杀价生成订单项快照（`originalAmount` 为秒杀价合计，可继续使用优惠券）。
+- 名额预占：Redis Lua 原子扣减 `flashmall:seckill:stock:{activityId}` 并校验 `flashmall:seckill:users:{activityId}` 每人已占数量；数据库 `seckill_activities.claimed_count`、`seckill_user_quotas` 条件递增与 `seckill_orders`（记录 `skuId`）兜底，失败补偿 Redis 并回滚。
+- 异步落库成功关联订单并置 `CONFIRMED`；提交失败、落库失败、用户取消或超时取消时置 `RELEASED` 并返还名额（事务提交后释放 Redis）；支付成功名额保持占用；秒杀订单与普通订单共享对应 SKU 真实库存且不清空购物车。
 
 ### 缓存、限流与可观测性
 

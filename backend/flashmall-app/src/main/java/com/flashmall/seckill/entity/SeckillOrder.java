@@ -16,6 +16,7 @@ public class SeckillOrder {
     private String orderNo;
     private Long orderId;
     private Long productId;
+    private Long skuId;
     private BigDecimal seckillPrice;
     private Integer quantity;
     private String status;
@@ -68,6 +69,14 @@ public class SeckillOrder {
 
     public void setProductId(Long productId) {
         this.productId = productId;
+    }
+
+    public Long getSkuId() {
+        return skuId;
+    }
+
+    public void setSkuId(Long skuId) {
+        this.skuId = skuId;
     }
 
     public BigDecimal getSeckillPrice() {

@@ -1,6 +1,6 @@
 # FlashMall 决策记录
 
-> 本文件记录项目从 M0 到 M15 的关键技术/产品决策、方案取舍与问题复盘；功能清单见 [features.md](features.md)，接口规则见 [api.md](api.md)，推进与验证见 [progress.md](progress.md)。
+> 本文件记录项目从 M0 到 M16 的关键技术/产品决策、方案取舍与问题复盘；功能清单见 [features.md](features.md)，接口规则见 [api.md](api.md)，推进与验证见 [progress.md](progress.md)。
 
 ## 决策速览
 
@@ -13,6 +13,7 @@
 | 权限与账号 | 统一登录；`USER/SELLER/ADMIN` 分权；卖家保留买家能力；管理员仅管理与浏览 | M12、登录与管理员权限边界 |
 | 多卖家与互动 | 店铺隔离商品/评价/聊天，WebSocket + STOMP 实时聊天，站内通知中心 | M10、M11 |
 | 营销能力 | 优惠券状态机与 Redis Lua 防超发；限时秒杀 Redis Lua + 配额表防超卖/限购 | M14、M15 |
+| 商品规格 | 完整多规格 SKU：规格属性组合独立价格/库存/图片，购物车、订单、库存与秒杀精确到 SKU | M16 |
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
@@ -465,6 +466,29 @@
 - 后端 `OrderQueryService.activeCount` 使用 `orders` 条件统计当前用户 `PENDING_PAYMENT/PAID/SHIPPED` 数量，`OrderController` 新增 `GET /api/orders/active-count` 返回 `{ count }`。
 - 前端 `api/order.ts` 新增 `getActiveOrderCountApi`，支付/取消/确认收货成功后派发 `flashmall:orders-changed` 事件；`StoreLayout` 维护 `activeOrderCount`，在头部徽标刷新、路由切换、15 秒轮询与事件触发时更新，并在头像菜单「我的订单」显示数字徽标、计入头像小红点条件。
 
+## 2026-12-26：M16 商品多规格 SKU
+
+- **需求与方案选择**：商品需要可选更多属性（如机械键盘 86键/68键、不同颜色）。对比完整多规格 SKU、轻量选项（共享价格库存）、选项加价 + 共享库存后，选择**完整多规格 SKU**：每个规格组合独立价格、库存和图片，购物车/订单/秒杀精确到 SKU；老商品自动迁移为默认单规格，保持兼容。
+- **数据库（Flyway V12）**：
+  - 新增 `product_skus`：`product_id`、`spec_values`（JSON 文本，如 `[{name:"键位",value:"86键"},{name:"颜色",value:"黑色"}]`）、`spec_summary`、`price`、`stock`、`image_url`、`enabled` 与时间戳；索引 `(product_id, enabled)`，外键关联商品，检查约束保证价格 > 0、库存 ≥ 0。
+  - 为全部存量商品各回填一条「默认规格」SKU（价格、库存沿用原商品与 `inventory`）。
+  - `cart_items` 新增 `sku_id` 并回填默认 SKU，唯一键由 `(user_id, product_id)` 改为 `(user_id, sku_id)`；`order_items` 新增 `sku_id`、`sku_name` 并回填，唯一键改为 `(order_id, sku_id)`，历史订单可同时包含同商品不同规格；`seckill_activities`、`seckill_orders` 新增 `sku_id` 并回填默认 SKU。
+  - `inventory.stock` 继续保留为商品启用 SKU 库存汇总，`products.price` 继续保留为启用 SKU 最低价，使列表筛选/排序 SQL、看板聚合与旧库存接口无需重写。
+- **SKU 模型与兼容**：
+  - `ProductSkuService` 将 SKU 库存作为权威库存，所有 SKU 变更后同步 `inventory` 汇总并写入 Redis；商品新增/编辑请求新增可选 `skus[]`，每个 SKU 支持最多 5 个规格属性，单商品最多 50 个 SKU；规格组合按属性名排序规范化为唯一键校验重复，非法/重复组合返回 400。
+  - 编辑商品传入 `skus` 时按组合匹配复用原 SKU（保留 id），新组合插入，未提交的旧组合置 `enabled=false` 停用而不物理删除；默认单规格升级多规格时，旧默认 SKU 行复用给首个未匹配的新组合，避免绑定旧 SKU 的秒杀活动或购物车引用失效。
+  - 未传 `skus` 的新增/编辑请求沿用旧行为（单默认规格、单 SKU 改价）；未传 `skuId` 的加购/下单旧调用自动选择该商品首个启用 SKU；购物车旧 `PUT/DELETE /api/cart/items/{productId}` 在按 SKU 未命中时回退按商品匹配。
+- **库存与秒杀**：
+  - Redis 库存键由商品改为 `flashmall:sku:stock:{skuId}`；`StockService` 按 SKU 升序原子预扣，数据库兜底改为 `UPDATE product_skus SET stock = stock - ? WHERE id = ? AND enabled = 1 AND stock >= ?`；落库、取消、超时后同步汇总库存并回补 Redis。
+  - 新增按规格调库存接口 `PUT /api/admin/products/{id}/skus/{skuId}/inventory` 与 `/api/seller/...` 对应接口；旧汇总库存接口按「目标总库存 - 当前启用 SKU 总库存」的差额分配到规格，兼容旧调用。
+  - 秒杀活动绑定 `skuId`，秒杀价需低于该 SKU 价格、总量不超过该 SKU 库存；下单校验商品与 SKU 一致并扣对应 SKU 库存，取消/超时释放名额与 SKU 库存。
+- **前端**：
+  - 商品详情 `ProductDetailView`：根据启用 SKU 动态提取规格属性组并展示可点选项，联动所选 SKU 价格、库存状态、规格图片与秒杀活动（仅所选规格命中的活动展示），规格售罄时禁用购买并提示切换；加入购物车/立即购买携带 `skuId`。
+  - 购物车、结算、订单列表/详情展示 `skuName` 规格文案并传递 `skuId`；再次购买按原 SKU 加购；秒杀专区与秒杀结算展示绑定规格。
+  - 卖家/管理员商品管理 `AdminProductsView`：规格属性编辑器（属性名 + 逗号分隔值）一键生成 SKU 组合矩阵，逐 SKU 设置价格、库存、图片；调整库存弹窗按规格列出并分别保存；秒杀管理 `AdminSeckillView` 增加规格选择并校验所选规格价格/库存。
+- **验证**：新增 `MultiSkuIntegrationTest` 2 个集成测试（多规格创建/校验/购物车分规格/混合规格下单/取消回补/旧调用兼容/规格停用与改价/规格与汇总库存调整、秒杀绑定具体 SKU/错误规格拒绝/库存与名额返还）；原有 34 个测试全量回归通过 + 新增 2 个用例定向复测通过（合计 36 个）；前端 `pnpm build` 通过；本地 Edge CDP 验证多规格选择价格联动、加购规格、购物车规格展示、后台规格编辑器与秒杀页；全站巡检无控制台异常与 4xx/5xx，390px 无页面级横向溢出。云端部署与验证见 [progress.md](progress.md)（Flyway V12 执行成功、健康检查 UP、新入口 `index-4JEYNg7P.js`、37 个在售商品与机械键盘 4 个 SKU 返回正常、历史订单/购物车默认 SKU 回填正常）。
+- **演示数据**：本地与云端「机械键盘 Pro」升级为 4 个 SKU：键位 86键/68键 × 颜色 黑色/白色，价格 ¥299/¥309/¥279/¥289，库存 30/24/28/20；原机械键盘秒杀活动复用旧默认 SKU 并展示为 86键黑色（原价 ¥299，秒杀价 ¥159）。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -485,3 +509,4 @@
 | M13 首页改版与演示目录扩充 | 首页发现页（Banner/热销 Top3/个性化推荐）、独立分类/搜索/销量榜页、Redis 热搜榜（动态+兜底）、6 卖家 22 商品 | 完成（已部署云端并验证） |
 | M14 优惠券与年终好物节 | 公告条关闭与活动跳转、年终好物节活动页、领券/我的优惠券/结算选券/订单优惠、后台优惠券管理、Redis Lua 领券防超发与下单锁券核销返还 | 完成（已部署云端并验证） |
 | M15 限时秒杀 | 秒杀专区与倒计时、秒杀结算、后台秒杀管理、Redis Lua 名额预占与限购、数据库配额兜底、取消/超时名额释放 | 完成（已部署云端并验证） |
+| M16 商品多规格 SKU | 规格属性组合独立价格/库存/图片、购物车/订单/秒杀精确到 SKU、按 SKU 预扣与返还库存、后台 SKU 矩阵编辑与规格库存调整 | 完成（已部署云端并验证） |

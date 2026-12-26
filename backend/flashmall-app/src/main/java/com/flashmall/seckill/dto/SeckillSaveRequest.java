@@ -16,6 +16,7 @@ public record SeckillSaveRequest(
         String name,
         @NotNull(message = "请选择秒杀商品")
         Long productId,
+        Long skuId,
         @NotNull(message = "请填写秒杀价")
         @DecimalMin(value = "0.01", message = "秒杀价必须大于 0")
         @Digits(integer = 8, fraction = 2, message = "秒杀价最多 8 位整数、2 位小数")

@@ -38,17 +38,17 @@ public class CartController {
         return ApiResponse.ok(cartService.addItem(currentUser.id(), request));
     }
 
-    @PutMapping("/items/{productId}")
+    @PutMapping("/items/{skuId}")
     public ApiResponse<CartView> updateItem(@AuthenticationPrincipal AuthenticatedUser currentUser,
-                                            @PathVariable Long productId,
+                                            @PathVariable Long skuId,
                                             @Valid @RequestBody CartQuantityRequest request) {
-        return ApiResponse.ok(cartService.updateItem(currentUser.id(), productId, request.quantity()));
+        return ApiResponse.ok(cartService.updateItem(currentUser.id(), skuId, request.quantity()));
     }
 
-    @DeleteMapping("/items/{productId}")
+    @DeleteMapping("/items/{skuId}")
     public ApiResponse<Void> removeItem(@AuthenticationPrincipal AuthenticatedUser currentUser,
-                                        @PathVariable Long productId) {
-        cartService.removeItem(currentUser.id(), productId);
+                                        @PathVariable Long skuId) {
+        cartService.removeItem(currentUser.id(), skuId);
         return ApiResponse.ok();
     }
 

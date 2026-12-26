@@ -5,24 +5,24 @@ export function getCartApi(): Promise<CartView> {
   return apiRequest<CartView>({ url: '/cart', method: 'get' })
 }
 
-export function addCartItemApi(productId: number, quantity: number): Promise<CartView> {
+export function addCartItemApi(productId: number, quantity: number, skuId?: number): Promise<CartView> {
   return apiRequest<CartView>({
     url: '/cart/items',
     method: 'post',
-    data: { productId, quantity },
+    data: { productId, skuId, quantity },
   })
 }
 
-export function updateCartItemApi(productId: number, quantity: number): Promise<CartView> {
+export function updateCartItemApi(skuId: number, quantity: number): Promise<CartView> {
   return apiRequest<CartView>({
-    url: `/cart/items/${productId}`,
+    url: `/cart/items/${skuId}`,
     method: 'put',
     data: { quantity },
   })
 }
 
-export function removeCartItemApi(productId: number): Promise<void> {
-  return apiRequest<void>({ url: `/cart/items/${productId}`, method: 'delete' })
+export function removeCartItemApi(skuId: number): Promise<void> {
+  return apiRequest<void>({ url: `/cart/items/${skuId}`, method: 'delete' })
 }
 
 export function clearCartApi(): Promise<void> {
