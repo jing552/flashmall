@@ -7,6 +7,7 @@
 ## 1. 一分钟速览
 
 - **项目**：FlashMall，全栈高并发电商学习/作品集项目，目标是做出可演示、可扩展、接近真实业务的完整商城系统。
+- **用户画像**：技术用户、正在学习全栈开发过程中；可直接使用准确技术术语交流，不需要刻意简化，重要技术取舍仍先给 2–3 个方案与利弊分析（详见 `rules/collaboration-and-coding.md`）。
 - **技术栈**：Java 21（本机 JDK 22 编译）+ Spring Boot 3.5.16 + MySQL 8 + Flyway（当前 V13）+ Redis 7 + RabbitMQ + MyBatis-Plus；Vue 3 + Vite + TypeScript + Element Plus + Pinia；WebSocket/STOMP；Prometheus + Grafana。
 - **云端演示**：<http://47.115.218.199>（阿里云 4C8G，nginx 80 反代 `/api`、`/ws`、`/actuator`；**用户已明确决定继续使用 IP + HTTP，不购买域名/不做 HTTPS**）。
 - **本地运行**：后端 `http://localhost:18080`、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
