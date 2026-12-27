@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.flashmall.support.ApiTestSupport;
@@ -271,6 +272,250 @@ class PointsIntegrationTest extends ApiTestSupport {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM points_ledger WHERE user_id = ? AND biz_type = 'GAME_SPIN'",
                 Integer.class, userId(username))).isEqualTo(1);
+    }
+
+    @Test
+    void couponRewardRedemptionDeductsPointsAndIssuesCoupon() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String username = registerUser();
+        String userToken = loginToken(username, "pass1234");
+
+        long couponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody("积分兑换券-" + suffix, "100.00", "15.00", 5)).get("id").asLong();
+        JsonNode adjust = okData(post("/api/admin/points/adjust"), adminToken,
+                Map.of("username", username, "points", 100, "reason", "测试发放积分"));
+        assertThat(adjust.get("balance").asInt()).isEqualTo(100);
+
+        Map<String, Object> rewardBody = rewardBody("积分兑换满减券-" + suffix, "COUPON", couponId, null,
+                30, 2, 1, 1);
+        JsonNode reward = okData(post("/api/admin/points/rewards"), adminToken, rewardBody);
+        long rewardId = reward.get("id").asLong();
+        assertThat(reward.get("targetName").asText()).isEqualTo("积分兑换券-" + suffix);
+        assertThat(reward.get("stock").asInt()).isEqualTo(2);
+        assertThat(reward.get("exchangedCount").asInt()).isZero();
+
+        JsonNode rewards = okData(get("/api/points/rewards"), userToken, null);
+        JsonNode rewardView = findById(rewards, rewardId);
+        assertThat(rewardView.get("available").asBoolean()).isTrue();
+        assertThat(rewardView.get("limitReached").asBoolean()).isFalse();
+        assertThat(rewardView.has("stock")).isFalse();
+
+        JsonNode result = okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", rewardId));
+        assertThat(result.get("redemption").get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(result.get("redemption").get("pointsCost").asInt()).isEqualTo(30);
+        assertThat(result.get("overview").get("balance").asInt()).isEqualTo(70);
+        assertThat(result.get("overview").get("totalSpent").asInt()).isEqualTo(30);
+
+        JsonNode mine = okData(get("/api/coupons/mine"), userToken, null);
+        assertThat(mine).anySatisfy(coupon -> {
+            assertThat(coupon.get("couponId").asLong()).isEqualTo(couponId);
+            assertThat(coupon.get("status").asText()).isEqualTo("UNUSED");
+        });
+        expectError(post("/api/points/redemptions"), userToken, 409, 40900,
+                "已达到该奖励的兑换上限，请选择其他奖励", Map.of("rewardId", rewardId));
+        JsonNode adminRewards = okData(get("/api/admin/points/rewards?keyword=积分兑换满减券-" + suffix),
+                adminToken, null);
+        JsonNode adminReward = adminRewards.get("records").get(0);
+        assertThat(adminReward.get("stock").asInt()).isEqualTo(1);
+        assertThat(adminReward.get("exchangedCount").asInt()).isEqualTo(1);
+
+        JsonNode ledger = okData(get("/api/points/ledger?page=1&size=10"), userToken, null);
+        assertThat(ledger.get("total").asLong()).isEqualTo(2);
+        assertThat(ledger.get("records").findValuesAsText("bizType")).contains("POINTS_EXCHANGE", "ADMIN_ADJUST");
+        JsonNode exchangeRow = ledger.get("records").get(0);
+        assertThat(exchangeRow.get("changeAmount").asInt()).isEqualTo(-30);
+        assertThat(exchangeRow.get("balanceAfter").asInt()).isEqualTo(70);
+        assertThat(exchangeRow.get("description").asText()).contains("积分兑换");
+
+        // 积分不足
+        String poorToken = loginToken(registerUser(), "pass1234");
+        expectError(post("/api/points/redemptions"), poorToken, 409, 40900,
+                "积分不足，请先赚取更多积分", Map.of("rewardId", rewardId));
+
+        // 奖励管理校验与禁用
+        expectError(post("/api/admin/points/rewards"), adminToken, 400, 40000,
+                "请选择兑换的优惠券", rewardBody("错误券奖励", "COUPON", null, null, 10, 1, 1, 0));
+        expectError(post("/api/admin/points/rewards"), adminToken, 400, 40000,
+                "请选择正确的奖励类型（优惠券或商品）",
+                rewardBody("错误类型奖励", "OTHER", null, null, 10, 1, 1, 0));
+        JsonNode disabled = okData(patch("/api/admin/points/rewards/" + rewardId + "/status"), adminToken,
+                Map.of("status", "DISABLED"));
+        assertThat(disabled.get("status").asText()).isEqualTo("DISABLED");
+        String richUsername = registerUser();
+        String richToken = loginToken(richUsername, "pass1234");
+        okData(post("/api/admin/points/adjust"), adminToken,
+                Map.of("username", richUsername, "points", 100, "reason", "测试兑换"));
+        expectError(post("/api/points/redemptions"), richToken, 409, 40900,
+                "该奖励暂未开放兑换，请选择其他奖励", Map.of("rewardId", rewardId));
+    }
+
+    @Test
+    void productRewardRedemptionRequiresAddressAndAdminShips() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        long categoryId = createCategory(adminToken, "积分兑换分类");
+        long productId = createPublishedProduct(adminToken, categoryId, "积分兑换商品-" + suffix, "39.90", 5);
+
+        long rewardId = okData(post("/api/admin/points/rewards"), adminToken,
+                rewardBody("积分兑换实物-" + suffix, "PRODUCT", null, productId, 20, 2, 2, 2)).get("id").asLong();
+        JsonNode reward = okData(get("/api/admin/points/rewards?keyword=积分兑换实物-" + suffix), adminToken, null)
+                .get("records").get(0);
+        assertThat(reward.get("imageUrl").asText()).contains("example.com");
+        assertThat(reward.get("targetName").asText()).isEqualTo("积分兑换商品-" + suffix);
+
+        String username = registerUser();
+        String userToken = loginToken(username, "pass1234");
+        okData(post("/api/admin/points/adjust"), adminToken,
+                Map.of("username", username, "points", 100, "reason", "测试实物兑换"));
+
+        // 缺少收货信息
+        expectError(post("/api/points/redemptions"), userToken, 400, 40000,
+                "请填写完整的收货信息", Map.of("rewardId", rewardId));
+        // 无效地址 ID
+        expectError(post("/api/points/redemptions"), userToken, 404, 40400,
+                "收货地址不存在，请重新选择", Map.of("rewardId", rewardId, "addressId", 99999999L));
+        // 电话格式错误
+        expectError(post("/api/points/redemptions"), userToken, 400, 40000,
+                "请填写正确的联系电话（6-20 位数字、+、- 或空格）",
+                Map.of("rewardId", rewardId, "receiverName", "张三", "receiverPhone", "abc",
+                        "receiverAddress", "上海市测试路 1 号"));
+
+        // 地址簿地址兑换
+        JsonNode address = okData(post("/api/user/addresses"), userToken, Map.of(
+                "receiverName", "李四",
+                "receiverPhone", "13800138000",
+                "receiverAddress", "上海市浦东新区积分路 88 号",
+                "isDefault", true));
+        JsonNode first = okData(post("/api/points/redemptions"), userToken,
+                Map.of("rewardId", rewardId, "addressId", address.get("id").asLong()));
+        assertThat(first.get("redemption").get("status").asText()).isEqualTo("PENDING_SHIPMENT");
+        assertThat(first.get("redemption").get("receiverName").asText()).isEqualTo("李四");
+        assertThat(first.get("redemption").get("receiverPhone").asText()).isEqualTo("13800138000");
+        assertThat(first.get("redemption").get("receiverAddress").asText()).isEqualTo("上海市浦东新区积分路 88 号");
+        assertThat(first.get("overview").get("balance").asInt()).isEqualTo(80);
+
+        // 手动填写收货信息兑换第二件
+        JsonNode second = okData(post("/api/points/redemptions"), userToken, Map.of(
+                "rewardId", rewardId,
+                "receiverName", "王五",
+                "receiverPhone", "13900001111",
+                "receiverAddress", "北京市朝阳区积分大厦 6 层"));
+        assertThat(second.get("overview").get("balance").asInt()).isEqualTo(60);
+        expectError(post("/api/points/redemptions"), userToken, 409, 40900,
+                "已达到该奖励的兑换上限，请选择其他奖励", Map.of("rewardId", rewardId));
+
+        JsonNode adminReward = okData(get("/api/admin/points/rewards?keyword=积分兑换实物-" + suffix),
+                adminToken, null).get("records").get(0);
+        assertThat(adminReward.get("stock").asInt()).isZero();
+        assertThat(adminReward.get("exchangedCount").asInt()).isEqualTo(2);
+
+        JsonNode myRedemptions = okData(get("/api/points/redemptions?page=1&size=10"), userToken, null);
+        assertThat(myRedemptions.get("total").asLong()).isEqualTo(2);
+        long redemptionId = myRedemptions.get("records").get(0).get("id").asLong();
+
+        JsonNode adminRedemptions = okData(get("/api/admin/points/redemptions?page=1&size=10&status=PENDING_SHIPMENT&keyword=积分兑换实物-"
+                + suffix), adminToken, null);
+        assertThat(adminRedemptions.get("total").asLong()).isEqualTo(2);
+        assertThat(adminRedemptions.get("records").get(0).get("username").asText()).isEqualTo(username);
+
+        JsonNode shipped = okData(post("/api/admin/points/redemptions/" + redemptionId + "/ship"), adminToken, null);
+        assertThat(shipped.get("status").asText()).isEqualTo("SHIPPED");
+        assertThat(shipped.get("shippedAt").isNull()).isFalse();
+        expectError(post("/api/admin/points/redemptions/" + redemptionId + "/ship"), adminToken,
+                409, 40900, "该兑换记录当前不可发货，请刷新后重试");
+        expectError(post("/api/admin/points/redemptions/99999999/ship"), adminToken,
+                404, 40400, "兑换记录不存在，请刷新后重试");
+    }
+
+    @Test
+    void adminRulesUpdateAndAdjustValidationWork() throws Exception {
+        String adminToken = adminToken();
+        JsonNode initialRules = okData(get("/api/admin/points/rules"), adminToken, null);
+        assertThat(initialRules.get("orderPointsPerYuan").asInt()).isEqualTo(1);
+        assertThat(initialRules.get("gameDailyLimit").asInt()).isEqualTo(1);
+
+        Map<String, Object> newRules = new LinkedHashMap<>();
+        newRules.put("orderPointsPerYuan", 2);
+        newRules.put("checkinRewards", List.of(10, 20));
+        newRules.put("gameRewards", List.of(3, 6));
+        newRules.put("gameDailyLimit", 2);
+        try {
+            JsonNode updated = okData(put("/api/admin/points/rules"), adminToken, newRules);
+            assertThat(updated.get("orderPointsPerYuan").asInt()).isEqualTo(2);
+            assertThat(updated.get("checkinRewards").toString()).isEqualTo("[10,20]");
+            assertThat(updated.get("gameRewards").toString()).isEqualTo("[3,6]");
+            assertThat(updated.get("gameDailyLimit").asInt()).isEqualTo(2);
+
+            String userToken = loginToken(registerUser(), "pass1234");
+            JsonNode overview = okData(get("/api/points/overview"), userToken, null);
+            assertThat(overview.get("orderPointsPerYuan").asInt()).isEqualTo(2);
+            assertThat(overview.get("checkin").get("todayPoints").asInt()).isEqualTo(10);
+            assertThat(overview.get("checkin").get("rewards").toString()).isEqualTo("[10,20]");
+            assertThat(overview.get("game").get("remaining").asInt()).isEqualTo(2);
+            JsonNode checkin = okData(post("/api/points/checkin"), userToken, null);
+            assertThat(checkin.get("points").asInt()).isEqualTo(10);
+            JsonNode spin1 = okData(post("/api/points/game/spin"), userToken, null);
+            assertThat(spin1.get("rewardPoints").asInt()).isIn(3, 6);
+            JsonNode spin2 = okData(post("/api/points/game/spin"), userToken, null);
+            assertThat(spin2.get("overview").get("game").get("remaining").asInt()).isZero();
+            expectError(post("/api/points/game/spin"), userToken, 409, 40900,
+                    "今日抽奖次数已用完，请明天再来");
+        } finally {
+            Map<String, Object> defaults = new LinkedHashMap<>();
+            defaults.put("orderPointsPerYuan", 1);
+            defaults.put("checkinRewards", List.of(5, 5, 5, 5, 5, 5, 20));
+            defaults.put("gameRewards", List.of(1, 2, 3, 4, 5, 6, 8, 10));
+            defaults.put("gameDailyLimit", 1);
+            okData(put("/api/admin/points/rules"), adminToken, defaults);
+        }
+
+        // 管理员手动调整校验
+        String username = registerUser();
+        String userToken = loginToken(username, "pass1234");
+        JsonNode positive = okData(post("/api/admin/points/adjust"), adminToken,
+                Map.of("username", username, "points", 50, "reason", "活动补发"));
+        assertThat(positive.get("balance").asInt()).isEqualTo(50);
+        JsonNode negative = okData(post("/api/admin/points/adjust"), adminToken,
+                Map.of("username", username, "points", -20, "reason", "纠正发放"));
+        assertThat(negative.get("balance").asInt()).isEqualTo(30);
+        expectError(post("/api/admin/points/adjust"), adminToken, 400, 40000,
+                "调整积分不能为 0，请填写正数或负数",
+                Map.of("username", username, "points", 0, "reason", "无效调整"));
+        expectError(post("/api/admin/points/adjust"), adminToken, 409, 40900,
+                "积分余额不足，请重新选择",
+                Map.of("username", username, "points", -100, "reason", "扣减过多"));
+        expectError(post("/api/admin/points/adjust"), adminToken, 404, 40400,
+                "用户不存在，请检查账号",
+                Map.of("username", "no_such_user_xxx", "points", 10, "reason", "测试"));
+        JsonNode ledger = okData(get("/api/points/ledger?page=1&size=10"), userToken, null);
+        assertThat(ledger.get("total").asLong()).isEqualTo(2);
+        assertThat(ledger.get("records").get(0).get("bizType").asText()).isEqualTo("ADMIN_ADJUST");
+        assertThat(ledger.get("records").get(0).get("changeAmount").asInt()).isEqualTo(-20);
+        assertThat(ledger.get("records").get(0).get("description").asText()).contains("纠正发放");
+    }
+
+    private Map<String, Object> rewardBody(String name, String type, Long couponId, Long productId,
+                                           int pointsCost, int stock, int perUserLimit, int sortOrder) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("rewardType", type);
+        body.put("couponId", couponId);
+        body.put("productId", productId);
+        body.put("pointsCost", pointsCost);
+        body.put("stock", stock);
+        body.put("perUserLimit", perUserLimit);
+        body.put("sortOrder", sortOrder);
+        return body;
+    }
+
+    private JsonNode findById(JsonNode array, long id) {
+        for (JsonNode item : array) {
+            if (item.get("id").asLong() == id) {
+                return item;
+            }
+        }
+        return null;
     }
 
     private long createCategory(String adminToken, String name) throws Exception {

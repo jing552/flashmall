@@ -405,6 +405,80 @@ export interface PointsGameSpinView {
   overview: PointsOverview
 }
 
+export interface PointsRewardView {
+  id: number
+  name: string
+  rewardType: 'COUPON' | 'PRODUCT' | string
+  description: string
+  imageUrl: string
+  pointsCost: number
+  perUserLimit: number
+  userRedeemedCount: number
+  available: boolean
+  limitReached: boolean
+}
+
+export interface PointsRedemptionView {
+  id: number
+  rewardId: number
+  rewardName: string
+  rewardType: 'COUPON' | 'PRODUCT' | string
+  pointsCost: number
+  status: 'COMPLETED' | 'PENDING_SHIPMENT' | 'SHIPPED' | string
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+  shippedAt?: string
+  createdAt: string
+}
+
+export interface PointsRedeemResult {
+  redemption: PointsRedemptionView
+  overview: PointsOverview
+}
+
+export interface AdminPointsRewardView {
+  id: number
+  name: string
+  rewardType: 'COUPON' | 'PRODUCT' | string
+  couponId?: number
+  productId?: number
+  targetName: string
+  description: string
+  imageUrl: string
+  pointsCost: number
+  stock: number
+  exchangedCount: number
+  perUserLimit: number
+  sortOrder: number
+  status: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminPointsRedemptionView extends PointsRedemptionView {
+  userId: number
+  username: string
+  productId?: number
+  couponId?: number
+  userCouponId?: number
+}
+
+export interface PointsRulesView {
+  orderPointsPerYuan: number
+  checkinRewards: number[]
+  gameRewards: number[]
+  gameDailyLimit: number
+}
+
+export interface PointsAdjustView {
+  username: string
+  changeAmount: number
+  balance: number
+  totalEarned: number
+  totalSpent: number
+}
+
 export interface CheckoutCouponPreviewView {
   coupons: CheckoutCouponView[]
   appliedCoupons: CheckoutCouponApplyView[]

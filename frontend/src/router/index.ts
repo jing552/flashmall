@@ -247,6 +247,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '秒杀活动' },
       },
       {
+        path: 'points',
+        name: 'admin-points',
+        component: () => import('../views/admin/AdminPointsView.vue'),
+        meta: { title: '积分管理' },
+      },
+      {
         path: 'notifications',
         name: 'admin-notifications',
         component: () => import('../views/NotificationsView.vue'),

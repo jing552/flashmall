@@ -34,6 +34,7 @@ const adminMenuItems = [
   { path: '/admin/contents', label: '内容运营' },
   { path: '/admin/coupons', label: '优惠券管理' },
   { path: '/admin/seckill', label: '秒杀活动' },
+  { path: '/admin/points', label: '积分管理' },
 ]
 
 function menuBadge(path: string): number {

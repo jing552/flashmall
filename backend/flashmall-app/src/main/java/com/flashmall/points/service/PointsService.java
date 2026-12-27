@@ -6,7 +6,6 @@ import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.order.entity.Order;
-import com.flashmall.points.config.PointsProperties;
 import com.flashmall.points.entity.PointsAccount;
 import com.flashmall.points.entity.PointsCheckin;
 import com.flashmall.points.entity.PointsLedger;
@@ -19,12 +18,14 @@ import com.flashmall.points.vo.PointsGameOverviewView;
 import com.flashmall.points.vo.PointsGameSpinView;
 import com.flashmall.points.vo.PointsLedgerView;
 import com.flashmall.points.vo.PointsOverviewView;
+import com.flashmall.points.vo.PointsRulesView;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -36,19 +37,21 @@ public class PointsService {
     public static final String BIZ_ORDER_REWARD = "ORDER_REWARD";
     public static final String BIZ_CHECKIN = "CHECKIN";
     public static final String BIZ_GAME_SPIN = "GAME_SPIN";
+    public static final String BIZ_POINTS_EXCHANGE = "POINTS_EXCHANGE";
+    public static final String BIZ_ADMIN_ADJUST = "ADMIN_ADJUST";
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     private final PointsAccountMapper accountMapper;
     private final PointsLedgerMapper ledgerMapper;
     private final PointsCheckinMapper checkinMapper;
-    private final PointsProperties properties;
+    private final PointsRuleService ruleService;
 
     public PointsService(PointsAccountMapper accountMapper, PointsLedgerMapper ledgerMapper,
-                         PointsCheckinMapper checkinMapper, PointsProperties properties) {
+                         PointsCheckinMapper checkinMapper, PointsRuleService ruleService) {
         this.accountMapper = accountMapper;
         this.ledgerMapper = ledgerMapper;
         this.checkinMapper = checkinMapper;
-        this.properties = properties;
+        this.ruleService = ruleService;
     }
 
     @Transactional
@@ -56,8 +59,9 @@ public class PointsService {
         if (userId == null || order == null || order.getTotalAmount() == null) {
             return 0;
         }
+        PointsRulesView rules = ruleService.current();
         BigDecimal computed = order.getTotalAmount()
-                .multiply(BigDecimal.valueOf(properties.orderPointsPerYuan()))
+                .multiply(BigDecimal.valueOf(rules.orderPointsPerYuan()))
                 .setScale(0, RoundingMode.FLOOR);
         if (computed.signum() <= 0) {
             return 0;
@@ -116,7 +120,7 @@ public class PointsService {
                 .last("LIMIT 1"));
         int streak = last != null && today.minusDays(1).equals(last.getCheckinDate())
                 ? last.getStreakDays() + 1 : 1;
-        List<Integer> rewards = properties.checkinRewards();
+        List<Integer> rewards = ruleService.current().checkinRewards();
         int cycleDay = ((streak - 1) % rewards.size()) + 1;
         int points = rewards.get(cycleDay - 1);
         LocalDateTime now = LocalDateTime.now(ZONE);
@@ -143,11 +147,12 @@ public class PointsService {
         String datePrefix = today + "-";
         List<Long> playedIds = ledgerMapper.lockIdsByBizPrefix(userId, BIZ_GAME_SPIN, datePrefix);
         int played = playedIds == null ? 0 : playedIds.size();
-        int limit = properties.gameDailyLimit();
+        PointsRulesView rules = ruleService.current();
+        int limit = rules.gameDailyLimit();
         if (played >= limit) {
             throw new BusinessException(ErrorCode.CONFLICT, "今日抽奖次数已用完，请明天再来");
         }
-        List<Integer> rewards = properties.gameRewards();
+        List<Integer> rewards = rules.gameRewards();
         int index = ThreadLocalRandom.current().nextInt(rewards.size());
         int points = rewards.get(index);
         LocalDateTime now = LocalDateTime.now(ZONE);
@@ -155,7 +160,21 @@ public class PointsService {
         return new PointsGameSpinView(points, index, buildOverview(userId, account, today));
     }
 
-    private PointsAccount lockAccount(Long userId) {
+    @Transactional
+    public PointsOverviewView adjustByAdmin(Long userId, int delta, String reason) {
+        if (delta == 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "调整积分不能为 0，请填写正数或负数");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写调整原因");
+        }
+        PointsAccount account = lockAccount(userId);
+        applyChange(account, delta, BIZ_ADMIN_ADJUST, UUID.randomUUID().toString(),
+                "管理员调整：" + reason.trim(), LocalDateTime.now(ZONE));
+        return buildOverview(userId, account, LocalDate.now(ZONE));
+    }
+
+    public PointsAccount lockAccount(Long userId) {
         accountMapper.ensureExists(userId);
         PointsAccount account = accountMapper.lockByUserId(userId);
         if (account == null) {
@@ -172,8 +191,8 @@ public class PointsService {
         return count != null && count > 0;
     }
 
-    private void applyChange(PointsAccount account, int delta, String bizType, String bizId,
-                             String description, LocalDateTime now) {
+    public void applyChange(PointsAccount account, int delta, String bizType, String bizId,
+                            String description, LocalDateTime now) {
         int balanceAfter = Math.addExact(value(account.getBalance()), delta);
         if (balanceAfter < 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "积分余额不足，请重新选择");
@@ -206,8 +225,9 @@ public class PointsService {
         int balance = account == null ? 0 : value(account.getBalance());
         int totalEarned = account == null ? 0 : value(account.getTotalEarned());
         int totalSpent = account == null ? 0 : value(account.getTotalSpent());
+        PointsRulesView rules = ruleService.current();
 
-        List<Integer> checkinRewards = properties.checkinRewards();
+        List<Integer> checkinRewards = rules.checkinRewards();
         PointsCheckin last = checkinMapper.selectOne(Wrappers.<PointsCheckin>lambdaQuery()
                 .eq(PointsCheckin::getUserId, userId)
                 .orderByDesc(PointsCheckin::getCheckinDate)
@@ -231,12 +251,12 @@ public class PointsService {
                 .eq(PointsLedger::getBizType, BIZ_GAME_SPIN)
                 .likeRight(PointsLedger::getBizId, today + "-"));
         int playedToday = playedCount == null ? 0 : playedCount.intValue();
-        List<Integer> gameRewards = properties.gameRewards();
+        List<Integer> gameRewards = rules.gameRewards();
         PointsGameOverviewView game = new PointsGameOverviewView(
-                properties.gameDailyLimit(), playedToday,
-                Math.max(0, properties.gameDailyLimit() - playedToday), gameRewards);
+                rules.gameDailyLimit(), playedToday,
+                Math.max(0, rules.gameDailyLimit() - playedToday), gameRewards);
         return new PointsOverviewView(balance, totalEarned, totalSpent,
-                properties.orderPointsPerYuan(), checkin, game);
+                rules.orderPointsPerYuan(), checkin, game);
     }
 
     private static int value(Integer number) {

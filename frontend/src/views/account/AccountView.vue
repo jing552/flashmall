@@ -18,6 +18,7 @@ const allMenus = [
   { name: 'account-addresses', label: '收货地址', icon: '📍', desc: '常用收货信息', buyerOnly: true },
   { name: 'account-favorites', label: '我的收藏', icon: '❤️', desc: '心愿单商品', buyerOnly: true },
   { name: 'account-coupons', label: '我的优惠券', icon: '🎟️', desc: '查看可用与历史优惠券', buyerOnly: true },
+  { name: 'account-points', label: '我的积分', icon: '⭐', desc: '积分余额、签到、转盘与兑换', buyerOnly: true },
   {
     name: 'account-seller-application',
     label: '卖家资格',
@@ -31,7 +32,7 @@ const menus = computed(() => allMenus.filter((menu) => !auth.isAdmin || !menu.bu
 const pageSubtitle = computed(() =>
   auth.isAdmin
     ? '管理个人资料与登录密码'
-    : '管理个人资料、收货地址、收藏商品、优惠券与卖家资格',
+    : '管理个人资料、收货地址、收藏商品、优惠券、积分与卖家资格',
 )
 </script>
 
