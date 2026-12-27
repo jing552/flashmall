@@ -420,7 +420,9 @@ export interface PointsRewardView {
   imageUrl: string
   pointsCost: number
   perUserLimit: number
+  limitPeriod: 'NONE' | 'DAILY' | 'WEEKLY' | string
   userRedeemedCount: number
+  periodRedeemedCount: number
   available: boolean
   limitReached: boolean
 }
@@ -457,6 +459,7 @@ export interface AdminPointsRewardView {
   stock: number
   exchangedCount: number
   perUserLimit: number
+  limitPeriod: 'NONE' | 'DAILY' | 'WEEKLY' | string
   sortOrder: number
   status: string
   createdAt: string

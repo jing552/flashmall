@@ -79,6 +79,8 @@ test('头像菜单进入我的积分，签到与幸运转盘原地更新并展�
     validEnd: iso(72),
     description: 'E2E 积分兑换优惠券',
   })
+  // 先通过领券中心领取同款优惠券，再积分兑换一张，应允许同时持有多张相同优惠券
+  await api('POST', `/api/coupons/${coupon.id}/claim`, buyer.login.accessToken)
   const rewardName = `E2E积分兑换奖励-${suffix}`
   await api('POST', '/api/admin/points/rewards', scenario.adminLogin.accessToken, {
     name: rewardName,
@@ -87,6 +89,7 @@ test('头像菜单进入我的积分，签到与幸运转盘原地更新并展�
     pointsCost: 30,
     stock: 2,
     perUserLimit: 1,
+    limitPeriod: 'DAILY',
     sortOrder: 0,
   })
   await api('POST', '/api/admin/points/adjust', scenario.adminLogin.accessToken, {
@@ -105,6 +108,7 @@ test('头像菜单进入我的积分，签到与幸运转盘原地更新并展�
   await page.locator('.points-tab', { hasText: '积分兑换' }).click()
   const rewardCard = page.locator('.reward-card', { hasText: rewardName })
   await expect(rewardCard).toBeVisible({ timeout: 15_000 })
+  await expect(rewardCard).toContainText('每日限兑 1 次')
   await rewardCard.getByRole('button', { name: '立即兑换' }).click()
   const redeemDialog = page.locator('.el-dialog')
   await expect(redeemDialog).toBeVisible()
@@ -114,6 +118,13 @@ test('头像菜单进入我的积分，签到与幸运转盘原地更新并展�
   await expect(redeemDialog).toBeHidden()
   await expect(balanceCard).toHaveText(String(overviewBeforeRedeem.balance - 30))
   await expect(rewardCard.getByRole('button', { name: '已达兑换上限' })).toBeDisabled()
+  await expect(rewardCard).toContainText('今日已兑 1 次')
+  const mineCoupons = await api<Array<{ couponId: number; status: string }>>(
+    'GET',
+    '/api/coupons/mine',
+    buyer.login.accessToken,
+  )
+  expect(mineCoupons.filter((item) => item.couponId === coupon.id)).toHaveLength(2)
   const redemptionRow = page.locator('.redemption-row', { hasText: rewardName })
   await expect(redemptionRow).toHaveCount(1)
   await expect(redemptionRow).toContainText('已发放')
@@ -146,6 +157,7 @@ test('管理员在积分管理创建奖励、保存规则、调整积分并发�
     pointsCost: 10,
     stock: 2,
     perUserLimit: 1,
+    limitPeriod: 'DAILY',
     sortOrder: 0,
   })
   const rewards = await api<{ records: Array<{ id: number; name: string }> }>(
@@ -201,6 +213,7 @@ test('管理员在积分管理创建奖励、保存规则、调整积分并发�
   const rewardRow = page.locator('.el-table__body tbody tr', { hasText: couponRewardName })
   await expect(rewardRow).toHaveCount(1, { timeout: 15_000 })
   await expect(rewardRow).toContainText(scenario.names.global)
+  await expect(rewardRow).toContainText('每日 1 次')
   await expect(rewardRow).toContainText('启用中')
   await rewardRow.getByRole('button', { name: '停用' }).click()
   await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()

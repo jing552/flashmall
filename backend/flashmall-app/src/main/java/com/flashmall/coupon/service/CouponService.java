@@ -51,6 +51,7 @@ public class CouponService {
     public static final String CLAIM_SOLD_OUT = "SOLD_OUT";
     public static final String CLAIM_NOT_STARTED = "NOT_STARTED";
     public static final String CLAIM_ENDED = "ENDED";
+    public static final String CLAIM_TOKEN = "CLAIM";
     public static final int MAX_STACKABLE_COUPONS = 3;
 
     private static final Logger log = LoggerFactory.getLogger(CouponService.class);
@@ -211,6 +212,7 @@ public class CouponService {
             UserCoupon userCoupon = new UserCoupon();
             userCoupon.setUserId(userId);
             userCoupon.setCouponId(couponId);
+            userCoupon.setClaimToken(CLAIM_TOKEN);
             userCoupon.setStatus(USER_UNUSED);
             userCoupon.setClaimedAt(now);
             userCoupon.setCreatedAt(now);

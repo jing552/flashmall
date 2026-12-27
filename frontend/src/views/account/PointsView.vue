@@ -145,6 +145,13 @@ function rewardTypeLabel(type: string): string {
   return type === 'COUPON' ? '优惠券' : '实物奖励'
 }
 
+function limitText(reward: PointsRewardView): string {
+  if (reward.limitPeriod === 'NONE') return '不限兑换次数'
+  const period = reward.limitPeriod === 'WEEKLY' ? '每周' : '每日'
+  const current = reward.limitPeriod === 'WEEKLY' ? '本周' : '今日'
+  return `${period}限兑 ${reward.perUserLimit} 次 · ${current}已兑 ${reward.periodRedeemedCount ?? 0} 次`
+}
+
 async function loadOverview(silent = false) {
   const showLoading = !silent || !overview.value
   if (showLoading) {
@@ -667,10 +674,7 @@ onMounted(() => {
                 </p>
                 <div class="reward-foot">
                   <span class="reward-cost"><strong>{{ reward.pointsCost }}</strong> 积分</span>
-                  <span class="reward-limit">
-                    每人限兑 {{ reward.perUserLimit }} 次
-                    {{ reward.userRedeemedCount > 0 ? ` · 已兑 ${reward.userRedeemedCount} 次` : '' }}
-                  </span>
+                  <span class="reward-limit">{{ limitText(reward) }}</span>
                 </div>
                 <el-button
                   type="primary"

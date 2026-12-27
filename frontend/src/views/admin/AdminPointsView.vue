@@ -32,6 +32,12 @@ function rewardTypeLabel(type: string): string {
   return type === 'COUPON' ? '优惠券' : '实物奖励'
 }
 
+function rewardLimitLabel(row: AdminPointsRewardView): string {
+  if (row.limitPeriod === 'NONE') return '不限次数'
+  const period = row.limitPeriod === 'WEEKLY' ? '每周' : '每日'
+  return `${period} ${row.perUserLimit} 次`
+}
+
 function redemptionStatusLabel(status: string): string {
   if (status === 'COMPLETED') return '已发放'
   if (status === 'PENDING_SHIPMENT') return '待发货'
@@ -129,6 +135,7 @@ const rewardForm = reactive<{
   pointsCost: number
   stock: number
   perUserLimit: number
+  limitPeriod: 'NONE' | 'DAILY' | 'WEEKLY'
   sortOrder: number
 }>({
   name: '',
@@ -138,6 +145,7 @@ const rewardForm = reactive<{
   pointsCost: 100,
   stock: 10,
   perUserLimit: 1,
+  limitPeriod: 'DAILY',
   sortOrder: 0,
 })
 type TargetOption = { id: number; name: string; description?: string }
@@ -214,6 +222,7 @@ function openCreateReward() {
     pointsCost: 100,
     stock: 10,
     perUserLimit: 1,
+    limitPeriod: 'DAILY',
     sortOrder: 0,
   })
   targetOptions.value = []
@@ -236,6 +245,8 @@ function openEditReward(reward: AdminPointsRewardView) {
     pointsCost: reward.pointsCost,
     stock: reward.stock,
     perUserLimit: reward.perUserLimit,
+    limitPeriod: reward.limitPeriod === 'NONE' || reward.limitPeriod === 'WEEKLY'
+      ? reward.limitPeriod : 'DAILY',
     sortOrder: reward.sortOrder,
   })
   targetOptions.value =
@@ -270,6 +281,7 @@ async function submitReward() {
     pointsCost: Number(rewardForm.pointsCost),
     stock: Number(rewardForm.stock),
     perUserLimit: Number(rewardForm.perUserLimit),
+    limitPeriod: rewardForm.limitPeriod,
     sortOrder: Number(rewardForm.sortOrder),
   }
   rewardSaving.value = true
@@ -651,7 +663,11 @@ onMounted(() => {
                   <span>{{ row.stock }} / {{ row.exchangedCount }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="每人限兑" width="90" align="center" prop="perUserLimit" />
+              <el-table-column label="限兑规则" width="120" align="center">
+                <template #default="{ row }">
+                  {{ rewardLimitLabel(row as AdminPointsRewardView) }}
+                </template>
+              </el-table-column>
               <el-table-column label="状态" width="90" align="center">
                 <template #default="{ row }">
                   <span class="status-pill" :class="row.status === 'ENABLED' ? 'status-onsale' : 'status-offshelf'">
@@ -914,9 +930,27 @@ onMounted(() => {
           <el-input-number v-model="rewardForm.stock" :min="0" :max="1000000" :precision="0" controls-position="right" style="width: 180px" />
           <span class="form-hint inline">剩余可兑换数量</span>
         </el-form-item>
-        <el-form-item label="每人限兑" required>
-          <el-input-number v-model="rewardForm.perUserLimit" :min="1" :max="100" :precision="0" controls-position="right" style="width: 180px" />
-          <span class="form-hint inline">每个用户最多兑换次数</span>
+        <el-form-item label="兑换频率" required>
+          <el-select v-model="rewardForm.limitPeriod" style="width: 180px">
+            <el-option label="不限制" value="NONE" />
+            <el-option label="每日一次/多次" value="DAILY" />
+            <el-option label="每周一次/多次" value="WEEKLY" />
+          </el-select>
+          <span class="form-hint inline">
+            {{ rewardForm.limitPeriod === 'NONE' ? '不限制每用户兑换次数' : '按自然日/自然周重置额度' }}
+          </span>
+        </el-form-item>
+        <el-form-item label="周期兑换次数" required>
+          <el-input-number
+            v-model="rewardForm.perUserLimit"
+            :min="1"
+            :max="100"
+            :precision="0"
+            :disabled="rewardForm.limitPeriod === 'NONE'"
+            controls-position="right"
+            style="width: 180px"
+          />
+          <span class="form-hint inline">每个周期内每用户最多兑换次数</span>
         </el-form-item>
         <el-form-item label="排序值">
           <el-input-number v-model="rewardForm.sortOrder" :min="0" :max="9999" :precision="0" controls-position="right" style="width: 180px" />

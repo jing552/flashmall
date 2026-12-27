@@ -20,6 +20,7 @@ public class PointsReward {
     private Integer stock;
     private Integer exchangedCount;
     private Integer perUserLimit;
+    private String limitPeriod;
     private Integer sortOrder;
     private String status;
     private LocalDateTime createdAt;
@@ -47,6 +48,8 @@ public class PointsReward {
     public void setExchangedCount(Integer exchangedCount) { this.exchangedCount = exchangedCount; }
     public Integer getPerUserLimit() { return perUserLimit; }
     public void setPerUserLimit(Integer perUserLimit) { this.perUserLimit = perUserLimit; }
+    public String getLimitPeriod() { return limitPeriod; }
+    public void setLimitPeriod(String limitPeriod) { this.limitPeriod = limitPeriod; }
     public Integer getSortOrder() { return sortOrder; }
     public void setSortOrder(Integer sortOrder) { this.sortOrder = sortOrder; }
     public String getStatus() { return status; }

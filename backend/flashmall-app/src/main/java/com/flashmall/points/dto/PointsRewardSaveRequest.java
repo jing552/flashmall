@@ -19,9 +19,10 @@ public record PointsRewardSaveRequest(
         @NotNull(message = "请填写兑换库存")
         @Min(value = 0, message = "兑换库存不能小于 0")
         @Max(value = 1000000, message = "兑换库存不能超过 1000000") Integer stock,
-        @NotNull(message = "请填写每人兑换上限")
-        @Min(value = 1, message = "每人兑换上限至少为 1")
-        @Max(value = 100, message = "每人兑换上限不能超过 100") Integer perUserLimit,
+        @NotNull(message = "请填写周期兑换次数")
+        @Min(value = 1, message = "周期兑换次数至少为 1")
+        @Max(value = 100, message = "周期兑换次数不能超过 100") Integer perUserLimit,
+        String limitPeriod,
         @NotNull(message = "请填写排序值")
         @Min(value = 0, message = "排序值不能小于 0")
         @Max(value = 9999, message = "排序值不能超过 9999") Integer sortOrder) {

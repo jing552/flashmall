@@ -21,15 +21,16 @@ import com.flashmall.points.vo.PointsRedemptionView;
 import com.flashmall.points.vo.PointsRewardView;
 import com.flashmall.user.entity.UserAddress;
 import com.flashmall.user.mapper.UserAddressMapper;
+import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,9 @@ public class PointsMallService {
     public static final String REDEMPTION_COMPLETED = "COMPLETED";
     public static final String REDEMPTION_PENDING_SHIPMENT = "PENDING_SHIPMENT";
     public static final String REDEMPTION_SHIPPED = "SHIPPED";
+    public static final String LIMIT_NONE = "NONE";
+    public static final String LIMIT_DAILY = "DAILY";
+    public static final String LIMIT_WEEKLY = "WEEKLY";
 
     private static final Logger log = LoggerFactory.getLogger(PointsMallService.class);
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
@@ -81,14 +85,31 @@ public class PointsMallService {
         if (rewards.isEmpty()) {
             return List.of();
         }
-        Map<Long, Long> counts = redemptionMapper.selectList(Wrappers.<PointsRedemption>lambdaQuery()
-                        .eq(PointsRedemption::getUserId, userId)
-                        .in(PointsRedemption::getRewardId, rewards.stream().map(PointsReward::getId).toList()))
+        Map<Long, List<PointsRedemption>> byReward = redemptionMapper.selectList(
+                        Wrappers.<PointsRedemption>lambdaQuery()
+                                .eq(PointsRedemption::getUserId, userId)
+                                .in(PointsRedemption::getRewardId, rewards.stream().map(PointsReward::getId).toList()))
                 .stream()
-                .collect(Collectors.groupingBy(PointsRedemption::getRewardId, Collectors.counting()));
+                .collect(Collectors.groupingBy(PointsRedemption::getRewardId));
+        LocalDateTime now = LocalDateTime.now(ZONE);
+        LocalDateTime dayStart = now.toLocalDate().atStartOfDay();
+        LocalDateTime weekStart = now.toLocalDate()
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay();
         return rewards.stream()
                 .map(reward -> {
-                    int redeemed = counts.getOrDefault(reward.getId(), 0L).intValue();
+                    List<PointsRedemption> items = byReward.getOrDefault(reward.getId(), List.of());
+                    String limitPeriod = reward.getLimitPeriod() == null
+                            ? LIMIT_DAILY : reward.getLimitPeriod();
+                    int periodRedeemed = 0;
+                    if (!LIMIT_NONE.equals(limitPeriod)) {
+                        LocalDateTime periodStart = LIMIT_WEEKLY.equals(limitPeriod) ? weekStart : dayStart;
+                        periodRedeemed = (int) items.stream()
+                                .filter(item -> item.getCreatedAt() != null
+                                        && !item.getCreatedAt().isBefore(periodStart))
+                                .count();
+                    }
+                    boolean limitReached = !LIMIT_NONE.equals(limitPeriod)
+                            && periodRedeemed >= value(reward.getPerUserLimit());
                     return new PointsRewardView(
                             reward.getId(),
                             reward.getName(),
@@ -97,9 +118,11 @@ public class PointsMallService {
                             reward.getImageUrl() == null ? "" : reward.getImageUrl(),
                             value(reward.getPointsCost()),
                             value(reward.getPerUserLimit()),
-                            redeemed,
+                            limitPeriod,
+                            items.size(),
+                            periodRedeemed,
                             value(reward.getStock()) > 0,
-                            redeemed >= value(reward.getPerUserLimit()));
+                            limitReached);
                 })
                 .toList();
     }
@@ -129,11 +152,16 @@ public class PointsMallService {
         LocalDateTime now = LocalDateTime.now(ZONE);
         PointsAccount account = pointsService.lockAccount(userId);
 
-        Long redeemedCount = redemptionMapper.selectCount(Wrappers.<PointsRedemption>lambdaQuery()
-                .eq(PointsRedemption::getUserId, userId)
-                .eq(PointsRedemption::getRewardId, reward.getId()));
-        if (redeemedCount != null && redeemedCount >= value(reward.getPerUserLimit())) {
-            throw new BusinessException(ErrorCode.CONFLICT, "已达到该奖励的兑换上限，请选择其他奖励");
+        String limitPeriod = reward.getLimitPeriod() == null ? LIMIT_DAILY : reward.getLimitPeriod();
+        if (!LIMIT_NONE.equals(limitPeriod)) {
+            LocalDateTime periodFrom = periodStart(limitPeriod, now);
+            Long periodCount = redemptionMapper.selectCount(Wrappers.<PointsRedemption>lambdaQuery()
+                    .eq(PointsRedemption::getUserId, userId)
+                    .eq(PointsRedemption::getRewardId, reward.getId())
+                    .ge(PointsRedemption::getCreatedAt, periodFrom));
+            if (periodCount != null && periodCount >= value(reward.getPerUserLimit())) {
+                throw new BusinessException(ErrorCode.CONFLICT, periodLimitMessage(limitPeriod));
+            }
         }
         int cost = value(reward.getPointsCost());
         if (cost <= 0) {
@@ -157,12 +185,6 @@ public class PointsMallService {
             }
             if (now.isAfter(coupon.getValidEnd())) {
                 throw new BusinessException(ErrorCode.CONFLICT, "兑换优惠券已过期，请选择其他奖励");
-            }
-            Long owned = userCouponMapper.selectCount(Wrappers.<UserCoupon>lambdaQuery()
-                    .eq(UserCoupon::getUserId, userId)
-                    .eq(UserCoupon::getCouponId, coupon.getId()));
-            if (owned != null && owned > 0) {
-                throw new BusinessException(ErrorCode.CONFLICT, "您已拥有该优惠券，请勿重复兑换");
             }
         } else if (REWARD_PRODUCT.equals(reward.getRewardType())) {
             if (reward.getProductId() == null) {
@@ -228,11 +250,7 @@ public class PointsMallService {
             userCoupon.setClaimedAt(now);
             userCoupon.setCreatedAt(now);
             userCoupon.setUpdatedAt(now);
-            try {
-                userCouponMapper.insert(userCoupon);
-            } catch (DuplicateKeyException ex) {
-                throw new BusinessException(ErrorCode.CONFLICT, "您已拥有该优惠券，请勿重复兑换");
-            }
+            userCouponMapper.insert(userCoupon);
             redemption.setUserCouponId(userCoupon.getId());
             redemption.setUpdatedAt(now);
             redemptionMapper.updateById(redemption);
@@ -279,6 +297,21 @@ public class PointsMallService {
         } else {
             evict.run();
         }
+    }
+
+    private static LocalDateTime periodStart(String limitPeriod, LocalDateTime now) {
+        if (LIMIT_WEEKLY.equals(limitPeriod)) {
+            return now.toLocalDate()
+                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay();
+        }
+        return now.toLocalDate().atStartOfDay();
+    }
+
+    private static String periodLimitMessage(String limitPeriod) {
+        if (LIMIT_WEEKLY.equals(limitPeriod)) {
+            return "该奖励本周兑换次数已用完，请下周再来";
+        }
+        return "该奖励今日兑换次数已用完，请明天再来";
     }
 
     private static String trim(String value) {

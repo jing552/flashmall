@@ -15,6 +15,7 @@ public record AdminPointsRewardView(
         int stock,
         int exchangedCount,
         int perUserLimit,
+        String limitPeriod,
         int sortOrder,
         String status,
         LocalDateTime createdAt,

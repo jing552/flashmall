@@ -250,7 +250,21 @@ public class PointsAdminService {
         reward.setPointsCost(request.pointsCost());
         reward.setStock(request.stock());
         reward.setPerUserLimit(request.perUserLimit());
+        reward.setLimitPeriod(normalizeLimitPeriod(request.limitPeriod()));
         reward.setSortOrder(request.sortOrder());
+    }
+
+    static String normalizeLimitPeriod(String limitPeriod) {
+        if (limitPeriod == null || limitPeriod.isBlank()) {
+            return PointsMallService.LIMIT_DAILY;
+        }
+        String normalized = limitPeriod.trim().toUpperCase();
+        if (!PointsMallService.LIMIT_NONE.equals(normalized)
+                && !PointsMallService.LIMIT_DAILY.equals(normalized)
+                && !PointsMallService.LIMIT_WEEKLY.equals(normalized)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择正确的兑换频率（不限制、每日或每周）");
+        }
+        return normalized;
     }
 
     private List<AdminPointsRewardView> toRewardViews(List<PointsReward> rewards) {
@@ -283,6 +297,7 @@ public class PointsAdminService {
                 value(reward.getStock()),
                 value(reward.getExchangedCount()),
                 value(reward.getPerUserLimit()),
+                reward.getLimitPeriod() == null ? PointsMallService.LIMIT_DAILY : reward.getLimitPeriod(),
                 value(reward.getSortOrder()),
                 reward.getStatus(),
                 reward.getCreatedAt(),

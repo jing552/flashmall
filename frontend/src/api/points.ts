@@ -77,6 +77,7 @@ export interface PointsRewardSavePayload {
   pointsCost: number
   stock: number
   perUserLimit: number
+  limitPeriod: 'NONE' | 'DAILY' | 'WEEKLY'
   sortOrder: number
 }
 

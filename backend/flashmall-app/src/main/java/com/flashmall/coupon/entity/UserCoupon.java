@@ -12,6 +12,7 @@ public class UserCoupon {
     private Long id;
     private Long userId;
     private Long couponId;
+    private String claimToken;
     private String status;
     private Long orderId;
     private String lockedOrderNo;
@@ -42,6 +43,14 @@ public class UserCoupon {
 
     public void setCouponId(Long couponId) {
         this.couponId = couponId;
+    }
+
+    public String getClaimToken() {
+        return claimToken;
+    }
+
+    public void setClaimToken(String claimToken) {
+        this.claimToken = claimToken;
     }
 
     public String getStatus() {

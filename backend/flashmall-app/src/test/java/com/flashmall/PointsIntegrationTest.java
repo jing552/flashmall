@@ -313,7 +313,7 @@ class PointsIntegrationTest extends ApiTestSupport {
             assertThat(coupon.get("status").asText()).isEqualTo("UNUSED");
         });
         expectError(post("/api/points/redemptions"), userToken, 409, 40900,
-                "已达到该奖励的兑换上限，请选择其他奖励", Map.of("rewardId", rewardId));
+                "该奖励今日兑换次数已用完，请明天再来", Map.of("rewardId", rewardId));
         JsonNode adminRewards = okData(get("/api/admin/points/rewards?keyword=积分兑换满减券-" + suffix),
                 adminToken, null);
         JsonNode adminReward = adminRewards.get("records").get(0);
@@ -348,6 +348,91 @@ class PointsIntegrationTest extends ApiTestSupport {
                 Map.of("username", richUsername, "points", 100, "reason", "测试兑换"));
         expectError(post("/api/points/redemptions"), richToken, 409, 40900,
                 "该奖励暂未开放兑换，请选择其他奖励", Map.of("rewardId", rewardId));
+    }
+
+    @Test
+    void couponRewardAllowsMultipleSameCouponsAndRespectsPeriodLimits() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String username = registerUser();
+        String userToken = loginToken(username, "pass1234");
+        okData(post("/api/admin/points/adjust"), adminToken,
+                Map.of("username", username, "points", 500, "reason", "周期兑换测试积分"));
+
+        long couponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody("同券多张-" + suffix, "100.00", "10.00", 20)).get("id").asLong();
+        // 先通过领券中心领一张，再积分兑换同款优惠券
+        okData(post("/api/coupons/" + couponId + "/claim"), userToken, null);
+
+        Map<String, Object> unlimitedReward = rewardBody("无限同券奖励-" + suffix, "COUPON", couponId, null,
+                20, 5, 1, 1, "NONE");
+        JsonNode reward = okData(post("/api/admin/points/rewards"), adminToken, unlimitedReward);
+        long unlimitedRewardId = reward.get("id").asLong();
+        assertThat(reward.get("limitPeriod").asText()).isEqualTo("NONE");
+
+        // 已拥有同款优惠券仍可兑换，且可以连续兑换多张相同优惠券
+        JsonNode first = okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", unlimitedRewardId));
+        assertThat(first.get("redemption").get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(first.get("overview").get("balance").asInt()).isEqualTo(480);
+        JsonNode second = okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", unlimitedRewardId));
+        assertThat(second.get("overview").get("balance").asInt()).isEqualTo(460);
+
+        JsonNode mine = okData(get("/api/coupons/mine"), userToken, null);
+        long sameCouponCount = 0;
+        for (JsonNode item : mine) {
+            if (item.get("couponId").asLong() == couponId) {
+                sameCouponCount++;
+                assertThat(item.get("status").asText()).isEqualTo("UNUSED");
+            }
+        }
+        assertThat(sameCouponCount).isEqualTo(3);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_coupons WHERE user_id = ? AND coupon_id = ?",
+                Integer.class, userId(username), couponId)).isEqualTo(3);
+        JsonNode unlimitedView = findById(okData(get("/api/points/rewards"), userToken, null), unlimitedRewardId);
+        assertThat(unlimitedView.get("limitPeriod").asText()).isEqualTo("NONE");
+        assertThat(unlimitedView.get("limitReached").asBoolean()).isFalse();
+        assertThat(unlimitedView.get("available").asBoolean()).isTrue();
+
+        // 每日限兑 1 次：当天第二次被拦截，跨天后恢复
+        long dailyRewardId = okData(post("/api/admin/points/rewards"), adminToken,
+                rewardBody("每日限兑奖励-" + suffix, "COUPON", couponId, null,
+                        10, 5, 1, 2, "DAILY")).get("id").asLong();
+        JsonNode dailyFirst = okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", dailyRewardId));
+        long dailyRedemptionId = dailyFirst.get("redemption").get("id").asLong();
+        expectError(post("/api/points/redemptions"), userToken, 409, 40900,
+                "该奖励今日兑换次数已用完，请明天再来", Map.of("rewardId", dailyRewardId));
+        JsonNode dailyView = findById(okData(get("/api/points/rewards"), userToken, null), dailyRewardId);
+        assertThat(dailyView.get("periodRedeemedCount").asInt()).isEqualTo(1);
+        assertThat(dailyView.get("limitReached").asBoolean()).isTrue();
+        jdbcTemplate.update("UPDATE points_redemptions SET created_at = DATE_SUB(NOW(3), INTERVAL 1 DAY) WHERE id = ?",
+                dailyRedemptionId);
+        JsonNode dailyNextDay = okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", dailyRewardId));
+        assertThat(dailyNextDay.get("overview").get("balance").asInt()).isEqualTo(440);
+        assertThat(okData(get("/api/points/redemptions?page=1&size=10"), userToken, null).get("total").asLong())
+                .isEqualTo(4);
+
+        // 每周限兑 1 次：本周第二次被拦截，跨周后恢复
+        long weeklyRewardId = okData(post("/api/admin/points/rewards"), adminToken,
+                rewardBody("每周限兑奖励-" + suffix, "COUPON", couponId, null,
+                        10, 5, 1, 3, "WEEKLY")).get("id").asLong();
+        JsonNode weeklyFirst = okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", weeklyRewardId));
+        long weeklyRedemptionId = weeklyFirst.get("redemption").get("id").asLong();
+        expectError(post("/api/points/redemptions"), userToken, 409, 40900,
+                "该奖励本周兑换次数已用完，请下周再来", Map.of("rewardId", weeklyRewardId));
+        JsonNode weeklyView = findById(okData(get("/api/points/rewards"), userToken, null), weeklyRewardId);
+        assertThat(weeklyView.get("limitPeriod").asText()).isEqualTo("WEEKLY");
+        assertThat(weeklyView.get("periodRedeemedCount").asInt()).isEqualTo(1);
+        assertThat(weeklyView.get("limitReached").asBoolean()).isTrue();
+        jdbcTemplate.update("UPDATE points_redemptions SET created_at = DATE_SUB(NOW(3), INTERVAL 8 DAY) WHERE id = ?",
+                weeklyRedemptionId);
+        JsonNode weeklyNextWeek = okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", weeklyRewardId));
+        assertThat(weeklyNextWeek.get("overview").get("balance").asInt()).isEqualTo(420);
+
+        // 非法兑换频率
+        expectError(post("/api/admin/points/rewards"), adminToken, 400, 40000,
+                "请选择正确的兑换频率（不限制、每日或每周）",
+                rewardBody("非法频率-" + suffix, "COUPON", couponId, null, 10, 1, 1, 4, "MONTHLY"));
     }
 
     @Test
@@ -403,7 +488,7 @@ class PointsIntegrationTest extends ApiTestSupport {
                 "receiverAddress", "北京市朝阳区积分大厦 6 层"));
         assertThat(second.get("overview").get("balance").asInt()).isEqualTo(60);
         expectError(post("/api/points/redemptions"), userToken, 409, 40900,
-                "已达到该奖励的兑换上限，请选择其他奖励", Map.of("rewardId", rewardId));
+                "该奖励今日兑换次数已用完，请明天再来", Map.of("rewardId", rewardId));
 
         JsonNode adminReward = okData(get("/api/admin/points/rewards?keyword=积分兑换实物-" + suffix),
                 adminToken, null).get("records").get(0);
@@ -497,6 +582,12 @@ class PointsIntegrationTest extends ApiTestSupport {
 
     private Map<String, Object> rewardBody(String name, String type, Long couponId, Long productId,
                                            int pointsCost, int stock, int perUserLimit, int sortOrder) {
+        return rewardBody(name, type, couponId, productId, pointsCost, stock, perUserLimit, sortOrder, "DAILY");
+    }
+
+    private Map<String, Object> rewardBody(String name, String type, Long couponId, Long productId,
+                                           int pointsCost, int stock, int perUserLimit, int sortOrder,
+                                           String limitPeriod) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", name);
         body.put("rewardType", type);
@@ -505,6 +596,7 @@ class PointsIntegrationTest extends ApiTestSupport {
         body.put("pointsCost", pointsCost);
         body.put("stock", stock);
         body.put("perUserLimit", perUserLimit);
+        body.put("limitPeriod", limitPeriod);
         body.put("sortOrder", sortOrder);
         return body;
     }

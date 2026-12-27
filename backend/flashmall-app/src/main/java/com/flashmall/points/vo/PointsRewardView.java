@@ -8,7 +8,9 @@ public record PointsRewardView(
         String imageUrl,
         int pointsCost,
         int perUserLimit,
+        String limitPeriod,
         int userRedeemedCount,
+        int periodRedeemedCount,
         boolean available,
         boolean limitReached) {
 }
