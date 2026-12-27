@@ -13,7 +13,7 @@
 - **本地运行**：后端 `http://localhost:18080`、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
 - **当前完成范围**：M1–M18。包括商品与多规格 SKU、购物车/订单/模拟支付/评价、优惠券（单适用范围、可叠加与订单逐张券快照）与年终活动、限时秒杀、统一账号与角色权限、手机号注册与模拟验证码、多卖家店铺与实时聊天、通知中心、运营内容、搜索热榜、卖家/平台后台、监控与压测基线。
 - **当前数据规模**：本地 5 分类 / 6 店铺 / 22 在售商品；云端 43 个在售商品（37 存量 + 5 个新增多规格商品 + 2 个测试店铺测试商品）；云端公开秒杀 3 场、活动优惠券 6 张（3 张原有全场不可叠券 + 3 张 M18 演示可叠券：全场满100减10、图书文创分类满80减8不含秒杀、咖啡文创馆满120减20）；演示商品图共 27 张（`frontend/public/demo-products/`）；「机械键盘 Pro」以及云端新增 5 个商品配置多规格 SKU（4+4+6+4+6 个 SKU）。
-- **质量基线**：后端 42 个集成测试全绿（`mvn -B -ntp test`）；前端 `pnpm build` 通过；Playwright（Edge 通道）4 个冒烟用例通过（`pnpm test:e2e`，需本地后端 18080 + Vite 5173）；GitHub Actions CI 自动跑后端测试与前端构建（`.github/workflows/ci.yml`）；Edge CDP 全站巡检与 390px 无页面级横向溢出检查通过。
+- **质量基线**：后端 42 个集成测试全绿（`mvn -B -ntp test`）；前端 `pnpm build` 通过；Playwright（Edge 通道）4 个冒烟用例通过（`pnpm test:e2e`，需本地后端 18080 + Vite 5173）；GitHub Actions CI 自动跑后端测试与前端构建（`.github/workflows/ci.yml`，首跑 run `52087505893` 成功）；Edge CDP 全站巡检与 390px 无页面级横向溢出检查通过。
 - **最近变更**：2026-12-27 M18 继续优化：① 云端新增 3 张可叠加/指定范围/排除秒杀演示券（活动券共 6 张）；② 新增 `StaleReservationReconciler` 定时对账（孤儿 LOCKED 券/RESERVED 秒杀单，默认 30m 阈值、5min 周期，指标 `flashmall.reconcile.*`）；③ GitHub Actions CI（后端测试 + 前端构建）；④ `CouponService` 拆出 `CouponAdminService`/`CouponScopeSupport`，后台优惠券支持 `scopeType`/`stackable` 筛选；⑤ 本地后端 42 测试、前端构建、Playwright 4 用例通过。此前 12-26 完成 M18 范围/叠加与逐张券快照及 M18 优化（V15 扩宽 `orders.coupon_name` 至 320、`CheckoutLineResolver` 统一试算/下单校验、已领券规则锁定、后台远程搜索、结算组件拆分）。2026-12-27 已部署云端（Flyway V15、健康 `UP`、入口 `index-lOj9Pk7i.js`；旧 jar 备份 `flashmall-app.jar.bak-20261227172254`）。
 - **短期状态**：当前没有未完成的功能任务；下一步工作以用户新需求为准，完成后更新本页快照与 `sdd/product-and-roadmap.md`。
 
