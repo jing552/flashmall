@@ -578,7 +578,7 @@
 - **后台管理**：`PointsAdminService` 提供奖励分页/新建/编辑（已有兑换记录时锁定奖励类型与兑换目标）/启停、兑换记录分页/发货（`PENDING_SHIPMENT → SHIPPED` 条件更新防重复）、按账号手动调账（`PointsService.adjustByAdmin` 写 `ADMIN_ADJUST` 流水，`points` 不可为 0、原因必填、扣减不可超过余额）；`AdminPointsController` 挂 `/api/admin/points/**`（仅 ADMIN）：规则 GET/PUT、奖励分页/新建/编辑/启停、兑换记录分页/发货、手动调账。
 - **前端**：`AccountView` 侧边栏加入「我的积分」（`buyerOnly`）；`PointsView` 新增「赚积分 / 积分兑换」标签与奖励卡片（无库存数字，仅可用/限兑状态）、兑换弹窗（实物优先默认地址、可切换地址簿或填写新收货信息、电话/地址校验）、我的兑换分页（状态标签、收货信息与发货时间）；新增 `AdminPointsView`（`/admin/points`，菜单「积分管理」）四标签：兑换奖励（筛选/新建/编辑弹窗远程搜索优惠券或商品、停用/启用确认）、兑换记录（筛选/搜索/确认发货）、积分规则（读取/保存并回填）、积分调整（账号/积分/原因与结果提示）；扩展 `src/api/points.ts` 与类型。
 - **验证（本地）**：`PointsIntegrationTest` 增至 6 个用例，新增：优惠券兑换扣分发券/限兑/重复拥有/余额不足/停用/非法奖励校验及流水；实物奖励地址簿与手填收货信息/库存清零/后台筛选与发货/重复发货 409；后台规则保存覆盖签到/转盘/返分并在恢复后回退、非法奖励校验、手动调账正负/0/扣减超额/用户不存在与流水。后端全量 `mvn -B -ntp test` **48 个测试通过**；前端 `pnpm build` 通过（入口 `index-D42YZs2q.js`，`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）；`pnpm test:e2e` **7 个用例通过**（积分页新增兑换优惠券与记录断言、个人中心侧边栏含「我的积分」；新增后台积分管理用例覆盖新建奖励/停用/保存规则/调账/发货）。
-- **云端部署与冒烟**：待部署后补充。
+- **云端部署与冒烟**：2026-12-27 18:33:00 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227183300`），Flyway V17 于 18:33:05–06 执行成功（`17 - create points mall and rules`，当前 v17），systemd `active`、健康 `UP`，入口 `index-D42YZs2q.js`（`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）。云端冒烟通过：43 商品/6 活动券不变；创建演示奖励 id=1（优惠券，60 积分/库存 20）与 id=2（实物便签盒，120 积分/库存 5）；新买家 `m20_smoke_76238240` 调账 +200 后兑换优惠券（发券 `UNUSED`、余额 140）与实物（待发货、余额 20），重复兑换 409；后台发货 id=2 → `SHIPPED`、重复发货 409；库存/已兑 19/1 与 4/1；流水 3 条后调账 -5 余额 15；规则临时改每日 2 次并恢复 1 次生效；管理员访问用户积分接口 403、买家访问后台积分接口 403；静态资源与 SPA 路由 200；约 60s 后对账指标 `flashmall_reconcile_runs_total{result="success"} 1.0`（详见 [progress.md](progress.md)）。
 
 ## 2026-12-27：领券中心领取优惠券原地更新（修复闪屏/滚动跳动）
 
