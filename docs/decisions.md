@@ -585,7 +585,7 @@
 - **需求与方案**：用户指出商品详情页无法查看商家主页与全部商品；确认当前仅有店铺名展示标签，无公开店铺页面/接口，公开商品列表也不支持 `shopId` 筛选。对比「独立店铺主页」「弹窗抽屉」「复用列表页加店铺筛选」后，用户选择**独立店铺主页**。
 - **后端**：`ShopService.publicView` + `ShopController` 提供公开 `GET /api/shops/{id}`（仅启用店铺的 `id/name/description`，不存在/非启用返回 404「店铺不存在」）；`ProductController`/`ProductService.publicPage` 增加 `shopId` 过滤；`ProductCacheService.listKey` 增加 `shopId` 维度防止列表缓存串店铺；`SecurityConfig` 放行 GET `/api/shops/**`；无数据库迁移、无内部字段暴露。
 - **前端**：`ShopHomeView.vue`（`/shops/:id`）展示店铺名称、简介、在售商品数、排序、商品网格每页 12 件分页及骨架/空态/错误/404 状态；`ProductDetailView` 店铺标签改为 `router-link` 进入店铺主页；`catalog.ts`/types 增加店铺类型与接口；`ProductQuery.shopId` 支持后续复用。
-- **验证与部署**：后端新增集成测试 1 条（现全量 **49 个测试通过**）；前端 `pnpm build` 通过（入口 `index-YOIXRN5e.js`）；`pnpm test:e2e` **8 个用例通过**（新增 `shop-home.spec.ts` 商品详情→店铺主页流）。云端部署与冒烟验证见 `docs/progress.md` 对应章节。
+- **验证与部署**：后端新增集成测试 1 条（现全量 **49 个测试通过**）；前端 `pnpm build` 通过（入口 `index-YOIXRN5e.js`）；`pnpm test:e2e` **8 个用例通过**（新增 `shop-home.spec.ts` 商品详情→店铺主页流）。2026-12-27 19:02 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227190237`），无新迁移（Flyway v17），健康 `UP`，入口 `index-YOIXRN5e.js`；云端冒烟：43 商品/6 活动券不变，店铺 5 公开信息正常且隐藏内部字段，不存在店铺 404「店铺不存在」，`shopId=5` 返回 10 件本店在售商品，关键字/店铺筛选缓存隔离，静态资源与 `/shops/5`、`/products/43` 均 200（详见 `docs/progress.md`）。
 
 ## 2026-12-27：订单页新增积分兑换分区（M20 体验补充）
 
