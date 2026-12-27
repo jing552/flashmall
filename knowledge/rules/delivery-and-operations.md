@@ -4,7 +4,7 @@
 
 - 后端：`mvn -B -ntp test`（Testcontainers 启动 MySQL/Redis/RabbitMQ；**需要 Docker Desktop 运行**）。当前基线：**42 个测试全绿**（见 `docs/progress.md` 最新验证）。
 - 前端：`pnpm build`（`vue-tsc -b && vite build`）必须通过；涉及 UI 交互时用本地后端 + Vite 做浏览器/接口联调，并检查 390px 窄屏无页面级横向溢出。
-- 前端 E2E 冒烟：`cd frontend; pnpm test:e2e`（Playwright + 本机 Edge `channel: 'msedge'`，无需下载浏览器；要求本地后端 18080 与 Vite 5173 运行中，测试通过 API 自建独立券与买家数据）。当前基线 **4 个用例**：管理员登录/标签/已领规则锁定、远程搜索建指定商品券、买家多券结算到订单逐张展示、试算错误展示与提交禁用。若 Vite 5173 未启动，Playwright 配置会自动执行 `pnpm dev --host 127.0.0.1`。
+- 前端 E2E 冒烟：`cd frontend; pnpm test:e2e`（Playwright + 本机 Edge `channel: 'msedge'`，无需下载浏览器；要求本地后端 18080 与 Vite 5173 运行中，测试通过 API 自建独立券与买家数据）。当前基线 **5 个用例**：管理员登录/标签/已领规则锁定与筛选、远程搜索建指定商品券、买家多券结算到订单逐张展示、试算错误展示与提交禁用、领券中心原地更新不闪屏不跳滚动。若 Vite 5173 未启动，Playwright 配置会自动执行 `pnpm dev --host 127.0.0.1`。
 - 小改动跑定向测试/相关类；跨模块、鉴权、交易、库存、数据库迁移等大改动跑全量测试。
 - 测试必须验证真实行为与异常路径；不为了让测试通过而弱化断言或伪造结果。新增接口/校验/状态机应有对应测试或用例。
 - 接口/前端验证优先级：单元/集成测试 → 真实 `curl`/Node fetch 冒烟 → Edge CDP 页面流程 → 云端只读/半只读冒烟。

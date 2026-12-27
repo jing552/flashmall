@@ -560,6 +560,12 @@
 - **P2.7 结构与后台筛选**：`CouponService` 拆出 `CouponAdminService`（后台 CRUD/启停/已领取规则校验）与 `CouponScopeSupport`（范围解析/名称解析/请求与锁定校验），`AdminCouponController` 改注入 `CouponAdminService`；`GET /api/admin/coupons` 新增 `scopeType`、`stackable` 筛选并在 `AdminCouponsView` 增加“适用范围/叠加属性”下拉与重置，Playwright 断言筛选与重置；老账号绑定/换绑手机号、登录设备/会话管理属于新功能，本次明确不纳入。
 - **验证与部署**：本地后端全量 `mvn -B -ntp test` **42 个测试通过**（`CouponIntegrationTest` 8 个，新增孤儿券/秒杀对账、幂等键释放、未过期不释放与后台筛选断言）；前端 `pnpm build` 通过；`pnpm test:e2e` 4 个用例通过。2026-12-27 17:23 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227172254`）：无新迁移（Flyway v15），健康 `UP`，入口 `index-lOj9Pk7i.js`；冒烟确认 6 张活动券、后台筛选/非法范围 400、试算与库存校验、静态资源/SPA 200；启动约 60s 后 Prometheus 出现 `flashmall_reconcile_runs_total{result="success"} 1.0`（对账任务周期执行）。
 
+## 2026-12-27：领券中心领取优惠券原地更新（修复闪屏/滚动跳动）
+
+- **问题**：`CampaignView` 领取成功/失败后调用 `loadCoupons()` 将 `loading` 置为 `true`，整块优惠券区被骨架屏替换再恢复，页面高度瞬间变化造成“刷新页面并快速滚动”的闪动感。
+- **方案**：`loadCoupons(silent = false)` 支持静默刷新；领取成功使用 `coupons.map` 原地更新对应券 `claimed=true / claimState='CLAIMED'`，不重新请求 `/api/coupons`；失败时 `loadCoupons(true)` 静默刷新（无骨架屏，错误用消息提示）；`auth.isLoggedIn` 监听也走静默刷新（首次加载仍显示骨架屏）。不改后端接口与数据结构，无迁移。
+- **验证与部署**：新增 `e2e/campaign-claim.spec.ts`（MutationObserver 确认无 `.skeleton-coupon`、网络监听确认点击后无列表 GET、滚动位置差 ≤5px、按钮切到「去使用」并提示领取成功）；`pnpm build` 通过（入口 `index-CqP0PigW.js`，CampaignView 分包 `CampaignView-BRGrSmq3.js`）；`pnpm test:e2e` **5 个用例通过**；仅部署云端前端静态目录 `/var/www/flashmall`（后端 jar 未变，健康 `UP`、Flyway v15），云端入口/分包/活动路由均 200。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -585,3 +591,4 @@
 | M18 优惠券范围与叠加 | 单适用范围（全场/分类/商品/店铺）、排除秒杀、可叠加开关与最多 3 张、平行门槛与封顶、多券试算/锁定/核销/释放、订单逐张券快照与展示 | 完成（已部署云端并验证） |
 | M18 优化包 | V15 扩宽 `orders.coupon_name` 至 320、`CheckoutLineResolver` 统一试算/下单校验、已领券规则锁定、后台商品/店铺远程搜索、结算组件拆分、Playwright 4 条冒烟用例 | 完成（已部署云端并验证） |
 | M18 继续优化 | 云端新增 3 张可叠加/指定范围演示券、孤儿预留定时对账与指标、GitHub Actions CI、`CouponService` 拆分管理/范围组件、后台优惠券范围/叠加筛选与 E2E 断言 | 完成（已部署云端并验证） |
+| 体验修复 | 领券中心领取优惠券原地更新状态（不切骨架屏、不重拉列表、不跳滚动），Playwright 回归用例 1 条 | 完成（已部署云端并验证） |

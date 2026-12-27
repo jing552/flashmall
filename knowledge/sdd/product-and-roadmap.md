@@ -45,16 +45,17 @@
 | M18 | 优惠券单适用范围（全场/分类/商品/店铺、排除秒杀）、可叠加开关与最多 3 张、平行门槛与金额封顶、多券试算/锁定/核销/释放、`order_coupons` 逐张快照与订单/后台展示 | 完成并部署 |
 | M18 优化 | V15 扩宽 `orders.coupon_name` 至 320、`CheckoutLineResolver` 统一试算/下单校验、已领券规则锁定、后台商品/店铺远程搜索、`CheckoutView` 拆出 composable/Panel、Playwright 4 条冒烟用例 | 完成并部署 |
 | M18 继续优化 | 云端新增 3 张可叠加/指定范围/排除秒杀演示券、孤儿预留定时对账与指标、GitHub Actions CI、`CouponAdminService`/`CouponScopeSupport` 拆分、后台优惠券范围/叠加筛选与 E2E 断言 | 完成并部署 |
+| 体验修复 | 领券中心领取成功/失败改为原地/静默更新，不切骨架屏、不重拉列表、不跳滚动；新增 Playwright 回归用例 | 完成并部署 |
 
 ## 4. 当前短期状态（最近一次对话后）
 
-- **无进行中的未完成需求**。最新完成：2026-12-27 M18 继续优化（提交 `ac97e7d`，云端已部署，入口 `index-lOj9Pk7i.js`，旧 jar 备份 `flashmall-app.jar.bak-20261227172254`，详见 `docs/progress.md`）：云端新增 3 张演示可叠券（活动券共 6 张）、`StaleReservationReconciler` 孤儿预留对账（指标 `flashmall.reconcile.runs/released`）、GitHub Actions CI、`CouponAdminService`/`CouponScopeSupport` 拆分、后台范围/叠加筛选与 E2E 断言。此前完成 12-26 M18 优惠券范围/叠加与逐张券快照（提交 `917b339`）及 M18 优化（提交 `2148b23`）、M17 账号与手机号注册登录（云端 Flyway V13）、云端 5 个多规格商品与 5 张新图。
+- **无进行中的未完成需求**。最新完成：2026-12-27 领券中心闪动修复（提交 `7ea277e`，仅部署云端前端 dist，入口 `index-CqP0PigW.js`、CampaignView 分包 `CampaignView-BRGrSmq3.js`；领取成功原地更新状态、不切骨架屏、不重拉列表、不跳滚动，新增 `e2e/campaign-claim.spec.ts`，E2E 基线 5 条）。同日此前完成 M18 继续优化（提交 `ac97e7d`，云端已部署，旧 jar 备份 `flashmall-app.jar.bak-20261227172254`）：云端新增 3 张演示可叠券（活动券共 6 张）、`StaleReservationReconciler` 孤儿预留对账（指标 `flashmall.reconcile.runs/released`）、GitHub Actions CI（首跑 run `52087505893` 成功）、`CouponAdminService`/`CouponScopeSupport` 拆分、后台范围/叠加筛选与 E2E 断言（详见 `docs/progress.md`）。此前完成 12-26 M18 优惠券范围/叠加与逐张券快照（提交 `917b339`）及 M18 优化（提交 `2148b23`）、M17 账号与手机号注册登录（云端 Flyway V13）、云端 5 个多规格商品与 5 张新图。
 - **最新语言约定**：登录/注册/资料/卖家后台文案统一使用「账号」；登录框为「账号 / 手机号」；验证码为演示固定 `111111`。
 - **优惠券约定**：单适用范围 S1（`scopeType` = ALL/CATEGORY/PRODUCT/SHOP + `scopeId`、`excludeSeckill`）；叠加方案 A（`stackable=false` 独占、可叠加券最多 3 张且可单用）；各券按适用商品金额独立判断门槛，多券合计封顶至订单商品金额；订单 `coupons[]` 逐张展示名称与抵扣金额；旧券默认全场不可叠加；试算与下单共用商品/SKU/秒杀/限购/配额/库存校验；已领取券锁定范围与叠加/秒杀设置；云端演示券 6 张（3 张原有全场不可叠 + 3 张新增可叠/指定范围/排除秒杀）。
 - **最新部署约定**：继续使用 IP + HTTP，不做域名/HTTPS。
-- **运行环境**：本地后端 `18080`、前端 `5173`、Docker MySQL/Redis/RabbitMQ 保持运行；云端健康 `UP`、Flyway 版本 v15；GitHub Actions CI 在 push `main`/PR 运行后端 42 测试与前端构建。
+- **运行环境**：本地后端 `18080`、前端 `5173`、Docker MySQL/Redis/RabbitMQ 保持运行；云端健康 `UP`、Flyway 版本 v15、前端入口 `index-CqP0PigW.js`；GitHub Actions CI 在 push `main`/PR 运行后端 42 测试与前端构建。
 - **数据快照**：本地 5 分类/6 店铺/22 在售商品（另有本地 E2E 累计数据）；云端 43 在售商品；演示图 27 张（新增 5 张 Pexels 图）；本地与云端「机械键盘 Pro」4 SKU；云端新增「开放式蓝牙耳机 Air」「超声波香薰加湿器」「三合一户外冲锋衣」「手冲咖啡滤杯套装」「固体水彩颜料套装」共 5 个多规格商品（4/4/6/4/6 SKU）；云端公开秒杀 3 场、后台 3 条、活动券 6 张（id 4 全场满100减10可叠、id 5 图书文创分类满80减8可叠不含秒杀、id 6 咖啡文创馆店铺满120减20可叠）。
-- **质量基线**：后端 42 个测试通过；前端 `pnpm build` 通过；Playwright 4 个 E2E 冒烟用例通过（`pnpm test:e2e`，依赖本地后端与 Vite，含后台筛选断言）；CI 工作流 `.github/workflows/ci.yml`；Edge CDP 全站巡查与 390px 无页面级横向溢出。
+- **质量基线**：后端 42 个测试通过；前端 `pnpm build` 通过；Playwright 5 个 E2E 冒烟用例通过（`pnpm test:e2e`，依赖本地后端与 Vite，含后台筛选与领券不闪动断言）；CI 工作流 `.github/workflows/ci.yml`；Edge CDP 全站巡查与 390px 无页面级横向溢出。
 
 > 新对话收到新需求后：先把该需求补进本节的“进行中/短期需求”或按模板新建规格，完成后更新为已完成新快照。
 

@@ -26,7 +26,7 @@ $env:JAVA_HOME='C:\Program Files\BellSoft\LibericaJDK-22\'
 ```powershell
 cd D:\ProjectFile\flashmall\frontend
 pnpm build      # vue-tsc -b && vite build
-pnpm test:e2e   # Playwright + 本机 Edge，4 个冒烟用例；需本地后端 18080 与 Vite 5173 运行中
+pnpm test:e2e   # Playwright + 本机 Edge，5 个冒烟用例；需本地后端 18080 与 Vite 5173 运行中
 ```
 
 - 构建有大 chunk 提示属正常（当前入口约 1.1MB）；只要 `built in ...` 且无 TS 错误即成功（PowerShell 可能把 stderr 提示显示成红色 `NativeCommandError`，以退出码/输出产物判断）。
