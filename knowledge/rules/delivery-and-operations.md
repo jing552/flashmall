@@ -2,16 +2,16 @@
 
 ## 测试与验证
 
-- 后端：`mvn -B -ntp test`（Testcontainers 启动 MySQL/Redis/RabbitMQ；**需要 Docker Desktop 运行**）。当前基线：**45 个测试全绿**（见 `docs/progress.md` 最新验证）。
+- 后端：`mvn -B -ntp test`（集成测试优先使用 Testcontainers 启动 MySQL/Redis/RabbitMQ；**需要 Docker Desktop 运行**）。当前基线：**48 个测试全绿**（见 `docs/progress.md` 最新验证）。
 - 前端：`pnpm build`（`vue-tsc -b && vite build`）必须通过；涉及 UI 交互时用本地后端 + Vite 做浏览器/接口联调，并检查 390px 窄屏无页面级横向溢出。
-- 前端 E2E 冒烟：`cd frontend; pnpm test:e2e`（Playwright + 本机 Edge `channel: 'msedge'`，无需下载浏览器；要求本地后端 18080 与 Vite 5173 运行中，测试通过 API 自建独立券与买家数据）。当前基线 **6 个用例**：管理员登录/标签/已领规则锁定与筛选、远程搜索建指定商品券、买家多券结算到订单逐张展示、试算错误展示与提交禁用、领券中心原地更新不闪屏不跳滚动、积分页头像菜单入口/签到/转盘/流水与结算页预计积分。若 Vite 5173 未启动，Playwright 配置会自动执行 `pnpm dev --host 127.0.0.1`。
+- 前端 E2E 冒烟：`cd frontend; pnpm test:e2e`（Playwright + 本机 Edge `channel: 'msedge'`，无需下载浏览器；要求本地后端 18080 与 Vite 5173 运行中，测试通过 API 自建独立券与买家数据）。当前基线 **7 个用例**：管理员登录/标签/已领规则锁定与筛选、远程搜索建指定商品券、买家多券结算到订单逐张展示、试算错误展示与提交禁用、领券中心原地更新不闪屏不跳滚动、积分页（头像菜单进入、侧边栏含入口、签到/转盘/原地更新/结算页预计积分、积分兑换优惠券与记录）、后台积分管理（新建奖励/停用/保存规则/手动调账/确认发货）。若 Vite 5173 未启动，Playwright 配置会自动执行 `pnpm dev --host 127.0.0.1`。
 - 小改动跑定向测试/相关类；跨模块、鉴权、交易、库存、数据库迁移等大改动跑全量测试。
 - 测试必须验证真实行为与异常路径；不为了让测试通过而弱化断言或伪造结果。新增接口/校验/状态机应有对应测试或用例。
 - 接口/前端验证优先级：单元/集成测试 → 真实 `curl`/Node fetch 冒烟 → Edge CDP 页面流程 → 云端只读/半只读冒烟。
 
 ## 数据库迁移（Flyway）
 
-- 已应用迁移（V1–V16）禁止修改，只能在 `backend/flashmall-app/src/main/resources/db/migration/` 追加新版本（下一版 `V17__...sql`）。
+- 已应用迁移（V1–V17）禁止修改，只能在 `backend/flashmall-app/src/main/resources/db/migration/` 追加新版本（下一版 `V18__...sql`）。
 - 迁移须同时兼容本地已存在数据、云端存量数据与全新 Testcontainers 空库：
   - 新列先可空/给默认或回填后再收紧；历史数据必须可继续使用（参考 V12 默认 SKU 回填、V13 手机号可空）。
   - 大表/外部键/唯一索引考虑现有数据冲突；MySQL 8 语法。

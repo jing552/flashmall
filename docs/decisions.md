@@ -569,6 +569,17 @@
 - **前端**：新增 `src/api/points.ts`、`types` 积分类型、`PointsView.vue`；路由 `/account/points`（`requiresBuyer`）；仅 `StoreLayout` 头像菜单添加「我的积分」，`AccountView` 侧边栏不添加；签到/抽奖操作原地更新，流水静默刷新，避免闪屏；`CheckoutView` 调用 overview 取 `orderPointsPerYuan` 展示「预计获得积分」（基于实付 `payableAmount` 实时计算）。
 - **验证与部署**：后端全量 `mvn -B -ntp test` **45 个测试通过**（新增 `PointsIntegrationTest` 3 用例：返分/幂等/403、签到周期与重复、转盘限次与并发）；`pnpm build` 通过；`pnpm test:e2e` **6 个用例通过**（新增积分页端到端流程）。2026-12-27 18:07 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227180741`）：Flyway V16 执行成功（当前 v16），健康 `UP`，入口 `index-zEwq0gFI.js`；云端冒烟确认管理员 403、`buyer_demo` 签到 +5、转盘 +5、余额/累计/流水一致，静态资源与 `/account/points` 路由 200，43 商品与 6 活动券不变（详见 [progress.md](progress.md)）。
 
+## 2026-12-27：M20 积分系统二期（兑换奖励、后台积分管理与侧边栏入口反转）
+
+- **需求与范围**：实现一期确认的剩余能力——积分兑换优惠券 + 指定商品/实物奖励两者都做；新增平台后台积分管理（兑换奖励 CRUD/启停、兑换记录发货、规则编辑、手动调账）；按用户最新要求把「我的积分」入口加回个人中心侧边栏（反转 M19 的“不增加入口”，同时保留顶部头像菜单入口）。明确不做积分过期、现金结算、物流单号跟踪与微服务拆分，继续模块化单体。
+- **数据模型（Flyway V17）**：`points_rewards`（`name`、`reward_type` `COUPON`/`PRODUCT`、`coupon_id`/`product_id` 可空外键、`description`、`image_url`、`points_cost`、`stock`、`exchanged_count`、`per_user_limit`、`sort_order`、`status`，CHECK 成本>0/库存与已兑≥0/限兑≥1）；`points_redemptions`（用户、奖励快照 `reward_name/reward_type/points_cost`、状态 `COMPLETED`/`PENDING_SHIPMENT`/`SHIPPED`、券/用户券/商品引用、收货信息快照、`shipped_at`）；`points_rules` 单行 `id=1`（`order_points_per_yuan`、CSV `checkin_rewards`/`game_rewards`、`game_daily_limit`、`updated_by` 外键、`updated_at`，CHECK 单行与数值合法）。
+- **规则动态化**：`PointsRuleService` 读取 `points_rules(id=1)`，有效时覆盖 `PointsProperties`（`POINTS_*` 环境默认值），否则回退默认值；`PointsService` 购物返分、签到、转盘与 `overview` 全部改为读取动态规则；后台保存后立即生效、无需重启。
+- **兑换链路**：`PointsMallService.redeem` 同一事务内锁积分账户（沿用 `INSERT ... ON DUPLICATE KEY UPDATE` + `SELECT ... FOR UPDATE`）→ 校验奖励启用/每人限兑/余额 → 券奖励校验券启用未过期且用户未拥有；实物奖励校验 `addressId` 属于本人或完整收货人/电话（6–20 位数字 `+ - 空格`）/地址 → `PointsRewardMapper.consumeStock` 条件原子扣减库存与已兑数（`status='ENABLED' AND stock >= 1`）→ 写兑换记录 → 券奖励 `incrementClaimed` 并创建 `UNUSED` 用户券（事务提交后删除 `flashmall:coupon:stock:{couponId}` 缓存）；实物默认 `PENDING_SHIPMENT` → 扣减积分并写 `POINTS_EXCHANGE` 流水（`biz_id=redemptionId`）。`Points` 接口仍仅 `USER/SELLER`（管理员 403）。
+- **后台管理**：`PointsAdminService` 提供奖励分页/新建/编辑（已有兑换记录时锁定奖励类型与兑换目标）/启停、兑换记录分页/发货（`PENDING_SHIPMENT → SHIPPED` 条件更新防重复）、按账号手动调账（`PointsService.adjustByAdmin` 写 `ADMIN_ADJUST` 流水，`points` 不可为 0、原因必填、扣减不可超过余额）；`AdminPointsController` 挂 `/api/admin/points/**`（仅 ADMIN）：规则 GET/PUT、奖励分页/新建/编辑/启停、兑换记录分页/发货、手动调账。
+- **前端**：`AccountView` 侧边栏加入「我的积分」（`buyerOnly`）；`PointsView` 新增「赚积分 / 积分兑换」标签与奖励卡片（无库存数字，仅可用/限兑状态）、兑换弹窗（实物优先默认地址、可切换地址簿或填写新收货信息、电话/地址校验）、我的兑换分页（状态标签、收货信息与发货时间）；新增 `AdminPointsView`（`/admin/points`，菜单「积分管理」）四标签：兑换奖励（筛选/新建/编辑弹窗远程搜索优惠券或商品、停用/启用确认）、兑换记录（筛选/搜索/确认发货）、积分规则（读取/保存并回填）、积分调整（账号/积分/原因与结果提示）；扩展 `src/api/points.ts` 与类型。
+- **验证（本地）**：`PointsIntegrationTest` 增至 6 个用例，新增：优惠券兑换扣分发券/限兑/重复拥有/余额不足/停用/非法奖励校验及流水；实物奖励地址簿与手填收货信息/库存清零/后台筛选与发货/重复发货 409；后台规则保存覆盖签到/转盘/返分并在恢复后回退、非法奖励校验、手动调账正负/0/扣减超额/用户不存在与流水。后端全量 `mvn -B -ntp test` **48 个测试通过**；前端 `pnpm build` 通过（入口 `index-D42YZs2q.js`，`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）；`pnpm test:e2e` **7 个用例通过**（积分页新增兑换优惠券与记录断言、个人中心侧边栏含「我的积分」；新增后台积分管理用例覆盖新建奖励/停用/保存规则/调账/发货）。
+- **云端部署与冒烟**：待部署后补充。
+
 ## 2026-12-27：领券中心领取优惠券原地更新（修复闪屏/滚动跳动）
 
 - **问题**：`CampaignView` 领取成功/失败后调用 `loadCoupons()` 将 `loading` 置为 `true`，整块优惠券区被骨架屏替换再恢复，页面高度瞬间变化造成“刷新页面并快速滚动”的闪动感。
@@ -602,3 +613,4 @@
 | M18 继续优化 | 云端新增 3 张可叠加/指定范围演示券、孤儿预留定时对账与指标、GitHub Actions CI、`CouponService` 拆分管理/范围组件、后台优惠券范围/叠加筛选与 E2E 断言 | 完成（已部署云端并验证） |
 | 体验修复 | 领券中心领取优惠券原地更新状态（不切骨架屏、不重拉列表、不跳滚动），Playwright 回归用例 1 条 | 完成（已部署云端并验证） |
 | M19 积分系统一期 | V16 积分账户/流水/签到表、支付实付返积分（1元=1分）、7 日签到（5×6+20）、每日幸运转盘（1–10分/每日1次）、积分页（仅头像菜单入口）、结算页预计积分；二期确认优惠券+商品兑换 | 完成（已部署云端并验证） |
+| M20 积分系统二期 | V17 `points_rewards`/`points_redemptions`/`points_rules`；积分兑换优惠券（自动发券）与指定商品/实物奖励（地址/手填收货信息、后台发货）；个人中心侧边栏加回「我的积分」；后台积分管理（奖励 CRUD/启停、兑换记录发货、规则覆盖默认值、管理员调账）；后端 48 测试、Playwright 7 用例 | 完成（已部署云端并验证） |

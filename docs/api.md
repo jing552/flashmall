@@ -64,9 +64,12 @@
 | GET | `/api/coupons/checkout?amount=` | 登录 | **兼容旧结算接口**：仅按总金额估算；全场券可用，指定分类/商品/店铺券因缺少商品明细返回不可用 |
 | POST | `/api/coupons/checkout/preview` | 登录 | 结算券试算：`{ items[{ productId, skuId?, quantity }], seckillId?, selectedUserCouponIds? }`；与下单共用同一套商品可售/SKU/秒杀活动与限购/库存校验（不满足返回与下单一致的 400/404/409 文案）；返回 `coupons[]`（每张券 `usable`/`unusableReason`/`scopeName`/`eligibleAmount`/`estimatedDiscount`/`stackable`）、`appliedCoupons[]`（逐张券名称与抵扣金额）、`selectedUserCouponIds`、`originalAmount`、`discountAmount`、`payableAmount`、`maxStackable`（3）；选中非法组合（不可叠加券与其他券同用、超过 3 张、范围/门槛不符）返回 400 |
 | GET | `/api/points/overview` | 登录（`USER` / `SELLER`；管理员 403） | 我的积分概览：`balance`、`totalEarned`、`totalSpent`、`orderPointsPerYuan`、`checkin{checkedToday, streakDays, cycleDay, todayPoints, rewards[]}`、`game{dailyLimit, playedToday, remaining, rewards[]}` |
-| GET | `/api/points/ledger?page=&size=` | 登录（`USER` / `SELLER`） | 我的积分流水分页（按时间倒序）：`id`、`changeAmount`、`balanceAfter`、`bizType`（`ORDER_REWARD`/`CHECKIN`/`GAME_SPIN`）、`description`、`createdAt` |
-| POST | `/api/points/checkin` | 登录（`USER` / `SELLER`） | 每日签到：每天 1 次，按 7 天周期发放奖励（默认 5/5/5/5/5/5/20）；重复签到返回 409「今日已签到，请明天再来」；返回 `points` 与更新后的 `overview` |
-| POST | `/api/points/game/spin` | 登录（`USER` / `SELLER`） | 每日幸运转盘：服务端从奖池随机抽奖（默认 1–10 积分范围，每日 1 次）；次数用完返回 409「今日抽奖次数已用完，请明天再来」；返回 `rewardPoints`、`rewardIndex`、`overview` |
+| GET | `/api/points/ledger?page=&size=` | 登录（`USER` / `SELLER`） | 我的积分流水分页（按时间倒序）：`id`、`changeAmount`、`balanceAfter`、`bizType`（`ORDER_REWARD`/`CHECKIN`/`GAME_SPIN`/`POINTS_EXCHANGE`/`ADMIN_ADJUST`）、`description`、`createdAt` |
+| POST | `/api/points/checkin` | 登录（`USER` / `SELLER`） | 每日签到：每天 1 次，按当前签到奖励周期发放（默认 7 日 `5/5/5/5/5/5/20`）；重复签到返回 409「今日已签到，请明天再来」；返回 `points` 与更新后的 `overview` |
+| POST | `/api/points/game/spin` | 登录（`USER` / `SELLER`） | 每日幸运转盘：服务端从当前奖池随机抽奖（默认 `1,2,3,4,5,6,8,10`，每日 1 次）；次数用完返回 409「今日抽奖次数已用完，请明天再来」；返回 `rewardPoints`、`rewardIndex`、`overview` |
+| GET | `/api/points/rewards` | 登录（`USER` / `SELLER`） | 启用中的兑换奖励列表：`id`、`name`、`rewardType`（`COUPON`/`PRODUCT`）、`description`、`imageUrl`、`pointsCost`、`perUserLimit`、`userRedeemedCount`、`available`（是否有库存）、`limitReached`；不返回剩余库存数字 |
+| POST | `/api/points/redemptions` | 登录（`USER` / `SELLER`） | 兑换奖励：`{ rewardId, addressId? , receiverName?, receiverPhone?, receiverAddress? }`；优惠券奖励自动发放至「我的优惠券」（每人每券限 1 张，同一券不可重复拥有）；实物奖励需选择地址簿地址或填写完整收货信息；校验奖励启用、库存、每人限兑与积分余额，兑换失败返回 409/400/404 自然中文提示；返回 `redemption` 与最新 `overview` |
+| GET | `/api/points/redemptions?page=&size=` | 登录（`USER` / `SELLER`） | 我的兑换记录分页（按时间倒序）：`id`、`rewardId`、`rewardName`、`rewardType`、`pointsCost`、`status`（`COMPLETED` 已发放 / `PENDING_SHIPMENT` 待发货 / `SHIPPED` 已发货）、收货信息、`shippedAt`、`createdAt` |
 
 ## 四、秒杀（公开活动）
 
@@ -144,6 +147,12 @@
 | GET / POST | `/api/admin/seckill/activities` | 秒杀活动分页（状态/关键字）/ 新建活动（绑定 `productId` 与 `skuId`，省略 `skuId` 时取首个启用规格） |
 | PUT | `/api/admin/seckill/activities/{id}` | 编辑秒杀活动（已有用户参与时不可更换商品或规格，数量不可小于已抢数量；秒杀价需低于所选 SKU 价格且数量不超过该 SKU 库存） |
 | PATCH | `/api/admin/seckill/activities/{id}/status` | 启用 / 停用秒杀活动 |
+| GET / PUT | `/api/admin/points/rules` | 查看 / 更新积分规则（`orderPointsPerYuan`、`checkinRewards[]`、`gameRewards[]`、`gameDailyLimit`）；保存后写入 `points_rules` 并立即覆盖 `POINTS_*` 默认值 |
+| GET / POST | `/api/admin/points/rewards` | 兑换奖励分页（状态/类型/关键字筛选，含库存、已兑、每人限兑、排序与兑换目标名称）/ 新建奖励（选择优惠券或指定商品，校验目标存在） |
+| PUT | `/api/admin/points/rewards/{id}` | 编辑兑换奖励（已有兑换记录时不可更换奖励类型或兑换目标）；`PATCH /rewards/{id}/status` 启用/停用 |
+| GET | `/api/admin/points/redemptions?page=&size=&status=&keyword=` | 兑换记录分页（状态/关键字匹配奖励名、收货人、电话），返回用户账号、奖励快照、收货信息与状态 |
+| POST | `/api/admin/points/redemptions/{id}/ship` | 实物奖励兑换记录标记已发货（仅 `PENDING_SHIPMENT` 可发货，重复发货返回 409） |
+| POST | `/api/admin/points/adjust` | 管理员手动调整用户积分：`{ username, points, reason }`，`points` 不可为 0、扣减不可超过余额，写入 `ADMIN_ADJUST` 流水并返回调整后余额 |
 
 ## 九、监控与健康检查
 
@@ -162,16 +171,17 @@
 - 注册验证码：`POST /api/auth/sms-code` 校验手机号格式为 `1[3-9]` 开头 11 位且未注册；同一手机号 60 秒内不可重复发送，验证码有效期 5 分钟，验证成功后立即从 Redis 消耗；演示环境不接短信服务商，固定返回/提示 `111111`，通过 `MOCK_SMS_CODE` 可配置（接入真实短信时替换 `SmsCodeService.sendRegisterCode` 的发送实现即可）。
 - 验证码接口与登录/注册/刷新共用按 IP 的认证限流桶；验证码错误返回 400「验证码不正确，请重新输入」，未发送或过期返回 400「验证码已失效，请重新获取」，频繁发送返回 429。
 
-### 积分规则（V16 / M19）
+### 积分系统规则（V16/V17 / M19–M20）
 
-- **账户与流水**：`points_accounts` 每用户一条（`balance/total_earned/total_spent`），`points_ledger` 只追加（`change_amount` 正为获得、负为消耗，记录 `balance_after`、`biz_type`、`biz_id`、`description`），唯一约束 `(user_id, biz_type, biz_id)` 保证幂等；所有写操作在同一事务内先 `INSERT ... ON DUPLICATE KEY UPDATE` 保证账户存在并 `SELECT ... FOR UPDATE` 锁账户行，再更新余额与插入流水，防止并发丢失更新。
-- **购物返积分（B1）**：支付成功时在支付事务内按订单实付金额 `totalAmount` 计算 `floor(totalAmount × POINTS_PER_YUAN)`（默认每 ¥1 = 1 积分，不足 1 元向下取整），秒杀订单同样按实付金额计算；`biz_type=ORDER_REWARD`，`biz_id=orderId`，重复支付/重复回调不会重复发放；订单实付为 0 时不产生流水。
+- **账户与流水**：`points_accounts` 每用户一条（`balance/total_earned/total_spent`），`points_ledger` 只追加（`change_amount` 正为获得、负为消耗，记录 `balance_after`、`biz_type`、`biz_id`、`description`），唯一约束 `(user_id, biz_type, biz_id)` 保证幂等；所有写操作在同一事务内先 `INSERT ... ON DUPLICATE KEY UPDATE` 保证账户存在并 `SELECT ... FOR UPDATE` 锁账户行，再更新余额与插入流水，防止并发丢失更新。`biz_type` 包含 `ORDER_REWARD`、`CHECKIN`、`GAME_SPIN`、`POINTS_EXCHANGE`、`ADMIN_ADJUST`。
+- **购物返积分（B1）**：支付成功时在支付事务内按订单实付金额 `totalAmount` 计算 `floor(totalAmount × 当前每元积分规则)`（默认每 ¥1 = 1 积分，不足 1 元向下取整），秒杀订单同样按实付金额计算；`biz_type=ORDER_REWARD`，`biz_id=orderId`，重复支付/重复回调不会重复发放；订单实付为 0 时不产生流水。
 - **每日签到（C1）**：每日 0 点按 `Asia/Shanghai` 切换；每天 1 次，唯一 `(user_id, checkin_date)` 兜底；默认 7 天周期奖励 `5,5,5,5,5,5,20`（连续第 7 天 20 分，之后进入下一周期第 1 天；断签或漏签一天后从第 1 天重新计算）；`points_checkins` 保存连续天数与本次积分，`biz_type=CHECKIN`，`biz_id=yyyy-MM-dd`。
-- **每日幸运转盘（D1）**：服务端从配置奖池 `POINTS_GAME_REWARDS` 等概率抽取，默认每日 1 次（`POINTS_GAME_DAILY_LIMIT`），用账户锁 + 当日流水数 + 唯一业务键防并发超抽；`biz_type=GAME_SPIN`，`biz_id=yyyy-MM-dd-序号`。
-- **规则配置（E1）**：一期使用 `POINTS_PER_YUAN`、`POINTS_CHECKIN_REWARDS`、`POINTS_GAME_REWARDS`、`POINTS_GAME_DAILY_LIMIT` 环境变量/application.yml 配置；后台规则页与管理员调账不在本期。
-- **二期方向（用户确认两者都做，本期不实现）**：积分兑换优惠券 + 指定商品/实物奖励均纳入后续兑换模块；积分一期默认不过期，后续可加过期流水与清理任务，消耗时保证余额非负。
-- **权限与页面**：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；个人中心侧边栏不增加「我的积分」入口，仅通过顶部头像菜单进入 `/account/points`；结算页摘要展示「预计获得积分」，签到/抽奖后原地更新余额、状态与流水，不切整块骨架屏。
-- **兼容与验证**：`PaymentService` 同一事务内调用积分发放，不改变旧支付接口返回结构；新增 `PointsIntegrationTest` 3 个用例覆盖支付返分幂等、签到 7 天周期/断签/重复、转盘每日限次与并发只成功一次。
+- **每日幸运转盘（D1）**：服务端从当前奖池等概率抽取，默认奖励 `1,2,3,4,5,6,8,10`、每日 1 次；用账户锁 + 当日流水数 + 唯一业务键防并发超抽；`biz_type=GAME_SPIN`，`biz_id=yyyy-MM-dd-序号`。
+- **规则配置（E1 → 后台可编辑，V17）**：默认值来自 `POINTS_PER_YUAN`、`POINTS_CHECKIN_REWARDS`、`POINTS_GAME_REWARDS`、`POINTS_GAME_DAILY_LIMIT`；`points_rules` 单行（`id=1`）保存管理员在 `/admin/points` 修改的规则，存在且有效时立即覆盖环境变量默认值，无需重启。
+- **积分兑换（M20，V17）**：`points_rewards` 定义兑换奖励（类型 `COUPON` 绑定 `coupon_id` 或 `PRODUCT` 绑定 `product_id`，所需积分、库存、每人限兑、排序、启停）；`points_redemptions` 保存兑换快照与状态。兑换在同一事务内锁积分账户、校验每人限兑与余额、原子扣减奖励库存（`stock >= 1` 条件更新，防超兑），扣减积分并写入 `POINTS_EXCHANGE` 流水。优惠券奖励自动核销券模板库存并创建 `UNUSED` 用户券（同一券每人限 1 张，事务提交后清除优惠券库存缓存）；实物奖励需地址簿地址或完整收货人/电话/地址，初始状态 `PENDING_SHIPMENT`，后台发货后变 `SHIPPED` 并记录 `shippedAt`。
+- **管理员调账（M20）**：`POST /api/admin/points/adjust` 按账号调整正负积分，原因必填，扣减不可超过余额；写入 `ADMIN_ADJUST` 流水并同步账户累计获得/累计使用与余额。
+- **权限与页面**：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；`/api/admin/points/**` 仅管理员；个人中心侧边栏已按用户要求加入「我的积分」入口，同时保留顶部头像菜单入口；`/account/points` 含「赚积分」（7 日签到 + 幸运转盘 + 流水）与「积分兑换」（奖励卡片、兑换弹窗、我的兑换）两个标签页；管理员页 `/admin/points` 含兑换奖励、兑换记录、积分规则、积分调整四个标签页；结算页摘要展示「预计获得积分」，签到/抽奖/兑换后原地更新余额、状态与流水，不切整块骨架屏。
+- **兼容与验证**：`PaymentService` 同一事务内调用积分发放，不改变旧支付接口返回结构；`PointsIntegrationTest` 6 个用例覆盖支付返分幂等、签到周期/断签/重复、转盘限次与并发、优惠券兑换/限兑/余额/启停校验、实物兑换/地址/库存与后台发货、后台规则覆盖与手动调账。
 
 ### 订单状态机
 
