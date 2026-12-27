@@ -584,7 +584,7 @@
 
 - **需求**：用户反馈积分兑换实物后「我的订单」里看不到；确认实物兑换当前只有 `points_redemptions` 记录、不生成商城订单。提供三种方案后，用户选择**在订单页展示兑换记录**，不生成正式订单。
 - **方案**：`OrderListView.vue` 顶部新增「商城订单 / 积分兑换」分区切换，默认仍为商城订单，原有状态筛选、分页、支付、取消、确认收货、评价、再次购买逻辑不变；积分兑换分区复用 `GET /api/points/redemptions`，展示奖励类型（优惠券/实物）、兑换时间、状态（已发放/待发货/已发货）、奖励名称、收货信息与发货时间，优惠券奖励可跳转「我的优惠券」，支持分页、骨架屏、空态与错误重试。不改后端/数据库，不污染订单金额、支付与销售统计。
-- **验证与部署**：`pnpm build` 通过（入口 `index-bNZiqN5M.js`）；`pnpm test:e2e` **7 个用例通过**（`points.spec.ts` 增加订单页积分兑换分区断言）；云端仅替换前端静态资源（新入口与 SPA `/orders` 200）。
+- **验证与部署**：`pnpm build` 通过（入口 `index-bNZiqN5M.js`）；`pnpm test:e2e` **7 个用例通过**（`points.spec.ts` 增加订单页积分兑换分区断言）；2026-12-27 仅替换云端前端静态资源（后端 jar 与数据库未变，健康 `UP`、Flyway v17）：入口 `index-bNZiqN5M.js`，`OrderListView-BTgCV2vM.js`/`PointsView-Cs3gGJBk.js`/`AdminPointsView-Gn7-i9Pw.js` 与 `/orders` 等 SPA 路由均 200。
 
 ## 2026-12-27：领券中心领取优惠券原地更新（修复闪屏/滚动跳动）
 
