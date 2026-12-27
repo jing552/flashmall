@@ -118,6 +118,17 @@ test('头像菜单进入我的积分，签到与幸运转盘原地更新并展�
   await expect(redemptionRow).toHaveCount(1)
   await expect(redemptionRow).toContainText('已发放')
   await expect(redemptionRow).toContainText('-30 积分')
+
+  // 订单页的「积分兑换」分区展示兑换记录，不再只藏在积分页内
+  await page.goto('/orders')
+  await page.locator('.order-section-tab', { hasText: '积分兑换' }).click()
+  const redemptionOrderCard = page.locator('.redemption-order-card', { hasText: rewardName })
+  await expect(redemptionOrderCard).toBeVisible({ timeout: 10_000 })
+  await expect(redemptionOrderCard).toContainText('优惠券奖励')
+  await expect(redemptionOrderCard).toContainText('已发放')
+  await expect(redemptionOrderCard).toContainText('-30 积分')
+  await redemptionOrderCard.getByRole('button', { name: '查看优惠券' }).click()
+  await page.waitForURL(/\/account\/coupons$/)
 })
 
 test('管理员在积分管理创建奖励、保存规则、调整积分并发货兑换记录', async ({ page }) => {

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../api/http'
 import { cancelOrderApi, confirmOrderApi, listOrdersApi, payOrderApi } from '../api/order'
+import { listMyPointsRedemptionsApi } from '../api/points'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
 import { useCartStore } from '../stores/cart'
@@ -15,7 +16,7 @@ import {
   orderStatusClass,
   orderStatusLabel,
 } from '../utils/format'
-import type { OrderItemView, OrderView } from '../types'
+import type { OrderItemView, OrderView, PointsRedemptionView } from '../types'
 
 const PAGE_SIZE = 5
 
@@ -47,6 +48,27 @@ const loaded = ref(false)
 const errorMessage = ref('')
 const actingKey = ref('')
 const reorderingId = ref<number | null>(null)
+
+type OrderSection = 'mall' | 'points'
+const activeSection = ref<OrderSection>('mall')
+const pointRedemptions = ref<PointsRedemptionView[]>([])
+const pointTotal = ref(0)
+const pointPage = ref(1)
+const pointLoading = ref(false)
+const pointLoaded = ref(false)
+const pointError = ref('')
+let pointRequestSeq = 0
+
+function redemptionTypeLabel(type: string): string {
+  return type === 'COUPON' ? '优惠券奖励' : '实物奖励'
+}
+
+function redemptionStatusLabel(status: string): string {
+  if (status === 'COMPLETED') return '已发放'
+  if (status === 'PENDING_SHIPMENT') return '待发货'
+  if (status === 'SHIPPED') return '已发货'
+  return status
+}
 
 const reviewVisible = ref(false)
 const reviewOrderId = ref(0)
@@ -104,6 +126,49 @@ watch(
 function changeStatus(status: string) {
   if (status === activeStatus.value && currentPage.value === 1) return
   void router.push({ name: 'orders', query: buildQuery(status, 1) })
+}
+
+function selectSection(section: OrderSection) {
+  if (activeSection.value === section) return
+  activeSection.value = section
+  if (section === 'points') {
+    void loadPointRedemptions(pointPage.value)
+  }
+}
+
+async function loadPointRedemptions(page = pointPage.value) {
+  const seq = ++pointRequestSeq
+  if (pointRedemptions.value.length === 0) pointLoaded.value = false
+  pointLoading.value = true
+  pointError.value = ''
+  try {
+    const result = await listMyPointsRedemptionsApi({ page, size: PAGE_SIZE })
+    if (seq !== pointRequestSeq) return
+    pointRedemptions.value = result.records
+    pointTotal.value = result.total
+    pointPage.value = page
+    pointLoaded.value = true
+    if (result.records.length === 0 && result.total > 0 && page > 1) {
+      const lastPage = Math.max(1, Math.ceil(result.total / PAGE_SIZE))
+      if (lastPage !== page) {
+        void loadPointRedemptions(lastPage)
+      }
+    }
+  } catch (error) {
+    if (seq !== pointRequestSeq) return
+    pointRedemptions.value = []
+    pointTotal.value = 0
+    pointLoaded.value = true
+    pointError.value = getErrorMessage(error, '兑换记录加载失败，请稍后重试')
+  } finally {
+    if (seq === pointRequestSeq) pointLoading.value = false
+  }
+}
+
+function handlePointPageChange(page: number) {
+  if (page === pointPage.value) return
+  void loadPointRedemptions(page)
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 function handlePageChange(page: number) {
@@ -234,24 +299,44 @@ async function handleReviewed() {
     <div class="page-heading">
       <div>
         <h1>我的订单</h1>
-        <p>查看订单状态，完成支付、确认收货与商品评价</p>
+        <p>查看商城订单与积分兑换记录，完成支付、确认收货与商品评价</p>
       </div>
     </div>
 
-    <div class="order-tabs">
+    <div class="order-section-tabs">
       <button
-        v-for="tab in statusTabs"
-        :key="tab.value"
         type="button"
-        class="order-tab"
-        :class="{ active: activeStatus === tab.value }"
-        @click="changeStatus(tab.value)"
+        class="order-section-tab"
+        :class="{ active: activeSection === 'mall' }"
+        @click="selectSection('mall')"
       >
-        {{ tab.label }}
+        商城订单
+      </button>
+      <button
+        type="button"
+        class="order-section-tab"
+        :class="{ active: activeSection === 'points' }"
+        @click="selectSection('points')"
+      >
+        积分兑换
       </button>
     </div>
 
-    <div v-if="errorMessage" class="state-card error-state">
+    <template v-if="activeSection === 'mall'">
+      <div class="order-tabs">
+        <button
+          v-for="tab in statusTabs"
+          :key="tab.value"
+          type="button"
+          class="order-tab"
+          :class="{ active: activeStatus === tab.value }"
+          @click="changeStatus(tab.value)"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+
+      <div v-if="errorMessage" class="state-card error-state">
       <div class="state-icon">⚠️</div>
       <h3>订单加载失败</h3>
       <p>{{ errorMessage }}</p>
@@ -399,6 +484,103 @@ async function handleReviewed() {
         />
       </div>
     </template>
+    </template>
+
+    <template v-else>
+      <div v-if="pointError" class="state-card error-state">
+        <div class="state-icon">⚠️</div>
+        <h3>兑换记录加载失败</h3>
+        <p>{{ pointError }}</p>
+        <el-button type="primary" round @click="loadPointRedemptions(pointPage)">重新加载</el-button>
+      </div>
+
+      <div v-else-if="pointLoading && !pointLoaded" class="state-card">
+        <el-skeleton animated :rows="6" style="width: 100%" />
+      </div>
+
+      <div v-else-if="pointRedemptions.length === 0" class="state-card empty-state">
+        <div class="state-icon">🎁</div>
+        <h3>还没有积分兑换记录</h3>
+        <p>去积分中心兑换优惠券或精选好物吧</p>
+        <el-button type="primary" round @click="router.push({ name: 'account-points' })">
+          去积分兑换
+        </el-button>
+      </div>
+
+      <template v-else>
+        <div v-loading="pointLoading" class="order-list">
+          <article
+            v-for="item in pointRedemptions"
+            :key="item.id"
+            class="fm-card redemption-order-card"
+          >
+            <header class="order-head">
+              <div class="order-head-left">
+                <span class="order-no">积分兑换 · {{ redemptionTypeLabel(item.rewardType) }}</span>
+                <span class="order-time">兑换时间：{{ formatDateTime(item.createdAt) }}</span>
+              </div>
+              <span
+                class="redemption-order-status"
+                :class="`is-${item.status.toLowerCase()}`"
+              >
+                {{ redemptionStatusLabel(item.status) }}
+              </span>
+            </header>
+
+            <div class="redemption-order-body">
+              <div class="redemption-order-icon">
+                {{ item.rewardType === 'PRODUCT' ? '🎁' : '🎟️' }}
+              </div>
+              <div class="redemption-order-info">
+                <strong>{{ item.rewardName }}</strong>
+                <span v-if="item.rewardType === 'COUPON'" class="redemption-order-note">
+                  优惠券已发放至「我的优惠券」，可前往查看使用
+                </span>
+                <template v-else>
+                  <span class="redemption-order-note">
+                    收货信息：{{ item.receiverName }} {{ item.receiverPhone }} · {{ item.receiverAddress }}
+                  </span>
+                  <span v-if="item.status === 'SHIPPED' && item.shippedAt" class="redemption-order-note">
+                    发货时间：{{ formatDateTime(item.shippedAt) }}
+                  </span>
+                </template>
+              </div>
+              <div class="redemption-order-cost">-{{ item.pointsCost }} 积分</div>
+            </div>
+
+            <footer class="order-foot">
+              <div class="order-total">
+                共 1 件奖励，消耗 <strong>{{ item.pointsCost }} 积分</strong>
+              </div>
+              <div class="order-actions">
+                <el-button
+                  v-if="item.rewardType === 'COUPON'"
+                  round
+                  size="small"
+                  @click="router.push({ name: 'account-coupons' })"
+                >
+                  查看优惠券
+                </el-button>
+                <span v-else-if="item.status === 'PENDING_SHIPMENT'" class="waiting-text">
+                  等待发货，请耐心等待
+                </span>
+              </div>
+            </footer>
+          </article>
+        </div>
+
+        <div v-if="pointTotal > PAGE_SIZE" class="pagination-wrap">
+          <el-pagination
+            background
+            layout="prev, pager, next"
+            :total="pointTotal"
+            :page-size="PAGE_SIZE"
+            :current-page="pointPage"
+            @current-change="handlePointPageChange"
+          />
+        </div>
+      </template>
+    </template>
 
     <ReviewDialog
       v-model="reviewVisible"
@@ -412,6 +594,39 @@ async function handleReviewed() {
 <style scoped>
 .orders-view {
   padding-top: 24px;
+}
+
+.order-section-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 18px;
+  border: 1px solid #f4e4d8;
+  border-radius: 999px;
+  background: #fffaf7;
+}
+
+.order-section-tab {
+  padding: 7px 20px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #8a7f78;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.order-section-tab:hover {
+  color: #d9531e;
+}
+
+.order-section-tab.active {
+  background: linear-gradient(135deg, #ff7a2f, #f4511e);
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(230, 80, 30, 0.24);
 }
 
 .order-tabs {
@@ -630,12 +845,89 @@ async function handleReviewed() {
   font-size: 13px;
 }
 
+.redemption-order-status {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #f5f0ec;
+  color: #8a7f78;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.redemption-order-status.is-completed {
+  background: #eef8f1;
+  color: #2e8b57;
+}
+
+.redemption-order-status.is-pending_shipment {
+  background: #fff4e5;
+  color: #c1693c;
+}
+
+.redemption-order-status.is-shipped {
+  background: #eef4ff;
+  color: #3f6fd8;
+}
+
+.redemption-order-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 20px;
+}
+
+.redemption-order-icon {
+  flex: 0 0 56px;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: #fff5ee;
+  font-size: 26px;
+}
+
+.redemption-order-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.redemption-order-info strong {
+  color: #2c2320;
+  font-size: 15px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.redemption-order-note {
+  color: #8a7f78;
+  font-size: 12.5px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.redemption-order-cost {
+  flex: 0 0 auto;
+  color: #e24a17;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
 @media (max-width: 640px) {
   .order-head,
   .order-items,
-  .order-foot {
+  .order-foot,
+  .redemption-order-body {
     padding-left: 14px;
     padding-right: 14px;
+  }
+
+  .redemption-order-body {
+    flex-wrap: wrap;
   }
 
   .order-foot {
