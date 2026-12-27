@@ -106,7 +106,12 @@ public class OrderSubmissionTracker {
     }
 
     public void initSubmission(String orderNo, Long userId) {
-        saveState(new CreateOrderState(orderNo, STATUS_QUEUED, userId, null, null));
+        initSubmission(orderNo, userId, null, null);
+    }
+
+    public void initSubmission(String orderNo, Long userId, String idempotencyKey, String idempotencyToken) {
+        saveState(new CreateOrderState(orderNo, STATUS_QUEUED, userId, null, null,
+                idempotencyKey, idempotencyToken));
     }
 
     public void markCreated(String orderNo, Long userId, Long orderId) {
@@ -155,7 +160,12 @@ public class OrderSubmissionTracker {
         return PROCESSING_PREFIX + token + ":" + orderNo;
     }
 
-    public record CreateOrderState(String orderNo, String status, Long userId, Long orderId, String message) {
+    public record CreateOrderState(String orderNo, String status, Long userId, Long orderId, String message,
+                                   String idempotencyKey, String idempotencyToken) {
+
+        public CreateOrderState(String orderNo, String status, Long userId, Long orderId, String message) {
+            this(orderNo, status, userId, orderId, message, null, null);
+        }
     }
 
     public enum IdempotencyState {

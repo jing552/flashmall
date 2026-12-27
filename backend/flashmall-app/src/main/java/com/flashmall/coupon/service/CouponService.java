@@ -1,30 +1,21 @@
 package com.flashmall.coupon.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.coupon.dto.CheckoutCouponPreviewRequest;
-import com.flashmall.coupon.dto.CouponSaveRequest;
 import com.flashmall.coupon.entity.Coupon;
 import com.flashmall.coupon.entity.UserCoupon;
 import com.flashmall.coupon.enums.CouponScopeType;
 import com.flashmall.coupon.mapper.CouponMapper;
 import com.flashmall.coupon.mapper.UserCouponMapper;
-import com.flashmall.coupon.vo.AdminCouponView;
 import com.flashmall.coupon.vo.CheckoutCouponApplyView;
 import com.flashmall.coupon.vo.CheckoutCouponPreviewView;
 import com.flashmall.coupon.vo.CheckoutCouponView;
 import com.flashmall.coupon.vo.CouponView;
 import com.flashmall.coupon.vo.UserCouponView;
 import com.flashmall.order.service.CheckoutLineResolver;
-import com.flashmall.product.entity.Category;
 import com.flashmall.product.entity.Product;
-import com.flashmall.product.mapper.CategoryMapper;
-import com.flashmall.product.mapper.ProductMapper;
-import com.flashmall.shop.entity.Shop;
-import com.flashmall.shop.mapper.ShopMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -32,7 +23,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -64,7 +54,7 @@ public class CouponService {
     public static final int MAX_STACKABLE_COUPONS = 3;
 
     private static final Logger log = LoggerFactory.getLogger(CouponService.class);
-    private static final String STOCK_KEY_PREFIX = "flashmall:coupon:stock:";
+    public static final String STOCK_KEY_PREFIX = "flashmall:coupon:stock:";
     private static final String CLAIMED_KEY_PREFIX = "flashmall:coupon:claimed:";
     private static final int REDIS_UNAVAILABLE = Integer.MIN_VALUE;
     private static final BigDecimal ZERO_AMOUNT = new BigDecimal("0.00");
@@ -108,21 +98,16 @@ public class CouponService {
 
     private final CouponMapper couponMapper;
     private final UserCouponMapper userCouponMapper;
-    private final CategoryMapper categoryMapper;
-    private final ProductMapper productMapper;
-    private final ShopMapper shopMapper;
+    private final CouponScopeSupport scopeSupport;
     private final CheckoutLineResolver checkoutLineResolver;
     private final StringRedisTemplate stringRedisTemplate;
 
     public CouponService(CouponMapper couponMapper, UserCouponMapper userCouponMapper,
-                         CategoryMapper categoryMapper, ProductMapper productMapper,
-                         ShopMapper shopMapper, CheckoutLineResolver checkoutLineResolver,
+                         CouponScopeSupport scopeSupport, CheckoutLineResolver checkoutLineResolver,
                          StringRedisTemplate stringRedisTemplate) {
         this.couponMapper = couponMapper;
         this.userCouponMapper = userCouponMapper;
-        this.categoryMapper = categoryMapper;
-        this.productMapper = productMapper;
-        this.shopMapper = shopMapper;
+        this.scopeSupport = scopeSupport;
         this.checkoutLineResolver = checkoutLineResolver;
         this.stringRedisTemplate = stringRedisTemplate;
     }
@@ -138,7 +123,7 @@ public class CouponService {
         if (coupons.isEmpty()) {
             return List.of();
         }
-        Map<Long, String> scopeNames = resolveScopeNames(coupons);
+        Map<Long, String> scopeNames = scopeSupport.resolveScopeNames(coupons);
         Set<Long> claimedCouponIds = userId == null
                 ? Set.of()
                 : userCouponMapper.selectList(Wrappers.<UserCoupon>lambdaQuery()
@@ -160,8 +145,8 @@ public class CouponService {
                         coupon.getValidEnd(),
                         claimedCouponIds.contains(coupon.getId()),
                         claimStateOf(coupon, claimedCouponIds.contains(coupon.getId()), now),
-                        scopeTypeOf(coupon).name(),
-                        scopeIdOf(coupon),
+                        scopeSupport.scopeTypeOf(coupon).name(),
+                        scopeSupport.scopeIdOf(coupon),
                         scopeNames.getOrDefault(coupon.getId(), "全场通用"),
                         Boolean.TRUE.equals(coupon.getStackable()),
                         Boolean.TRUE.equals(coupon.getExcludeSeckill())))
@@ -231,7 +216,7 @@ public class CouponService {
             userCoupon.setCreatedAt(now);
             userCoupon.setUpdatedAt(now);
             userCouponMapper.insert(userCoupon);
-            String scopeName = resolveScopeNames(List.of(coupon)).getOrDefault(couponId, "全场通用");
+            String scopeName = scopeSupport.resolveScopeNames(List.of(coupon)).getOrDefault(couponId, "全场通用");
             return toUserCouponView(userCoupon, coupon, now, scopeName);
         } catch (DuplicateKeyException ex) {
             if (redisReserved) {
@@ -312,7 +297,7 @@ public class CouponService {
                 .toList());
         Map<Long, Coupon> couponMap = coupons.stream()
                 .collect(Collectors.toMap(Coupon::getId, Function.identity()));
-        Map<Long, String> scopeNames = resolveScopeNames(coupons);
+        Map<Long, String> scopeNames = scopeSupport.resolveScopeNames(coupons);
         List<UserCouponView> views = new ArrayList<>();
         for (UserCoupon userCoupon : userCoupons) {
             Coupon coupon = couponMap.get(userCoupon.getCouponId());
@@ -396,7 +381,7 @@ public class CouponService {
                 .toList());
         Map<Long, Coupon> couponMap = coupons.stream()
                 .collect(Collectors.toMap(Coupon::getId, Function.identity()));
-        Map<Long, String> scopeNames = resolveScopeNames(coupons);
+        Map<Long, String> scopeNames = scopeSupport.resolveScopeNames(coupons);
         List<EvaluatedCoupon> result = new ArrayList<>();
         for (UserCoupon userCoupon : userCoupons) {
             Coupon coupon = couponMap.get(userCoupon.getCouponId());
@@ -414,8 +399,8 @@ public class CouponService {
                     coupon.getValidEnd(),
                     evaluation.usable(),
                     Boolean.TRUE.equals(coupon.getStackable()),
-                    scopeTypeOf(coupon).name(),
-                    scopeIdOf(coupon),
+                    scopeSupport.scopeTypeOf(coupon).name(),
+                    scopeSupport.scopeIdOf(coupon),
                     scopeName,
                     Boolean.TRUE.equals(coupon.getExcludeSeckill()),
                     evaluation.eligibleAmount(),
@@ -428,7 +413,7 @@ public class CouponService {
     }
 
     private CouponEvaluation evaluateCoupon(Coupon coupon, List<OrderItemContext> items, boolean seckillOrder) {
-        CouponScopeType scope = scopeTypeOf(coupon);
+        CouponScopeType scope = scopeSupport.scopeTypeOf(coupon);
         if (seckillOrder && Boolean.TRUE.equals(coupon.getExcludeSeckill())) {
             return new CouponEvaluation(ZERO_AMOUNT, ZERO_AMOUNT, false, REASON_SECKILL_EXCLUDED);
         }
@@ -636,173 +621,8 @@ public class CouponService {
                 .set(UserCoupon::getUpdatedAt, now));
     }
 
-    @Transactional(readOnly = true)
-    public PageResult<AdminCouponView> adminPage(long page, long size, String status, String keyword) {
-        String normalizedStatus = status == null ? "" : status.trim().toUpperCase();
-        if (!normalizedStatus.isEmpty()
-                && !STATUS_ENABLED.equals(normalizedStatus)
-                && !STATUS_DISABLED.equals(normalizedStatus)) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的优惠券状态，请刷新后重试");
-        }
-        String normalizedKeyword = keyword == null ? "" : keyword.trim();
-        Page<Coupon> result = couponMapper.selectPage(new Page<>(page, size), Wrappers.<Coupon>lambdaQuery()
-                .eq(!normalizedStatus.isEmpty(), Coupon::getStatus, normalizedStatus)
-                .like(!normalizedKeyword.isEmpty(), Coupon::getName, normalizedKeyword)
-                .orderByDesc(Coupon::getId));
-        if (result.getRecords().isEmpty()) {
-            return new PageResult<>(List.of(), result.getTotal(), page, size);
-        }
-        List<Long> couponIds = result.getRecords().stream().map(Coupon::getId).toList();
-        Map<Long, Long> usedCounts = userCouponMapper.selectList(Wrappers.<UserCoupon>lambdaQuery()
-                        .in(UserCoupon::getCouponId, couponIds)
-                        .eq(UserCoupon::getStatus, USER_USED))
-                .stream()
-                .collect(Collectors.groupingBy(UserCoupon::getCouponId, Collectors.counting()));
-        Map<Long, String> scopeNames = resolveScopeNames(result.getRecords());
-        List<AdminCouponView> views = result.getRecords().stream()
-                .map(coupon -> AdminCouponView.from(coupon, usedCounts.getOrDefault(coupon.getId(), 0L),
-                        scopeNames.getOrDefault(coupon.getId(), "全场通用")))
-                .toList();
-        return new PageResult<>(views, result.getTotal(), page, size);
-    }
-
-    @Transactional
-    public AdminCouponView adminCreate(CouponSaveRequest request) {
-        validateCouponRequest(request);
-        LocalDateTime now = LocalDateTime.now();
-        Coupon coupon = new Coupon();
-        applyRequest(coupon, request);
-        coupon.setClaimedCount(0);
-        coupon.setStatus(STATUS_ENABLED);
-        coupon.setCreatedAt(now);
-        coupon.setUpdatedAt(now);
-        couponMapper.insert(coupon);
-        String scopeName = resolveScopeNames(List.of(coupon)).getOrDefault(coupon.getId(), "全场通用");
-        return AdminCouponView.from(coupon, 0L, scopeName);
-    }
-
-    @Transactional
-    public AdminCouponView adminUpdate(Long id, CouponSaveRequest request) {
-        validateCouponRequest(request);
-        Coupon coupon = requireCoupon(id);
-        if (request.totalQuantity() < coupon.getClaimedCount()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "发行数量不能小于已领取数量，请调整");
-        }
-        if (coupon.getClaimedCount() != null && coupon.getClaimedCount() > 0) {
-            validateLockedRuleFields(coupon, request);
-        }
-        applyRequest(coupon, request);
-        coupon.setUpdatedAt(LocalDateTime.now());
-        couponMapper.updateById(coupon);
-        resetStockCache(coupon.getId());
-        return toAdminView(coupon);
-    }
-
-    @Transactional
-    public AdminCouponView adminUpdateStatus(Long id, String status) {
-        String normalized = status == null ? "" : status.trim().toUpperCase();
-        if (!STATUS_ENABLED.equals(normalized) && !STATUS_DISABLED.equals(normalized)) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的优惠券状态，请刷新后重试");
-        }
-        Coupon coupon = requireCoupon(id);
-        coupon.setStatus(normalized);
-        coupon.setUpdatedAt(LocalDateTime.now());
-        couponMapper.updateById(coupon);
-        resetStockCache(coupon.getId());
-        return toAdminView(coupon);
-    }
-
-    private AdminCouponView toAdminView(Coupon coupon) {
-        Long used = userCouponMapper.selectCount(Wrappers.<UserCoupon>lambdaQuery()
-                .eq(UserCoupon::getCouponId, coupon.getId())
-                .eq(UserCoupon::getStatus, USER_USED));
-        String scopeName = resolveScopeNames(List.of(coupon)).getOrDefault(coupon.getId(), "全场通用");
-        return AdminCouponView.from(coupon, used == null ? 0L : used, scopeName);
-    }
-
-    private Coupon requireCoupon(Long id) {
-        Coupon coupon = couponMapper.selectById(id);
-        if (coupon == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "优惠券不存在，请刷新后重试");
-        }
-        return coupon;
-    }
-
-    private void validateLockedRuleFields(Coupon existing, CouponSaveRequest request) {
-        CouponScopeType requestedScope = CouponScopeType.parse(request.scopeType());
-        Long requestedScopeId = requestedScope == CouponScopeType.ALL ? null : request.scopeId();
-        boolean unchanged = scopeTypeOf(existing) == requestedScope
-                && java.util.Objects.equals(scopeIdOf(existing), requestedScopeId)
-                && Boolean.TRUE.equals(existing.getStackable()) == Boolean.TRUE.equals(request.stackable())
-                && Boolean.TRUE.equals(existing.getExcludeSeckill()) == Boolean.TRUE.equals(request.excludeSeckill());
-        if (!unchanged) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST,
-                    "优惠券已被领取，适用范围、叠加与秒杀设置不可修改，请新建优惠券");
-        }
-    }
-
-    private void validateCouponRequest(CouponSaveRequest request) {
-        if (request.claimStart().isAfter(request.claimEnd())) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "领取开始时间不能晚于领取结束时间，请调整");
-        }
-        if (request.validStart().isAfter(request.validEnd())) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "使用开始时间不能晚于使用结束时间，请调整");
-        }
-        if (request.claimEnd().isAfter(request.validEnd())) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "领取结束时间不能晚于使用结束时间，请调整");
-        }
-        BigDecimal threshold = request.thresholdAmount() == null ? BigDecimal.ZERO : request.thresholdAmount();
-        if (threshold.compareTo(BigDecimal.ZERO) > 0
-                && request.discountAmount().compareTo(threshold) >= 0) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "满减券的优惠金额需小于使用门槛，请调整");
-        }
-        CouponScopeType scope = CouponScopeType.parse(request.scopeType());
-        if (scope == CouponScopeType.ALL) {
-            return;
-        }
-        String label = scopeLabel(scope);
-        if (request.scopeId() == null) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择优惠券适用的" + label);
-        }
-        boolean exists = switch (scope) {
-            case CATEGORY -> categoryMapper.selectById(request.scopeId()) != null;
-            case PRODUCT -> productMapper.selectById(request.scopeId()) != null;
-            case SHOP -> shopMapper.selectById(request.scopeId()) != null;
-            default -> true;
-        };
-        if (!exists) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "所选适用" + label + "不存在，请重新选择");
-        }
-    }
-
-    private static String scopeLabel(CouponScopeType scope) {
-        return switch (scope) {
-            case CATEGORY -> "分类";
-            case PRODUCT -> "商品";
-            case SHOP -> "店铺";
-            default -> "";
-        };
-    }
-
-    private static void applyRequest(Coupon coupon, CouponSaveRequest request) {
-        CouponScopeType scope = CouponScopeType.parse(request.scopeType());
-        coupon.setName(request.name().trim());
-        coupon.setThresholdAmount(request.thresholdAmount().setScale(2, RoundingMode.HALF_UP));
-        coupon.setDiscountAmount(request.discountAmount().setScale(2, RoundingMode.HALF_UP));
-        coupon.setScopeType(scope.name());
-        coupon.setScopeId(scope == CouponScopeType.ALL ? null : request.scopeId());
-        coupon.setStackable(Boolean.TRUE.equals(request.stackable()));
-        coupon.setExcludeSeckill(Boolean.TRUE.equals(request.excludeSeckill()));
-        coupon.setTotalQuantity(request.totalQuantity());
-        coupon.setClaimStart(request.claimStart());
-        coupon.setClaimEnd(request.claimEnd());
-        coupon.setValidStart(request.validStart());
-        coupon.setValidEnd(request.validEnd());
-        coupon.setDescription(request.description() == null ? "" : request.description().trim());
-    }
-
-    private static UserCouponView toUserCouponView(UserCoupon userCoupon, Coupon coupon, LocalDateTime now,
-                                                   String scopeName) {
+    private UserCouponView toUserCouponView(UserCoupon userCoupon, Coupon coupon, LocalDateTime now,
+                                             String scopeName) {
         String status = userCoupon.getStatus();
         if (USER_UNUSED.equals(status) && now.isAfter(coupon.getValidEnd())) {
             status = USER_EXPIRED;
@@ -819,76 +639,11 @@ public class CouponService {
                 coupon.getValidEnd(),
                 userCoupon.getClaimedAt(),
                 userCoupon.getUsedAt(),
-                scopeTypeOf(coupon).name(),
-                scopeIdOf(coupon),
+                scopeSupport.scopeTypeOf(coupon).name(),
+                scopeSupport.scopeIdOf(coupon),
                 scopeName,
                 Boolean.TRUE.equals(coupon.getStackable()),
                 Boolean.TRUE.equals(coupon.getExcludeSeckill()));
-    }
-
-    private Map<Long, String> resolveScopeNames(List<Coupon> coupons) {
-        if (coupons == null || coupons.isEmpty()) {
-            return Map.of();
-        }
-        Set<Long> categoryIds = new HashSet<>();
-        Set<Long> productIds = new HashSet<>();
-        Set<Long> shopIds = new HashSet<>();
-        for (Coupon coupon : coupons) {
-            Long scopeId = coupon.getScopeId();
-            if (scopeId == null) {
-                continue;
-            }
-            switch (scopeTypeOf(coupon)) {
-                case CATEGORY -> categoryIds.add(scopeId);
-                case PRODUCT -> productIds.add(scopeId);
-                case SHOP -> shopIds.add(scopeId);
-                default -> {
-                }
-            }
-        }
-        Map<Long, String> categoryNames = categoryIds.isEmpty() ? Map.of()
-                : categoryMapper.selectByIds(categoryIds).stream()
-                        .collect(Collectors.toMap(Category::getId, Category::getName));
-        Map<Long, String> productNames = productIds.isEmpty() ? Map.of()
-                : productMapper.selectByIds(productIds).stream()
-                        .collect(Collectors.toMap(Product::getId, Product::getName));
-        Map<Long, String> shopNames = shopIds.isEmpty() ? Map.of()
-                : shopMapper.selectByIds(shopIds).stream()
-                        .collect(Collectors.toMap(Shop::getId, Shop::getName));
-        Map<Long, String> result = new HashMap<>();
-        for (Coupon coupon : coupons) {
-            CouponScopeType scope = scopeTypeOf(coupon);
-            Long scopeId = coupon.getScopeId();
-            String name = switch (scope) {
-                case ALL -> "全场通用";
-                case CATEGORY -> {
-                    String n = scopeId == null ? null : categoryNames.get(scopeId);
-                    yield n == null ? "指定分类" : "分类：" + n;
-                }
-                case PRODUCT -> {
-                    String n = scopeId == null ? null : productNames.get(scopeId);
-                    yield n == null ? "指定商品" : "商品：" + n;
-                }
-                case SHOP -> {
-                    String n = scopeId == null ? null : shopNames.get(scopeId);
-                    yield n == null ? "指定店铺" : "店铺：" + n;
-                }
-            };
-            result.put(coupon.getId(), name);
-        }
-        return result;
-    }
-
-    private static CouponScopeType scopeTypeOf(Coupon coupon) {
-        try {
-            return CouponScopeType.parse(coupon.getScopeType());
-        } catch (BusinessException ex) {
-            return CouponScopeType.ALL;
-        }
-    }
-
-    private static Long scopeIdOf(Coupon coupon) {
-        return scopeTypeOf(coupon) == CouponScopeType.ALL ? null : coupon.getScopeId();
     }
 
     private static List<Long> normalizeIds(List<Long> ids) {

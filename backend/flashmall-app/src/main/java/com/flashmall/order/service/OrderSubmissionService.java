@@ -96,6 +96,8 @@ public class OrderSubmissionService {
         CouponService.ReservedCoupons couponUsage = null;
         SeckillService.SeckillReservation seckillUsage = null;
         try {
+            submissionTracker.initSubmission(orderNo, userId, idempotencyKey,
+                    idempotencyKey == null ? null : token);
             SeckillActivity seckillActivity = null;
             int seckillQuantity = 0;
 
@@ -128,7 +130,6 @@ public class OrderSubmissionService {
             BigDecimal payableAmount = originalAmount.subtract(discountAmount)
                     .max(ZERO_AMOUNT)
                     .setScale(2, RoundingMode.HALF_UP);
-            submissionTracker.initSubmission(orderNo, userId);
             ReserveOutcome outcome = stockService.reserve(snapshot.quantities());
             if (outcome.status() == ReserveOutcome.Status.INSUFFICIENT) {
                 String displayName = snapshot.displayNames()

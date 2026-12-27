@@ -17,13 +17,24 @@ import type { AdminCouponView, Category, CouponScopeType, Product, SellerView } 
 
 const PAGE_SIZE = 10
 
-const filters = reactive<{ status: '' | 'ENABLED' | 'DISABLED'; keyword: string }>({
+type CouponFilterState = {
+  status: '' | 'ENABLED' | 'DISABLED'
+  keyword: string
+  scopeType: '' | CouponScopeType
+  stackable: '' | 'true' | 'false'
+}
+
+const filters = reactive<CouponFilterState>({
   status: '',
   keyword: '',
+  scopeType: '',
+  stackable: '',
 })
-const applied = reactive<{ status: '' | 'ENABLED' | 'DISABLED'; keyword: string }>({
+const applied = reactive<CouponFilterState>({
   status: '',
   keyword: '',
+  scopeType: '',
+  stackable: '',
 })
 
 const coupons = ref<AdminCouponView[]>([])
@@ -57,6 +68,8 @@ async function loadCoupons() {
       size: PAGE_SIZE,
       ...(applied.status ? { status: applied.status } : {}),
       ...(applied.keyword ? { keyword: applied.keyword } : {}),
+      ...(applied.scopeType ? { scopeType: applied.scopeType } : {}),
+      ...(applied.stackable ? { stackable: applied.stackable === 'true' } : {}),
     })
     if (seq !== requestSeq) return
     coupons.value = result.records
@@ -84,6 +97,8 @@ onMounted(() => {
 function handleSearch() {
   applied.status = filters.status
   applied.keyword = filters.keyword.trim()
+  applied.scopeType = filters.scopeType
+  applied.stackable = filters.stackable
   page.value = 1
   void loadCoupons()
 }
@@ -91,8 +106,12 @@ function handleSearch() {
 function handleReset() {
   filters.status = ''
   filters.keyword = ''
+  filters.scopeType = ''
+  filters.stackable = ''
   applied.status = ''
   applied.keyword = ''
+  applied.scopeType = ''
+  applied.stackable = ''
   page.value = 1
   void loadCoupons()
 }
@@ -501,9 +520,23 @@ async function handleToggleStatus(coupon: AdminCouponView) {
             v-model="filters.keyword"
             placeholder="优惠券名称"
             clearable
-            style="width: 220px"
+            style="width: 180px"
             @keyup.enter="handleSearch"
           />
+        </el-form-item>
+        <el-form-item label="适用范围">
+          <el-select v-model="filters.scopeType" placeholder="全部范围" clearable style="width: 140px">
+            <el-option label="全场通用" value="ALL" />
+            <el-option label="指定分类" value="CATEGORY" />
+            <el-option label="指定商品" value="PRODUCT" />
+            <el-option label="指定店铺" value="SHOP" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="叠加属性">
+          <el-select v-model="filters.stackable" placeholder="全部属性" clearable style="width: 140px">
+            <el-option label="可叠加" value="true" />
+            <el-option label="不可叠加" value="false" />
+          </el-select>
         </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">查询</el-button>

@@ -4,7 +4,7 @@ import com.flashmall.common.api.ApiResponse;
 import com.flashmall.common.api.PageResult;
 import com.flashmall.coupon.dto.CouponSaveRequest;
 import com.flashmall.coupon.dto.CouponStatusRequest;
-import com.flashmall.coupon.service.CouponService;
+import com.flashmall.coupon.service.CouponAdminService;
 import com.flashmall.coupon.vo.AdminCouponView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -25,10 +25,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/admin/coupons")
 public class AdminCouponController {
 
-    private final CouponService couponService;
+    private final CouponAdminService couponAdminService;
 
-    public AdminCouponController(CouponService couponService) {
-        this.couponService = couponService;
+    public AdminCouponController(CouponAdminService couponAdminService) {
+        this.couponAdminService = couponAdminService;
     }
 
     @GetMapping
@@ -37,24 +37,26 @@ public class AdminCouponController {
             @RequestParam(defaultValue = "10") @Min(value = 1, message = "每页数量不能小于 1")
             @Max(value = 100, message = "每页数量不能超过 100") long size,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String keyword) {
-        return ApiResponse.ok(couponService.adminPage(page, size, status, keyword));
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String scopeType,
+            @RequestParam(required = false) Boolean stackable) {
+        return ApiResponse.ok(couponAdminService.adminPage(page, size, status, keyword, scopeType, stackable));
     }
 
     @PostMapping
     public ApiResponse<AdminCouponView> create(@Valid @RequestBody CouponSaveRequest request) {
-        return ApiResponse.ok(couponService.adminCreate(request));
+        return ApiResponse.ok(couponAdminService.adminCreate(request));
     }
 
     @PutMapping("/{id}")
     public ApiResponse<AdminCouponView> update(@PathVariable Long id,
                                                @Valid @RequestBody CouponSaveRequest request) {
-        return ApiResponse.ok(couponService.adminUpdate(id, request));
+        return ApiResponse.ok(couponAdminService.adminUpdate(id, request));
     }
 
     @PatchMapping("/{id}/status")
     public ApiResponse<AdminCouponView> updateStatus(@PathVariable Long id,
                                                      @Valid @RequestBody CouponStatusRequest request) {
-        return ApiResponse.ok(couponService.adminUpdateStatus(id, request.status()));
+        return ApiResponse.ok(couponAdminService.adminUpdateStatus(id, request.status()));
     }
 }

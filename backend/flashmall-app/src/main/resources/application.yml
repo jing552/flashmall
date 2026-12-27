@@ -105,3 +105,9 @@ flashmall:
     create-batch-size: ${ORDER_CREATE_BATCH_SIZE:20}
     create-batch-timeout: ${ORDER_CREATE_BATCH_TIMEOUT:50ms}
     publish-confirm-timeout: ${ORDER_PUBLISH_CONFIRM_TIMEOUT:3s}
+  reconcile:
+    enabled: ${RECONCILE_ENABLED:true}
+    stale-after: ${RECONCILE_STALE_AFTER:30m}
+    batch-size: ${RECONCILE_BATCH_SIZE:100}
+    fixed-delay-ms: ${RECONCILE_FIXED_DELAY_MS:300000}
+    initial-delay-ms: ${RECONCILE_INITIAL_DELAY_MS:60000}

@@ -10,9 +10,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.flashmall.order.service.OrderPersistenceService;
+import com.flashmall.order.service.OrderSubmissionTracker;
+import com.flashmall.order.service.StaleReservationReconciler;
+import com.flashmall.seckill.entity.SeckillActivity;
+import com.flashmall.seckill.mapper.SeckillActivityMapper;
+import com.flashmall.seckill.service.SeckillService;
 import com.flashmall.support.ApiTestSupport;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -28,11 +34,13 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -43,13 +51,31 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
-@SpringBootTest(properties = "flashmall.order.payment-timeout=8s")
+@SpringBootTest(properties = {
+        "flashmall.order.payment-timeout=8s",
+        "flashmall.reconcile.enabled=false"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 class CouponIntegrationTest extends ApiTestSupport {
 
     @MockitoSpyBean
     private OrderPersistenceService orderPersistenceService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private StaleReservationReconciler staleReservationReconciler;
+
+    @Autowired
+    private OrderSubmissionTracker submissionTracker;
+
+    @Autowired
+    private SeckillService seckillService;
+
+    @Autowired
+    private SeckillActivityMapper seckillActivityMapper;
 
     @Container
     @ServiceConnection
@@ -606,6 +632,19 @@ class CouponIntegrationTest extends ApiTestSupport {
                         "ALL", null, true, true));
         assertThat(editedUnclaimed.get("stackable").asBoolean()).isTrue();
         assertThat(editedUnclaimed.get("excludeSeckill").asBoolean()).isTrue();
+
+        JsonNode filtered = okData(get("/api/admin/coupons?scopeType=CATEGORY&stackable=false&keyword=" + name),
+                adminToken, null);
+        assertThat(filtered.get("total").asLong()).isEqualTo(1);
+        assertThat(filtered.get("records").get(0).get("id").asLong()).isEqualTo(couponId);
+        JsonNode wrongScope = okData(get("/api/admin/coupons?scopeType=ALL&keyword=" + name),
+                adminToken, null);
+        assertThat(wrongScope.get("total").asLong()).isZero();
+        JsonNode stackableFiltered = okData(get("/api/admin/coupons?scopeType=ALL&stackable=true&keyword="
+                + "未领取可改规则券-" + suffix), adminToken, null);
+        assertThat(stackableFiltered.get("total").asLong()).isEqualTo(1);
+        expectError(get("/api/admin/coupons?scopeType=BAD"), adminToken, 400, 40000,
+                "不支持的优惠券适用范围，请刷新后重试");
     }
 
     @Test
@@ -654,6 +693,94 @@ class CouponIntegrationTest extends ApiTestSupport {
         } finally {
             Mockito.reset(orderPersistenceService);
         }
+    }
+
+    @Test
+    void staleUnpersistedReservationsAreReconciled() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        long categoryId = createCategory(adminToken, "对账分类");
+        long productId = createPublishedProduct(adminToken, categoryId, "对账商品-" + suffix, "60.00", 5);
+        JsonNode productDetail = okData(get("/api/products/" + productId), null, null);
+        long skuId = productDetail.get("skus").get(0).get("id").asLong();
+        String username = registerUser();
+        String userToken = loginToken(username, "pass1234");
+        Long userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = ?", Long.class, username);
+        assertThat(userId).isNotNull();
+
+        // 孤儿锁券 + 卡在 QUEUED 的提交状态 + 幂等键
+        long couponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody("对账券-" + suffix, "0.00", "5.00", 10)).get("id").asLong();
+        long userCouponId = okData(post("/api/coupons/" + couponId + "/claim"), userToken, null)
+                .get("id").asLong();
+        String orphanOrderNo = "FM-ORPHAN-" + suffix;
+        jdbcTemplate.update("UPDATE user_coupons SET status = 'LOCKED', locked_order_no = ?, "
+                        + "order_id = NULL, updated_at = ? WHERE id = ?",
+                orphanOrderNo, Timestamp.valueOf(LocalDateTime.now().minusHours(1)), userCouponId);
+        String idemKey = "reconcile-" + suffix;
+        String idemToken = "reconcile-token-" + suffix;
+        assertThat(submissionTracker.acquire(userId, idemKey, idemToken, orphanOrderNo).acquired()).isTrue();
+        submissionTracker.initSubmission(orphanOrderNo, userId, idemKey, idemToken);
+
+        // 孤儿秒杀预留
+        DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        Map<String, Object> seckillBody = new LinkedHashMap<>();
+        seckillBody.put("name", "对账秒杀-" + suffix);
+        seckillBody.put("productId", productId);
+        seckillBody.put("skuId", skuId);
+        seckillBody.put("seckillPrice", new BigDecimal("39.00"));
+        seckillBody.put("totalQuantity", 5);
+        seckillBody.put("perUserLimit", 1);
+        seckillBody.put("startTime", now.minusHours(1).format(formatter));
+        seckillBody.put("endTime", now.plusDays(1).format(formatter));
+        seckillBody.put("description", "对账测试秒杀");
+        long seckillId = okData(post("/api/admin/seckill/activities"), adminToken, seckillBody).get("id").asLong();
+        SeckillActivity activity = seckillActivityMapper.selectById(seckillId);
+        String orphanSeckillOrderNo = "FM-SECKILL-ORPHAN-" + suffix;
+        seckillService.reserveForOrder(userId, activity, 1, orphanSeckillOrderNo);
+        jdbcTemplate.update("UPDATE seckill_orders SET updated_at = ? WHERE order_no = ?",
+                Timestamp.valueOf(LocalDateTime.now().minusHours(1)), orphanSeckillOrderNo);
+
+        // 未过期的锁券不应被任务释放
+        long freshCouponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody("新鲜锁券-" + suffix, "0.00", "3.00", 10)).get("id").asLong();
+        long freshUserCouponId = okData(post("/api/coupons/" + freshCouponId + "/claim"), userToken, null)
+                .get("id").asLong();
+        String freshOrderNo = "FM-FRESH-" + suffix;
+        jdbcTemplate.update("UPDATE user_coupons SET status = 'LOCKED', locked_order_no = ?, "
+                        + "order_id = NULL, updated_at = ? WHERE id = ?",
+                freshOrderNo, Timestamp.valueOf(LocalDateTime.now()), freshUserCouponId);
+
+        int released = staleReservationReconciler.reconcileStaleReservations();
+        assertThat(released).isEqualTo(2);
+
+        Map<String, Object> orphanCoupon = jdbcTemplate.queryForMap(
+                "SELECT status, locked_order_no, order_id FROM user_coupons WHERE id = ?", userCouponId);
+        assertThat(orphanCoupon.get("status")).isEqualTo("UNUSED");
+        assertThat(orphanCoupon.get("locked_order_no")).isNull();
+        assertThat(orphanCoupon.get("order_id")).isNull();
+        expectError(get("/api/orders/submissions/" + orphanOrderNo), userToken, 409, 40900,
+                "订单创建超时，请重新下单");
+        OrderSubmissionTracker.IdempotencyAcquisition reacquired =
+                submissionTracker.acquire(userId, idemKey, "reconcile-new", "FM-NEW-" + suffix);
+        assertThat(reacquired.acquired()).isTrue();
+        submissionTracker.releaseIdempotency(userId, idemKey, "reconcile-new", "FM-NEW-" + suffix);
+
+        Map<String, Object> seckillOrder = jdbcTemplate.queryForMap(
+                "SELECT status, order_id FROM seckill_orders WHERE order_no = ?", orphanSeckillOrderNo);
+        assertThat(seckillOrder.get("status")).isEqualTo("RELEASED");
+        assertThat(seckillOrder.get("order_id")).isNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT claimed_count FROM seckill_activities WHERE id = ?",
+                Integer.class, seckillId)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT used_quantity FROM seckill_user_quotas WHERE activity_id = ? AND user_id = ?",
+                Integer.class, seckillId, userId)).isZero();
+
+        Map<String, Object> freshCoupon = jdbcTemplate.queryForMap(
+                "SELECT status, locked_order_no FROM user_coupons WHERE id = ?", freshUserCouponId);
+        assertThat(freshCoupon.get("status")).isEqualTo("LOCKED");
+        assertThat(freshCoupon.get("locked_order_no")).isEqualTo(freshOrderNo);
     }
 
     private Map<Long, String> couponStatuses(String userToken) throws Exception {

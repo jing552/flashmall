@@ -50,6 +50,8 @@ export interface AdminCouponQuery {
   size: number
   status?: string
   keyword?: string
+  scopeType?: string
+  stackable?: boolean
 }
 
 export interface CouponSavePayload {

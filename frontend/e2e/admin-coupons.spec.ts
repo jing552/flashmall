@@ -32,6 +32,28 @@ test('管理员登录后查看优惠券范围/叠加标签，已领取券的规�
   await expect(dialog.locator('.el-checkbox.is-disabled')).toHaveCount(2)
   await dialog.getByRole('button', { name: '取消' }).click()
   await expect(dialog).toBeHidden()
+
+  // 后台优惠券列表支持按适用范围与叠加属性筛选
+  await page.locator('.admin-filter-card').getByPlaceholder('优惠券名称').fill(scenario.suffix)
+  const chooseFilter = async (label: string, optionText: string) => {
+    const item = page
+      .locator('.admin-filter-card .el-form-item')
+      .filter({ has: page.locator('.el-form-item__label', { hasText: new RegExp(`^${label}$`) }) })
+    await item.locator('.el-select').click()
+    await page
+      .locator('.el-select-dropdown:visible .el-select-dropdown__item')
+      .filter({ hasText: new RegExp(`^${optionText}$`) })
+      .click()
+  }
+  await chooseFilter('适用范围', '指定分类')
+  await chooseFilter('叠加属性', '可叠加')
+  await page.locator('.admin-filter-card').getByRole('button', { name: '查询' }).click()
+  await expect(page.locator('.el-table__body tbody tr')).toHaveCount(1)
+  await expect(page.locator('.el-table__body tbody tr')).toContainText(scenario.names.category)
+  await page.locator('.admin-filter-card').getByRole('button', { name: '重置' }).click()
+  await expect
+    .poll(() => page.locator('.el-table__body tbody tr').count(), { timeout: 10_000 })
+    .toBeGreaterThanOrEqual(3)
 })
 
 test('管理员新建指定商品优惠券支持远程搜索商品及叠加/排除秒杀设置', async ({ page }) => {
