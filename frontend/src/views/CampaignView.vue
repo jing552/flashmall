@@ -43,16 +43,25 @@ function canClaim(coupon: CouponView): boolean {
   return coupon.claimState === 'AVAILABLE' && claimingId.value === null
 }
 
-async function loadCoupons() {
-  loading.value = true
-  errorMessage.value = ''
+async function loadCoupons(silent = false) {
+  const showLoading = !silent || coupons.value.length === 0
+  if (showLoading) {
+    loading.value = true
+    errorMessage.value = ''
+  }
   try {
     coupons.value = await listCampaignCouponsApi()
+    errorMessage.value = ''
   } catch (error) {
-    coupons.value = []
-    errorMessage.value = getErrorMessage(error, '活动优惠券加载失败，请稍后重试')
+    const message = getErrorMessage(error, '活动优惠券加载失败，请稍后重试')
+    if (showLoading) {
+      coupons.value = []
+      errorMessage.value = message
+    } else {
+      ElMessage.error(message)
+    }
   } finally {
-    loading.value = false
+    if (showLoading) loading.value = false
   }
 }
 
@@ -77,11 +86,14 @@ async function claim(coupon: CouponView) {
   claimingId.value = coupon.id
   try {
     await claimCouponApi(coupon.id)
+    coupons.value = coupons.value.map((item) =>
+      item.id === coupon.id ? { ...item, claimed: true, claimState: 'CLAIMED' } : item,
+    )
     ElMessage.success('领取成功，可在「我的优惠券」中查看')
-    await loadCoupons()
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '领取失败，请稍后重试'))
-    await loadCoupons()
+    // 失败时静默刷新状态，避免整块优惠券切换为骨架屏造成页面闪动
+    await loadCoupons(true)
   } finally {
     claimingId.value = null
   }
@@ -98,7 +110,7 @@ function goUse() {
 watch(
   () => auth.isLoggedIn,
   () => {
-    void loadCoupons()
+    void loadCoupons(true)
   },
 )
 
@@ -167,7 +179,7 @@ onMounted(() => {
         <div class="state-icon">🎟️</div>
         <h3>活动优惠券加载失败</h3>
         <p>{{ errorMessage }}</p>
-        <el-button type="primary" round @click="loadCoupons">重新加载</el-button>
+        <el-button type="primary" round @click="loadCoupons()">重新加载</el-button>
       </div>
 
       <div v-else-if="coupons.length === 0" class="state-card empty-state">
