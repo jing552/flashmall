@@ -1,4 +1,4 @@
-import type { Category, PageResult, Product } from '../types'
+import type { Category, PageResult, Product, ShopPublicView } from '../types'
 import { apiRequest } from './http'
 
 export type ProductSort = 'default' | 'newest' | 'sales_desc' | 'price_asc' | 'price_desc'
@@ -7,6 +7,7 @@ export interface ProductQuery {
   page?: number
   size?: number
   categoryId?: number
+  shopId?: number
   keyword?: string
   sort?: ProductSort
   minPrice?: number
@@ -24,6 +25,10 @@ export function listProductsApi(params: ProductQuery): Promise<PageResult<Produc
 
 export function getProductApi(id: number): Promise<Product> {
   return apiRequest<Product>({ url: `/products/${id}`, method: 'get' })
+}
+
+export function getShopApi(id: number): Promise<ShopPublicView> {
+  return apiRequest<ShopPublicView>({ url: `/shops/${id}`, method: 'get' })
 }
 
 export function listRecommendationsApi(

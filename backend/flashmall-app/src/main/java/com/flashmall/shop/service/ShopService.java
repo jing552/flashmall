@@ -11,6 +11,7 @@ import com.flashmall.shop.dto.SellerCreateRequest;
 import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
 import com.flashmall.shop.vo.SellerView;
+import com.flashmall.shop.vo.ShopPublicView;
 import com.flashmall.user.entity.User;
 import com.flashmall.user.mapper.UserMapper;
 import java.time.LocalDateTime;
@@ -57,6 +58,17 @@ public class ShopService {
             throw new BusinessException(ErrorCode.NOT_FOUND, "店铺不存在");
         }
         return shop;
+    }
+
+    public ShopPublicView publicView(Long shopId) {
+        Shop shop = shopMapper.selectById(shopId);
+        if (shop == null || !STATUS_ACTIVE.equals(shop.getStatus())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "店铺不存在");
+        }
+        return new ShopPublicView(
+                shop.getId(),
+                shop.getName(),
+                shop.getDescription() == null ? "" : shop.getDescription());
     }
 
     /**

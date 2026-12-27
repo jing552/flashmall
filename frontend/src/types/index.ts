@@ -68,6 +68,12 @@ export interface Product {
   skus?: ProductSku[]
 }
 
+export interface ShopPublicView {
+  id: number
+  name: string
+  description: string
+}
+
 export interface InventoryView {
   productId: number
   stock: number

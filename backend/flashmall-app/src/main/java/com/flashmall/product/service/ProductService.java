@@ -176,9 +176,9 @@ public class ProductService {
         return new PageResult<>(toViews(result.getRecords()), result.getTotal(), page, size);
     }
 
-    public PageResult<ProductView> publicPage(long page, long size, Long categoryId, String keyword,
-                                              String sort, BigDecimal minPrice, BigDecimal maxPrice,
-                                              Boolean inStockOnly) {
+    public PageResult<ProductView> publicPage(long page, long size, Long categoryId, Long shopId,
+                                              String keyword, String sort, BigDecimal minPrice,
+                                              BigDecimal maxPrice, Boolean inStockOnly) {
         if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "最低价不能高于最高价");
         }
@@ -186,7 +186,7 @@ public class ProductService {
         boolean onlyInStock = Boolean.TRUE.equals(inStockOnly);
         String normalizedKeyword = keyword == null ? "" : keyword.trim();
         long version = cacheService.currentVersion();
-        String cacheKey = cacheService.listKey(version, page, size, categoryId, normalizedKeyword,
+        String cacheKey = cacheService.listKey(version, page, size, categoryId, shopId, normalizedKeyword,
                 sortKey, minPrice, maxPrice, onlyInStock);
         JavaType pageType = objectMapper.getTypeFactory().constructParametricType(PageResult.class, ProductView.class);
 
@@ -206,6 +206,7 @@ public class ProductService {
             LambdaQueryWrapper<Product> query = Wrappers.<Product>lambdaQuery()
                     .eq(Product::getStatus, ProductStatus.ON_SALE.name())
                     .eq(categoryId != null, Product::getCategoryId, categoryId)
+                    .eq(shopId != null, Product::getShopId, shopId)
                     .like(!normalizedKeyword.isEmpty(), Product::getName, normalizedKeyword)
                     .ge(minPrice != null, Product::getPrice, minPrice)
                     .le(maxPrice != null, Product::getPrice, maxPrice)

@@ -20,6 +20,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '商品详情' },
       },
       {
+        path: 'shops/:id',
+        name: 'shop-home',
+        component: () => import('../views/ShopHomeView.vue'),
+        meta: { title: '店铺主页' },
+      },
+      {
         path: 'sales-ranking',
         name: 'sales-ranking',
         component: () => import('../views/SalesRankingView.vue'),

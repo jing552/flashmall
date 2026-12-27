@@ -211,6 +211,66 @@ class SellerApplicationIntegrationTest extends ApiTestSupport {
         assertThat(reapplied.get("shopName").asText()).isEqualTo(secondShopName);
     }
 
+    @Test
+    void publicShopHomeExposesShopInfoAndFiltersOnSaleProducts() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        long categoryId = okData(post("/api/admin/categories"), adminToken,
+                Map.of("name", "店铺主页分类-" + suffix, "sortOrder", 1)).get("id").asLong();
+
+        String sellerUsername = "shop_home_" + suffix;
+        String shopName = "主页店铺-" + suffix;
+        okData(post("/api/admin/sellers"), adminToken, sellerBody(sellerUsername, shopName));
+        JsonNode sellerLogin = login(sellerUsername, "pass1234");
+        long shopId = sellerLogin.get("user").get("shopId").asLong();
+        String sellerToken = sellerLogin.get("accessToken").asText();
+
+        JsonNode onSale = okData(post("/api/seller/products"), sellerToken,
+                productBody(categoryId, "主页在售商品-" + suffix, "59.00", 8));
+        long onSaleId = onSale.get("id").asLong();
+        okData(patch("/api/seller/products/" + onSaleId + "/status"), sellerToken,
+                Map.of("status", "ON_SALE"));
+        okData(post("/api/seller/products"), sellerToken,
+                productBody(categoryId, "主页下架商品-" + suffix, "69.00", 8));
+
+        long otherProductId = createPublishedAdminProduct(adminToken, categoryId, "其他店铺商品-" + suffix);
+
+        JsonNode shop = okData(get("/api/shops/" + shopId), null, null);
+        assertThat(shop.get("id").asLong()).isEqualTo(shopId);
+        assertThat(shop.get("name").asText()).isEqualTo(shopName);
+        assertThat(shop.get("description").asText()).isEqualTo(shopName + "简介");
+        assertThat(shop.has("sellerUserId")).isFalse();
+        assertThat(shop.has("status")).isFalse();
+        expectError(get("/api/shops/99999999"), null, 404, 40400, "店铺不存在");
+
+        JsonNode shopProducts = okData(get("/api/products?shopId=" + shopId + "&page=1&size=10"), null, null);
+        assertThat(shopProducts.get("total").asLong()).isEqualTo(1);
+        JsonNode onlyProduct = shopProducts.get("records").get(0);
+        assertThat(onlyProduct.get("id").asLong()).isEqualTo(onSaleId);
+        assertThat(onlyProduct.get("shopId").asLong()).isEqualTo(shopId);
+        assertThat(onlyProduct.get("shopName").asText()).isEqualTo(shopName);
+
+        // 店铺过滤与关键字查询互不串缓存
+        JsonNode filteredMiss = okData(get("/api/products?shopId=" + shopId + "&keyword=其他店铺商品-" + suffix),
+                null, null);
+        assertThat(filteredMiss.get("total").asLong()).isZero();
+        JsonNode unfilteredHit = okData(get("/api/products?keyword=其他店铺商品-" + suffix), null, null);
+        assertThat(unfilteredHit.get("total").asLong()).isEqualTo(1);
+        assertThat(unfilteredHit.get("records").get(0).get("id").asLong()).isEqualTo(otherProductId);
+        JsonNode shopProductsAgain = okData(get("/api/products?shopId=" + shopId + "&page=1&size=10&sort=price_asc"),
+                null, null);
+        assertThat(shopProductsAgain.get("total").asLong()).isEqualTo(1);
+        assertThat(shopProductsAgain.get("records").get(0).get("id").asLong()).isEqualTo(onSaleId);
+
+        long otherShopId = okData(get("/api/products/" + otherProductId), null, null).get("shopId").asLong();
+        JsonNode otherShopProducts = okData(get("/api/products?shopId=" + otherShopId + "&page=1&size=100"),
+                null, null);
+        assertThat(otherShopProducts.get("records")).anySatisfy(item ->
+                assertThat(item.get("id").asLong()).isEqualTo(otherProductId));
+        assertThat(otherShopProducts.get("records")).allSatisfy(item ->
+                assertThat(item.get("shopId").asLong()).isEqualTo(otherShopId));
+    }
+
     private long createPublishedAdminProduct(String adminToken, long categoryId, String name) throws Exception {
         JsonNode created = okData(post("/api/admin/products"), adminToken,
                 productBody(categoryId, name, "39.00", 10));

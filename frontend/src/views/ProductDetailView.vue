@@ -478,7 +478,15 @@ async function contactSeller() {
         <div class="detail-info">
           <div class="detail-badges">
             <span class="detail-cat">{{ product.categoryName || '未分类' }}</span>
-            <span v-if="product.shopName" class="detail-shop">🏪 {{ product.shopName }}</span>
+            <router-link
+              v-if="product.shopId && product.shopName"
+              :to="{ name: 'shop-home', params: { id: String(product.shopId) } }"
+              class="detail-shop detail-shop-link"
+              :title="`进入「${product.shopName}」店铺主页`"
+            >
+              🏪 {{ product.shopName }} <span class="shop-arrow">›</span>
+            </router-link>
+            <span v-else-if="product.shopName" class="detail-shop">🏪 {{ product.shopName }}</span>
           </div>
           <h1 class="detail-name">{{ product.name }}</h1>
           <p class="detail-desc">{{ product.description || '暂无商品描述' }}</p>
@@ -761,6 +769,24 @@ async function contactSeller() {
   color: #2f7867;
   font-size: 13px;
   font-weight: 600;
+}
+
+.detail-shop-link {
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.detail-shop-link:hover {
+  background: #dcf2eb;
+  box-shadow: 0 2px 8px rgba(47, 120, 103, 0.18);
+  transform: translateY(-1px);
+}
+
+.shop-arrow {
+  margin-left: 2px;
+  font-size: 14px;
+  line-height: 1;
 }
 
 .detail-name {
