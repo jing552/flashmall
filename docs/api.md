@@ -36,9 +36,10 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | `/api/categories` | 公开 | 分类列表 |
-| GET | `/api/products?page=&size=&categoryId=&keyword=&sort=&minPrice=&maxPrice=&inStockOnly=` | 公开 | 在售商品分页；`sort` 支持 `default`/`newest`/`sales_desc`/`price_asc`/`price_desc`；价格为闭区间；`price` 为启用 SKU 最低价，`stock` 为启用 SKU 库存之和，`skus` 为启用规格列表；返回含 `salesCount` |
+| GET | `/api/products?page=&size=&categoryId=&shopId=&keyword=&sort=&minPrice=&maxPrice=&inStockOnly=` | 公开 | 在售商品分页；`shopId` 仅返回该店铺在售商品；`sort` 支持 `default`/`newest`/`sales_desc`/`price_asc`/`price_desc`；价格为闭区间；`price` 为启用 SKU 最低价，`stock` 为启用 SKU 库存之和，`skus` 为启用规格列表；返回含 `salesCount` |
 | GET | `/api/products/recommendations?keywords=&limit=16` | 公开 | 个性化推荐（关键词加权 + 有货优先 + 销量兜底，`limit` 1–24，不落库关键词） |
 | GET | `/api/products/{id}` | 公开 | 在售商品详情；`skus[]` 包含 `id`、`specs[{name,value}]`、`specSummary`、`price`、`stock`、`imageUrl`、`enabled`，供详情页规格选择与结算校验 |
+| GET | `/api/shops/{id}` | 公开 | 启用店铺公开信息：`{ id, name, description }`；不返回卖家用户 ID、状态等内部字段；不存在或非启用返回 404「店铺不存在」 |
 | GET | `/api/products/{productId}/reviews?page=&size=` | 公开 | 商品评价分页 + 平均分/评价数（只暴露昵称） |
 | POST | `/api/orders/{orderId}/items/{itemId}/review` | 登录（仅本人已完成订单） | 评价订单商品（1–5 星 + 文本），每个订单商品仅一次 |
 

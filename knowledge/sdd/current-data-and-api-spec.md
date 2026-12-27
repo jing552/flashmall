@@ -7,7 +7,7 @@
 | 领域 | 表 | 关键约束/说明 |
 |---|---|---|
 | 账号 | `users` | `username` 唯一；`phone` 可空唯一（V13）；`nickname`、`password_hash`、`role`（USER/SELLER/ADMIN）；存量手机号为空 |
-| 店铺 | `shops`、`seller_applications` | 店铺名唯一，`seller_user_id` 唯一；申请状态 PENDING/APPROVED/REJECTED |
+| 店铺 | `shops`、`seller_applications` | 店铺名唯一，`seller_user_id` 唯一；`shops` 含 `name`、`description`、`status`（公开接口仅返回启用店铺 `id/name/description`）；申请状态 PENDING/APPROVED/REJECTED |
 | 商品 | `categories`、`products`、`product_skus`、`inventory` | `products.price`=启用 SKU 最低价；`product_skus`（spec_values JSON、spec_summary、price、stock、image_url、enabled）；`inventory.stock`=启用 SKU 汇总 |
 | 购物车 | `cart_items` | 唯一 `(user_id, sku_id)`，同一商品不同 SKU 分行 |
 | 订单/支付 | `orders`、`order_items`、`order_coupons`、`payments` | 订单项唯一 `(order_id, sku_id)`，保存 SKU 名称/价格/小计快照；`order_coupons`（V14）每单多券快照唯一 `(order_id, user_coupon_id)`；订单保留 `original_amount/discount_amount/user_coupon_id/coupon_name(320)/total_amount` 与秒杀快照兼容；支付每单唯一 |
@@ -23,7 +23,7 @@
 |---|---|---|
 | 认证 | `POST /api/auth/sms-code`、`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/refresh`、`POST /api/auth/logout`、`GET /api/auth/me` | 前四个公开（sms-code 受认证限流）；注册 `{username, phone, smsCode, password, nickname?}`；登录 `{username: 账号或手机号, password}` |
 | 用户中心 | `GET/PUT /api/user/profile`、`PUT /api/user/password`、`/api/user/addresses/**`、`/api/favorites/**`、`/api/seller-applications/**` | 登录本人；资料返回账号、手机号、昵称、角色、注册时间 |
-| 公开商品 | `GET /api/categories`、`GET /api/products`、`GET /api/products/recommendations`、`GET /api/products/{id}`、`GET /api/products/{id}/reviews` | 仅返回 ON_SALE 商品与启用 SKU；不泄露内部运营数字 |
+| 公开商品 | `GET /api/categories`、`GET /api/products`（支持 `categoryId`/`shopId`/`keyword`/`sort`/价格区间/`inStockOnly`）、`GET /api/products/recommendations`、`GET /api/products/{id}`、`GET /api/products/{id}/reviews`、`GET /api/shops/{id}` | 仅返回 ON_SALE 商品与启用 SKU；`shopId` 只返回该店铺在售商品且列表缓存 key 含 `shopId`；`/api/shops/{id}` 返回启用店铺 `id/name/description`，不存在/非启用 404「店铺不存在」；不泄露内部运营数字 |
 | 购物车 | `GET /api/cart`、`POST /api/cart/items`、`PUT/DELETE /api/cart/items/{skuId}`、`DELETE /api/cart` | 加购 `{productId, skuId?, quantity}`；旧路径按 productId 回退兼容 |
 | 订单与支付 | `POST /api/orders`、`GET /api/orders/submissions/{orderNo}`、`GET /api/orders`、`GET /api/orders/active-count`、`GET /api/orders/{id}`、`POST /api/orders/{id}/pay|cancel|confirm`、`POST /api/orders/{id}/items/{itemId}/review` | 仅本人；下单可带 `Idempotency-Key`、`userCouponId`（旧单券）或 `userCouponIds`（≤3）、`seckillId`；items 支持 `skuId`；订单返回 `coupons[]` 逐张券快照 |
 | 优惠券 | `GET /api/coupons`、`POST /api/coupons/{id}/claim`、`GET /api/coupons/mine`、`GET /api/coupons/checkout?amount=`、`POST /api/coupons/checkout/preview` | 每人每券 1 张；公开不返回发行/已领数字；公开/用户券返回 `scopeType/scopeId/scopeName/stackable/excludeSeckill`；预览与下单共用商品/SKU/秒杀/配额/库存校验并按商品明细返回可用性与逐张抵扣；管理端 `PUT /api/admin/coupons/{id}` 对已领取券锁定范围/叠加/排除秒杀字段 |

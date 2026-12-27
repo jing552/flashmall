@@ -580,6 +580,13 @@
 - **验证（本地）**：`PointsIntegrationTest` 增至 6 个用例，新增：优惠券兑换扣分发券/限兑/重复拥有/余额不足/停用/非法奖励校验及流水；实物奖励地址簿与手填收货信息/库存清零/后台筛选与发货/重复发货 409；后台规则保存覆盖签到/转盘/返分并在恢复后回退、非法奖励校验、手动调账正负/0/扣减超额/用户不存在与流水。后端全量 `mvn -B -ntp test` **48 个测试通过**；前端 `pnpm build` 通过（入口 `index-D42YZs2q.js`，`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）；`pnpm test:e2e` **7 个用例通过**（积分页新增兑换优惠券与记录断言、个人中心侧边栏含「我的积分」；新增后台积分管理用例覆盖新建奖励/停用/保存规则/调账/发货）。
 - **云端部署与冒烟**：2026-12-27 18:33:00 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227183300`），Flyway V17 于 18:33:05–06 执行成功（`17 - create points mall and rules`，当前 v17），systemd `active`、健康 `UP`，入口 `index-D42YZs2q.js`（`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）。云端冒烟通过：43 商品/6 活动券不变；创建演示奖励 id=1（优惠券，60 积分/库存 20）与 id=2（实物便签盒，120 积分/库存 5）；新买家 `m20_smoke_76238240` 调账 +200 后兑换优惠券（发券 `UNUSED`、余额 140）与实物（待发货、余额 20），重复兑换 409；后台发货 id=2 → `SHIPPED`、重复发货 409；库存/已兑 19/1 与 4/1；流水 3 条后调账 -5 余额 15；规则临时改每日 2 次并恢复 1 次生效；管理员访问用户积分接口 403、买家访问后台积分接口 403；静态资源与 SPA 路由 200；约 60s 后对账指标 `flashmall_reconcile_runs_total{result="success"} 1.0`（详见 [progress.md](progress.md)）。
 
+## 2026-12-27：独立店铺主页与商品详情店铺入口
+
+- **需求与方案**：用户指出商品详情页无法查看商家主页与全部商品；确认当前仅有店铺名展示标签，无公开店铺页面/接口，公开商品列表也不支持 `shopId` 筛选。对比「独立店铺主页」「弹窗抽屉」「复用列表页加店铺筛选」后，用户选择**独立店铺主页**。
+- **后端**：`ShopService.publicView` + `ShopController` 提供公开 `GET /api/shops/{id}`（仅启用店铺的 `id/name/description`，不存在/非启用返回 404「店铺不存在」）；`ProductController`/`ProductService.publicPage` 增加 `shopId` 过滤；`ProductCacheService.listKey` 增加 `shopId` 维度防止列表缓存串店铺；`SecurityConfig` 放行 GET `/api/shops/**`；无数据库迁移、无内部字段暴露。
+- **前端**：`ShopHomeView.vue`（`/shops/:id`）展示店铺名称、简介、在售商品数、排序、商品网格每页 12 件分页及骨架/空态/错误/404 状态；`ProductDetailView` 店铺标签改为 `router-link` 进入店铺主页；`catalog.ts`/types 增加店铺类型与接口；`ProductQuery.shopId` 支持后续复用。
+- **验证与部署**：后端新增集成测试 1 条（现全量 **49 个测试通过**）；前端 `pnpm build` 通过（入口 `index-YOIXRN5e.js`）；`pnpm test:e2e` **8 个用例通过**（新增 `shop-home.spec.ts` 商品详情→店铺主页流）。云端部署与冒烟验证见 `docs/progress.md` 对应章节。
+
 ## 2026-12-27：订单页新增积分兑换分区（M20 体验补充）
 
 - **需求**：用户反馈积分兑换实物后「我的订单」里看不到；确认实物兑换当前只有 `points_redemptions` 记录、不生成商城订单。提供三种方案后，用户选择**在订单页展示兑换记录**，不生成正式订单。
@@ -620,3 +627,4 @@
 | 体验修复 | 领券中心领取优惠券原地更新状态（不切骨架屏、不重拉列表、不跳滚动），Playwright 回归用例 1 条 | 完成（已部署云端并验证） |
 | M19 积分系统一期 | V16 积分账户/流水/签到表、支付实付返积分（1元=1分）、7 日签到（5×6+20）、每日幸运转盘（1–10分/每日1次）、积分页（仅头像菜单入口）、结算页预计积分；二期确认优惠券+商品兑换 | 完成（已部署云端并验证） |
 | M20 积分系统二期 | V17 `points_rewards`/`points_redemptions`/`points_rules`；积分兑换优惠券（自动发券）与指定商品/实物奖励（地址/手填收货信息、后台发货）；个人中心侧边栏加回「我的积分」；后台积分管理（奖励 CRUD/启停、兑换记录发货、规则覆盖默认值、管理员调账）；后端 48 测试、Playwright 7 用例 | 完成（已部署云端并验证） |
+| 店铺主页与订单页兑换记录（M20 体验补充） | 公开 `GET /api/shops/{id}` 与 `/api/products?shopId=`（缓存隔离）；`/shops/:id` 店铺主页展示简介与在售商品排序分页，商品详情店铺标签可点击进入；订单页新增「积分兑换」分区；后端 49 测试、Playwright 8 用例 | 完成（已部署云端并验证） |

@@ -29,7 +29,7 @@
 4. **异步下单**：`POST /api/orders` 只做校验、优惠券/秒杀预占、Redis 库存预扣、发 MQ，立即返回 `CREATING`；落库由 RabbitMQ 消费者事务完成。失败/补偿分支不能漏释放 Res/优惠券/秒杀名额。商品/SKU/秒杀/配额/库存校验与秒杀价、行小计统一由 `CheckoutLineResolver` 提供，结算试算与下单共用，避免两处规则漂移。
 5. **幂等**：下单支持 `Idempotency-Key`（Redis 状态机：处理中/完成/失败）；取消/支付/取消超时等状态迁移用条件更新防重复。
 6. **鉴权**：默认拒绝，公开接口显式放行；`/api/admin/**` 仅 `ADMIN`，`/api/seller/**` 仅 `SELLER`，`/api/chat/**` 允许 `USER/SELLER`；其余需登录。JWT 只存 `username/role/userId`，手机号变更不影响存量令牌。
-7. **缓存模式**：商品/分类 Caffeine L1 + Redis L2 Cache-Aside；全局版本键失效 + 本地版本缓存（默认 200ms 感知）；TTL 抖动、空值短缓存、JVM 分段锁防击穿；Redis 异常降级数据库。
+7. **缓存模式**：商品/分类 Caffeine L1 + Redis L2 Cache-Aside；全局版本键失效 + 本地版本缓存（默认 200ms 感知）；TTL 抖动、空值短缓存、JVM 分段锁防击穿；Redis 异常降级数据库。商品列表缓存 key 必须包含 `categoryId`、`shopId`、`keyword`、`sort`、价格区间与 `inStockOnly` 全部筛选维度，新增筛选参数时同步修改 `ProductCacheService.listKey` 防止串缓存。
 8. **限流**：认证接口（login/register/refresh/sms-code）按 IP；下单按登录用户；Redis ZSET 滑动窗口 + Lua；超限 429 + `Retry-After`；Redis 异常 fail-open（验证码/令牌等强依赖除外）。
 9. **一致性/事务**：跨表写操作放在 `@Transactional` 服务方法；Redis 写入/补偿放事务提交后（`TransactionSynchronization` 或 afterCommit 辅助），避免事务回滚后 Redis 已生效。进程崩溃遗留的孤儿预占由 `StaleReservationReconciler` 定时对账兜底（`@EnableScheduling`）：仅释放超过 `stale-after`（默认 30m）且查无持久化订单的 `LOCKED` 券和 `RESERVED` 秒杀单，标记 `QUEUED` 提交失败并释放幂等键；正常待支付订单不处理。
 10. **接口兼容**：新增字段优先可选；旧客户端兼容路径要保留（例如无 SKU 参数自动取首个启用 SKU、旧购物车按商品回退、旧整体库存接口）；废弃数据优先停用而非物理删除。

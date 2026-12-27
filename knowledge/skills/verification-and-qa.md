@@ -18,7 +18,7 @@ $env:JAVA_HOME='C:\Program Files\BellSoft\LibericaJDK-22\'
 
 - 测试依赖 Docker Desktop（Testcontainers MySQL 8 / Redis 7 / RabbitMQ）；Docker 未启动时先启动 Docker Desktop 并等容器可用。
 - 测试日志建议重定向到新文件（不要复用可能被旧进程锁定的日志文件），完成后用 `Select-String` 查看 `Tests run:`/`BUILD SUCCESS`。
-- 当前基线：48 个测试，约 6 分钟。新增功能改动公共 helper（如注册、登录、商品创建）时建议跑全量。
+- 当前基线：49 个测试，约 6 分钟。新增功能改动公共 helper（如注册、登录、商品创建）时建议跑全量。
 - CI：`.github/workflows/ci.yml` 在 push `main`/PR/手动触发运行 `Backend tests`（同 `mvn -B -ntp test`，Ubuntu runner 自带 Docker 供 Testcontainers）与 `Frontend build`（`pnpm install --frozen-lockfile && pnpm build`）；提交前保持这两项可过。
 
 ## 2. 前端
@@ -26,7 +26,7 @@ $env:JAVA_HOME='C:\Program Files\BellSoft\LibericaJDK-22\'
 ```powershell
 cd D:\ProjectFile\flashmall\frontend
 pnpm build      # vue-tsc -b && vite build
-pnpm test:e2e   # Playwright + 本机 Edge，7 个冒烟用例；需本地后端 18080 与 Vite 5173 运行中
+pnpm test:e2e   # Playwright + 本机 Edge，8 个冒烟用例；需本地后端 18080 与 Vite 5173 运行中
 ```
 
 - 构建有大 chunk 提示属正常（当前入口约 1.1MB）；只要 `built in ...` 且无 TS 错误即成功（PowerShell 可能把 stderr 提示显示成红色 `NativeCommandError`，以退出码/输出产物判断）。

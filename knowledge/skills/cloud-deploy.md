@@ -70,7 +70,7 @@ ssh -i 'C:\Users\19342\.ssh\id_ed25519' -o BatchMode=yes root@47.115.218.199 $sc
    - 旧账号/旧订单/旧购物车兼容抽样。
    - 前端 SPA 路由 `GET /register` 等返回 200（nginx history fallback）。
 3. 记录云端证据（Flyway 版本、入口 asset、备份名、测试结果）到 `docs/progress.md` / `docs/decisions.md` / 知识库快照。
-4. 若包含孤儿预留对账、演示券或积分改动：启动约 60s 后检查云端 `/actuator/prometheus` 出现 `flashmall_reconcile_runs_total{result="success"}`（证明对账任务已执行）；核对 `/api/coupons` 活动券数量/字段；核对 Flyway 版本（M20 积分二期上线为 V17），用测试/买家账号验 `GET /api/points/overview`、签到/转盘、`GET /api/points/rewards`，以及管理员 `GET/PUT /api/admin/points/rules`、奖励创建与兑换发货、`POST /api/admin/points/adjust` 等接口且不泄露内部数据。
+4. 若包含孤儿预留对账、演示券或积分改动：启动约 60s 后检查云端 `/actuator/prometheus` 出现 `flashmall_reconcile_runs_total{result="success"}`（证明对账任务已执行）；核对 `/api/coupons` 活动券数量/字段；核对 Flyway 版本（M20 积分二期上线为 V17；店铺主页无新迁移），用测试/买家账号验 `GET /api/points/overview`、签到/转盘、`GET /api/points/rewards`，以及管理员 `GET/PUT /api/admin/points/rules`、奖励创建与兑换发货、`POST /api/admin/points/adjust` 等接口且不泄露内部数据。若包含店铺主页改动：验 `GET /api/shops/{id}` 返回启用店铺 `id/name/description` 且不泄露内部字段、`GET /api/products?shopId={id}` 返回该店铺在售商品、不存在店铺 404「店铺不存在」，静态资源与 `/shops/{id}` SPA 路由 200。
 5. 本地服务如被停掉，重新启动并确认本地 18080/5173 可用。
 
 ## 已知事项
