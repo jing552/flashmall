@@ -31,7 +31,7 @@
 
 - **需求**：用户要求将商品展示卡上的「有货」改为展示销量档位，不显示准确销量；每卖出 10 件一个档位（例如 `10+`、`20+`）。
 - **实现**：`frontend/src/utils/format.ts` 新增 `salesTierLabel`：销量 ≤0 显示「新品」，有销量时按 `max(10, floor(sales/10)*10)` 取档并显示「已售 N+」（1–19 显示已售 10+，20–29 显示已售 20+，以此类推），统一加「已售」前缀避免歧义；缺货商品仍显示「暂时缺货」。应用范围：通用商品卡 `ProductCard`（首页/分类/搜索/店铺主页）、销量榜卡片 `SalesRankingView`、我的收藏卡片 `FavoritesView`；为收藏卡片同步在 `FavoriteView` VO 增加 `salesCount`（`FavoriteService` 透出商品销量）。商品详情页库存状态与已售件数不变。
-- **验证与部署**：后端 `UserCenterIntegrationTest` 定向测试 3 个通过（收藏分页断言含 `salesCount`）；前端 `pnpm build` 通过（入口 `index-DAEW6mP8.js`）；`e2e/shop-home.spec.ts` 增加商品卡与销量榜卡片销量档位断言，`pnpm test:e2e` **8 个用例通过**。云端部署与冒烟见下方记录（待补充）。
+- **验证与部署**：后端 `UserCenterIntegrationTest` 定向测试 3 个通过（收藏分页断言含 `salesCount`）；前端 `pnpm build` 通过（入口 `index-DAEW6mP8.js`）；`e2e/shop-home.spec.ts` 增加商品卡与销量榜卡片销量档位断言，`pnpm test:e2e` **8 个用例通过**。2026-12-27 20:55 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227205540`）：无新迁移（Flyway v17）、systemd `active`、健康 `UP`、入口 `index-DAEW6mP8.js`（`SalesRankingView-0Arx5oi9.js`、`FavoritesView-Cc8SRTqR.js`、`ShopHomeView-DHV7RnF5.js`）。云端冒烟：公开商品 43 个（销量最高 44「机械键盘 Pro」、0 销量 20 个）、活动券 6 张、店铺公开接口正常；`buyer_demo` 收藏列表返回 `salesCount=44`；入口脚本、销量榜/收藏/店铺分包、`/sales-ranking` 与 `/account/favorites` SPA 路由均 200。
 
 ## 独立店铺主页与商品详情店铺入口（2026-12-27）
 
