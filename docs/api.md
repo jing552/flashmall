@@ -25,7 +25,7 @@
 | GET / POST | `/api/user/addresses` | 登录 | 收货地址列表 / 新增地址（最多 20 个，首个自动默认） |
 | PUT / DELETE | `/api/user/addresses/{id}` | 登录（仅本人） | 编辑 / 删除地址（不存在或非本人返回 404） |
 | PUT | `/api/user/addresses/{id}/default` | 登录（仅本人） | 设为默认地址（同时取消其它默认） |
-| GET | `/api/favorites?page=&size=` | 登录 | 我的收藏分页（含商品当前价格、分类、库存状态、是否在售） |
+| GET | `/api/favorites?page=&size=` | 登录 | 我的收藏分页（含商品当前价格、分类、库存状态、销量 `salesCount`、是否在售） |
 | POST / DELETE | `/api/favorites/{productId}` | 登录 | 收藏（需在售，重复收藏幂等）/ 取消收藏（幂等） |
 | GET | `/api/favorites/{productId}/status` | 登录 | 查询商品是否已收藏 |
 | GET | `/api/seller-applications/me` | 登录 | 当前账号最近一次开店申请（无申请时为空） |

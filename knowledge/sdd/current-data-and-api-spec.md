@@ -11,7 +11,7 @@
 | 商品 | `categories`、`products`、`product_skus`、`inventory` | `products.price`=启用 SKU 最低价；`product_skus`（spec_values JSON、spec_summary、price、stock、image_url、enabled）；`inventory.stock`=启用 SKU 汇总 |
 | 购物车 | `cart_items` | 唯一 `(user_id, sku_id)`，同一商品不同 SKU 分行 |
 | 订单/支付 | `orders`、`order_items`、`order_coupons`、`payments` | 订单项唯一 `(order_id, sku_id)`，保存 SKU 名称/价格/小计快照；`order_coupons`（V14）每单多券快照唯一 `(order_id, user_coupon_id)`；订单保留 `original_amount/discount_amount/user_coupon_id/coupon_name(320)/total_amount` 与秒杀快照兼容；支付每单唯一 |
-| 评价/收藏/地址 | `reviews`、`product_favorites`、`user_addresses` | 评价按 `order_item_id` 唯一并支持商家回复；收藏按 `(user_id, product_id)` 唯一；地址每用户最多 20 逻辑 |
+| 评价/收藏/地址 | `reviews`、`product_favorites`、`user_addresses` | 评价按 `order_item_id` 唯一并支持商家回复；收藏按 `(user_id, product_id)` 唯一，收藏分页返回 `salesCount` 供销量档位展示；地址每用户最多 20 逻辑 |
 | 优惠券 | `coupons`、`user_coupons` | 用户+券唯一；用户券状态 UNUSED/LOCKED/USED/EXPIRED；`coupons` 含 `scope_type/scope_id/stackable/exclude_seckill`（V14 默认 ALL/null/0/0）；订单保存逐张券快照 |
 | 积分 | `points_accounts`、`points_ledger`、`points_checkins`、`points_rewards`、`points_redemptions`、`points_rules` | V16 账户每用户一条非负余额/累计；流水只追加唯一 `(user_id,biz_type,biz_id)`；签到唯一 `(user_id,checkin_date)`；V17 `points_rewards`（`COUPON`/`PRODUCT`、`coupon_id`/`product_id` 外键、成本/库存/每人限兑/排序/状态）；`points_redemptions` 兑换快照/收货信息/状态；`points_rules` 单行 `id=1` 规则覆盖默认值 |
 | 秒杀 | `seckill_activities`、`seckill_user_quotas`、`seckill_orders` | 活动绑定 `product_id + sku_id`；配额活动+用户唯一；秒杀单号唯一，状态 RESERVED/CONFIRMED/RELEASED |
@@ -22,7 +22,7 @@
 | 分组 | 主要路径 | 权限/备注 |
 |---|---|---|
 | 认证 | `POST /api/auth/sms-code`、`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/refresh`、`POST /api/auth/logout`、`GET /api/auth/me` | 前四个公开（sms-code 受认证限流）；注册 `{username, phone, smsCode, password, nickname?}`；登录 `{username: 账号或手机号, password}` |
-| 用户中心 | `GET/PUT /api/user/profile`、`PUT /api/user/password`、`/api/user/addresses/**`、`/api/favorites/**`、`/api/seller-applications/**` | 登录本人；资料返回账号、手机号、昵称、角色、注册时间 |
+| 用户中心 | `GET/PUT /api/user/profile`、`PUT /api/user/password`、`/api/user/addresses/**`、`/api/favorites/**`、`/api/seller-applications/**` | 登录本人；资料返回账号、手机号、昵称、角色、注册时间；收藏分页返回商品 `stock/onSale/salesCount` 供销量档位展示 |
 | 公开商品 | `GET /api/categories`、`GET /api/products`（支持 `categoryId`/`shopId`/`keyword`/`sort`/价格区间/`inStockOnly`）、`GET /api/products/recommendations`、`GET /api/products/{id}`、`GET /api/products/{id}/reviews`、`GET /api/shops/{id}` | 仅返回 ON_SALE 商品与启用 SKU；`shopId` 只返回该店铺在售商品且列表缓存 key 含 `shopId`；`/api/shops/{id}` 返回启用店铺 `id/name/description`，不存在/非启用 404「店铺不存在」；不泄露内部运营数字 |
 | 购物车 | `GET /api/cart`、`POST /api/cart/items`、`PUT/DELETE /api/cart/items/{skuId}`、`DELETE /api/cart` | 加购 `{productId, skuId?, quantity}`；旧路径按 productId 回退兼容 |
 | 订单与支付 | `POST /api/orders`、`GET /api/orders/submissions/{orderNo}`、`GET /api/orders`、`GET /api/orders/active-count`、`GET /api/orders/{id}`、`POST /api/orders/{id}/pay|cancel|confirm`、`POST /api/orders/{id}/items/{itemId}/review` | 仅本人；下单可带 `Idempotency-Key`、`userCouponId`（旧单券）或 `userCouponIds`（≤3）、`seckillId`；items 支持 `skuId`；订单返回 `coupons[]` 逐张券快照 |
