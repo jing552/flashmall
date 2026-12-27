@@ -53,7 +53,7 @@
 - 兑换（M20/V18）：`PointsMallService.redeem` 锁用户积分账户 → 校验奖励启用/当前周期次数（`limit_period`：`NONE` 不限、`DAILY` 当天 00:00 起、`WEEKLY` 周一 00:00 起，按 `Asia/Shanghai`）/余额 → 校验目标（优惠券存在启用未过期，**允许用户已拥有同款、不拦截重复拥有；每次兑换创建独立用户券**；实物需 `addressId` 属于本人或完整收货人/电话/地址，电话 6–20 位数字 `+ - 空格`）→ 原子扣减奖励库存（`status='ENABLED' AND stock >= 1`）→ 写兑换记录 → 优惠券奖励核销券模板库存并创建 `UNUSED` 用户券（`claim_token=NULL`，事务提交后删除 `flashmall:coupon:stock:{couponId}` 缓存），实物默认 `PENDING_SHIPMENT` → 扣积分并写 `POINTS_EXCHANGE` 流水（`biz_id=redemptionId`）。库存不足/积分不足/周期次数用完返回 409 中文提示（每日「该奖励今日兑换次数已用完，请明天再来」，每周「该奖励本周兑换次数已用完，请下周再来」）。
 - 后台管理：`/api/admin/points/**` 仅 `ADMIN`。奖励已有兑换（`exchangedCount > 0`）后不可更换奖励类型或兑换目标；`limitPeriod` 支持 `NONE/DAILY/WEEKLY`（缺省 `DAILY`，非法 400「请选择正确的兑换频率（不限制、每日或每周）」），`perUserLimit` 为每周期次数；实物兑换记录 `PENDING_SHIPMENT → SHIPPED` 条件更新防重复发货；手动调账写入 `ADMIN_ADJUST` 流水（`biz_id=UUID`），`points` 不可为 0、原因必填、扣减不可超过余额。
 - 并发/一致性：所有积分账户写操作同一事务内 `INSERT ... ON DUPLICATE KEY UPDATE user_id=user_id` 确保账户存在 + `SELECT ... FOR UPDATE` 锁账户行，再更新账户余额/累计与插入流水；`points_ledger` 只追加不改，积分整数且不过期；发放/兑换的 `biz_id` 唯一键兜底幂等。
-- 权限/页面：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；顶部头像菜单与个人中心侧边栏均有「我的积分」入口（M20 按用户要求把入口加回侧边栏）；`/account/points` 含「赚积分」与「积分兑换」标签；`/admin/points` 含兑换奖励、兑换记录、积分规则、积分调整四个标签；签到/抽奖/兑换后原地更新概览与流水，不切整块骨架屏。
+- 权限/页面：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；顶部头像菜单与个人中心侧边栏均有「我的积分」入口（M20 按用户要求把入口加回侧边栏）；`/account/points` 含「赚积分」与「积分兑换」标签；`GET /api/points/rewards` 返回顺序为未达当前周期上限奖励在前、`limitReached=true` 已达上限奖励在后（稳定排序，同组保持 `sortOrder`/`id`）；`/admin/points` 含兑换奖励、兑换记录、积分规则、积分调整四个标签；签到/抽奖/兑换后原地更新概览与流水，不切整块骨架屏。
 - 配置：`flashmall.points` 默认值 ← `POINTS_PER_YUAN`（1）、`POINTS_CHECKIN_REWARDS`（5,5,5,5,5,5,20）、`POINTS_GAME_REWARDS`（1,2,3,4,5,6,8,10）、`POINTS_GAME_DAILY_LIMIT`（1）；后台保存后以数据库规则为准。
 
 ## 优惠券

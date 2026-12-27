@@ -580,6 +580,12 @@
 - **验证（本地）**：`PointsIntegrationTest` 增至 6 个用例，新增：优惠券兑换扣分发券/限兑/重复拥有/余额不足/停用/非法奖励校验及流水；实物奖励地址簿与手填收货信息/库存清零/后台筛选与发货/重复发货 409；后台规则保存覆盖签到/转盘/返分并在恢复后回退、非法奖励校验、手动调账正负/0/扣减超额/用户不存在与流水。后端全量 `mvn -B -ntp test` **48 个测试通过**；前端 `pnpm build` 通过（入口 `index-D42YZs2q.js`，`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）；`pnpm test:e2e` **7 个用例通过**（积分页新增兑换优惠券与记录断言、个人中心侧边栏含「我的积分」；新增后台积分管理用例覆盖新建奖励/停用/保存规则/调账/发货）。
 - **云端部署与冒烟**：2026-12-27 18:33:00 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227183300`），Flyway V17 于 18:33:05–06 执行成功（`17 - create points mall and rules`，当前 v17），systemd `active`、健康 `UP`，入口 `index-D42YZs2q.js`（`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）。云端冒烟通过：43 商品/6 活动券不变；创建演示奖励 id=1（优惠券，60 积分/库存 20）与 id=2（实物便签盒，120 积分/库存 5）；新买家 `m20_smoke_76238240` 调账 +200 后兑换优惠券（发券 `UNUSED`、余额 140）与实物（待发货、余额 20），重复兑换 409；后台发货 id=2 → `SHIPPED`、重复发货 409；库存/已兑 19/1 与 4/1；流水 3 条后调账 -5 余额 15；规则临时改每日 2 次并恢复 1 次生效；管理员访问用户积分接口 403、买家访问后台积分接口 403；静态资源与 SPA 路由 200；约 60s 后对账指标 `flashmall_reconcile_runs_total{result="success"} 1.0`（详见 [progress.md](progress.md)）。
 
+## 2026-12-27：积分兑换列表将已达上限奖励排到最后
+
+- **需求**：当前周期已达到兑换上限（`limitReached=true`）的积分兑换奖励排在列表最后。
+- **实现**：`PointsMallService.rewards` 在内存中对奖励视图按 `limitReached` 做稳定排序（`false` 在前、`true` 在后；同组保持数据库 `sort_order`/`id` 顺序），无需修改接口响应结构、数据库或前端组件；兑换/重载后已达上限的奖励自动移到末尾，周期重置后恢复原位。
+- **验证与部署**：`PointsIntegrationTest` 新增排序断言（7 个用例通过），此前全量 50 测试通过；仅后端 jar 变更（云端部署与冒烟见 `docs/progress.md`）。
+
 ## 2026-12-27：积分兑换同款优惠券支持多张与每日/每周限次（缺陷修复）
 
 - **问题根因**：① `user_coupons` 旧唯一索引 `(user_id, coupon_id)` + `PointsMallService` 的「已拥有」预检与 `DuplicateKeyException` 映射，导致用户已有同款券（无论未使用或已使用）都无法积分兑换；② `points_rewards.per_user_limit` 此前按历史累计兑换次数校验，等价于终身每人限兑一次。
