@@ -46,7 +46,7 @@ FlashMall 是一套面向个人用户的轻量级电商系统，覆盖「浏览�
 | 层 | 选型 |
 |---|---|
 | 后端 | Java 21、Spring Boot 3.5.16、Maven 多模块 |
-| 数据库 | MySQL 8.0 + Flyway（V1–V17 迁移） |
+| 数据库 | MySQL 8.0 + Flyway（V1–V18 迁移） |
 | 持久层 | MyBatis-Plus 3.5.19 |
 | 缓存 / 库存 | Caffeine 本地 L1 + Redis 7 L2 商品/分类缓存；Redis + Lua 库存预扣与数据库条件更新兜底 |
 | 消息队列 | RabbitMQ（异步下单削峰、publisher confirm、批量消费、TTL + 死信队列超时取消） |

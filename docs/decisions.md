@@ -580,6 +580,14 @@
 - **验证（本地）**：`PointsIntegrationTest` 增至 6 个用例，新增：优惠券兑换扣分发券/限兑/重复拥有/余额不足/停用/非法奖励校验及流水；实物奖励地址簿与手填收货信息/库存清零/后台筛选与发货/重复发货 409；后台规则保存覆盖签到/转盘/返分并在恢复后回退、非法奖励校验、手动调账正负/0/扣减超额/用户不存在与流水。后端全量 `mvn -B -ntp test` **48 个测试通过**；前端 `pnpm build` 通过（入口 `index-D42YZs2q.js`，`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）；`pnpm test:e2e` **7 个用例通过**（积分页新增兑换优惠券与记录断言、个人中心侧边栏含「我的积分」；新增后台积分管理用例覆盖新建奖励/停用/保存规则/调账/发货）。
 - **云端部署与冒烟**：2026-12-27 18:33:00 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227183300`），Flyway V17 于 18:33:05–06 执行成功（`17 - create points mall and rules`，当前 v17），systemd `active`、健康 `UP`，入口 `index-D42YZs2q.js`（`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）。云端冒烟通过：43 商品/6 活动券不变；创建演示奖励 id=1（优惠券，60 积分/库存 20）与 id=2（实物便签盒，120 积分/库存 5）；新买家 `m20_smoke_76238240` 调账 +200 后兑换优惠券（发券 `UNUSED`、余额 140）与实物（待发货、余额 20），重复兑换 409；后台发货 id=2 → `SHIPPED`、重复发货 409；库存/已兑 19/1 与 4/1；流水 3 条后调账 -5 余额 15；规则临时改每日 2 次并恢复 1 次生效；管理员访问用户积分接口 403、买家访问后台积分接口 403；静态资源与 SPA 路由 200；约 60s 后对账指标 `flashmall_reconcile_runs_total{result="success"} 1.0`（详见 [progress.md](progress.md)）。
 
+## 2026-12-27：积分兑换同款优惠券支持多张与每日/每周限次（缺陷修复）
+
+- **问题根因**：① `user_coupons` 旧唯一索引 `(user_id, coupon_id)` + `PointsMallService` 的「已拥有」预检与 `DuplicateKeyException` 映射，导致用户已有同款券（无论未使用或已使用）都无法积分兑换；② `points_rewards.per_user_limit` 此前按历史累计兑换次数校验，等价于终身每人限兑一次。
+- **数据库（Flyway V18）**：不直接丢弃领券限量保护，而是把 `user_coupons` 唯一索引调整为 `(user_id, coupon_id, claim_token)`：新增 `claim_token`，历史行回填 `'CLAIM'`；领券中心固定写入 `'CLAIM'` 保持每人每券限领 1 张且数据库层面仍防并发重复领取；积分兑换不写 `claim_token`（NULL，MySQL 唯一索引允许多个 NULL），因此可生成多张独立用户券并被结算按用户券 ID 分别使用。`points_rewards` 新增 `limit_period`（`NONE`/`DAILY`/`WEEKLY`，默认 `DAILY`）；`points_redemptions` 增加 `(user_id, reward_id, created_at)` 索引支撑周期计数。
+- **次数规则**：奖励不再按累计兑换次数限制；改为按周期计数（锁积分账户后查询当前周期兑换数），`DAILY` 以 `Asia/Shanghai` 自然日 00:00 重置，`WEEKLY` 以周一 00:00 重置，`NONE` 不限；`perUserLimit` 表示每个周期最多兑换次数。每日用完返回 409「该奖励今日兑换次数已用完，请明天再来」，每周用完返回 409「该奖励本周兑换次数已用完，请下周再来」。老奖励迁移后默认 `DAILY` + 原 `perUserLimit`，即默认恢复为每日可兑（后续管理员可改每周/不限制/次数）。
+- **前端**：`PointsView` 奖励卡片展示「不限兑换次数」或「每日/每周限兑 N 次 · 今日/本周已兑 M 次」；`AdminPointsView` 表单增加「兑换频率」与「周期兑换次数」，列表展示「限兑规则」；类型/接口同步 `limitPeriod`、`periodRedeemedCount`。
+- **验证与部署**：`PointsIntegrationTest` 增至 7 用例（覆盖所有者同款券已领/已兑换多张、每日/每周限次与回拨时间跨周期恢复、非法频率 400）；`CouponIntegrationTest` 8、`UserCenterIntegrationTest` 3 通过；后端全量 **50 个测试通过**；`pnpm build` 通过（入口 `index-BCcUvpiH.js`）；`pnpm test:e2e` **8 个用例通过**（`points.spec.ts` 覆盖先领券再积分兑换持有 2 张与每日限次文案）。云端部署与冒烟见 `docs/progress.md`（待补充）。
+
 ## 2026-12-27：商品展示卡销量档位展示
 
 - **需求与规则**：用户要求商品卡片「有货」位置改为显示销量档位，不显示准确销量，每卖出 10 件一档（如 `10+`、`20+`）。采用统一显示「已售 10+ / 已售 20+…」，销量不足 20 统一显示「已售 10+」，之后每满 10 件升一档；0 销量显示「新品」，缺货仍显示「暂时缺货」；商品详情页库存状态与已售件数保持不变。
@@ -634,3 +642,5 @@
 | M19 积分系统一期 | V16 积分账户/流水/签到表、支付实付返积分（1元=1分）、7 日签到（5×6+20）、每日幸运转盘（1–10分/每日1次）、积分页（仅头像菜单入口）、结算页预计积分；二期确认优惠券+商品兑换 | 完成（已部署云端并验证） |
 | M20 积分系统二期 | V17 `points_rewards`/`points_redemptions`/`points_rules`；积分兑换优惠券（自动发券）与指定商品/实物奖励（地址/手填收货信息、后台发货）；个人中心侧边栏加回「我的积分」；后台积分管理（奖励 CRUD/启停、兑换记录发货、规则覆盖默认值、管理员调账）；后端 48 测试、Playwright 7 用例 | 完成（已部署云端并验证） |
 | 店铺主页与订单页兑换记录（M20 体验补充） | 公开 `GET /api/shops/{id}` 与 `/api/products?shopId=`（缓存隔离）；`/shops/:id` 店铺主页展示简介与在售商品排序分页，商品详情店铺标签可点击进入；订单页新增「积分兑换」分区；后端 49 测试、Playwright 8 用例 | 完成（已部署云端并验证） |
+| 商品展示卡销量档位（M20 体验补充） | 商品展示卡「有货」改为销量档位（每 10 件一档：已售 10+/20+…，0 销量「新品」，缺货「暂时缺货」）；收藏接口补充 `salesCount`；后端 49 测试、Playwright 8 用例 | 完成（已部署云端并验证） |
+| 积分兑换同款券多张与周期限次 | V18 `user_coupons.claim_token`（唯一键 `(user_id, coupon_id, claim_token)`，领券中心 `CLAIM` 仍限领 1 张，积分兑换 NULL 可持有多张同款券）；`points_rewards.limit_period`（`NONE`/`DAILY`/`WEEKLY` 默认每日）与周期次数，按 `Asia/Shanghai` 自然日/周一起算自然周；前端奖励卡片与后台奖励表单/列表同步；后端 50 测试、Playwright 8 用例 | 完成并部署 |

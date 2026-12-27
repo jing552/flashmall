@@ -83,7 +83,7 @@
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-## 七、积分规则配置（V16/V17）
+## 七、积分规则配置（V16–V18）
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
@@ -92,9 +92,9 @@
 | `POINTS_GAME_REWARDS` | `1,2,3,4,5,6,8,10` | 每日幸运转盘奖池（服务端等概率抽取，也用于前端转盘扇区展示） |
 | `POINTS_GAME_DAILY_LIMIT` | `1` | 每日幸运转盘可抽奖次数 |
 
-> 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。
+> 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。积分兑换奖励的限兑频率（`NONE` 不限制 / `DAILY` 每日 / `WEEKLY` 每周）与周期次数由 `/admin/points` 奖励配置维护，不通过环境变量配置。
 
-## 八、Flyway 迁移（V1–V17）
+## 八、Flyway 迁移（V1–V18）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -117,3 +117,4 @@
 | V15 | 将 `orders.coupon_name` 从 `VARCHAR(100)` 扩为 `VARCHAR(320)`，容纳 3 张 100 字上限优惠券拼接后的兼容摘要（逐张券名仍以 `order_coupons` 为准） |
 | V16 | 新增积分系统表：`points_accounts`（用户积分账户）、`points_ledger`（只追加积分流水，唯一 `(user_id, biz_type, biz_id)`）、`points_checkins`（每日签到，唯一 `(user_id, checkin_date)`） |
 | V17 | 新增积分兑换与规则表：`points_rewards`（兑换奖励，优惠券/实物奖励、所需积分、库存、每人限兑、排序、启停）、`points_redemptions`（兑换记录快照与收货信息、状态）、`points_rules`（单行 `id=1` 规则覆盖默认值） |
+| V18 | `user_coupons` 删除旧唯一索引 `(user_id, coupon_id)`，新增 `claim_token` 并建唯一索引 `(user_id, coupon_id, claim_token)`（历史行回填 `'CLAIM'`；领券中心固定 `CLAIM` 仍限领 1 张，积分兑换为 NULL 可持有多张同款券）；`points_rewards` 新增 `limit_period`（`NONE`/`DAILY`/`WEEKLY`，默认 `DAILY`）与 CHECK 约束；`points_redemptions` 新增 `(user_id, reward_id, created_at)` 索引 |
