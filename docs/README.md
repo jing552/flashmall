@@ -8,7 +8,7 @@
 
 | 读者 | 建议阅读顺序 |
 |---|---|
-| 首次了解项目 | [knowledge/README.md](../knowledge/README.md) → [README.md](../README.md) → [features.md](features.md) → [decisions.md](decisions.md) 的「里程碑」与 M5/M14/M15/M16/M17/M18 部分 |
+| 首次了解项目 | [knowledge/README.md](../knowledge/README.md) → [README.md](../README.md) → [features.md](features.md) → [decisions.md](decisions.md) 的「里程碑」与 M5/M14/M15/M16/M17/M18/M19 部分 |
 | 前后端联调 / 二次开发 | [api.md](api.md) → [configuration.md](configuration.md) → [progress.md](progress.md) 的「验证」与「运行状态」 |
 | 部署与运维 | [configuration.md](configuration.md) → [deployment-4c8g.md](deployment-4c8g.md)（或 [deployment-2c4g.md](deployment-2c4g.md)）→ [../deploy/monitoring/README.md](../deploy/monitoring/README.md) |
 | 性能与压测 | [../bench/README.md](../bench/README.md) → [decisions.md](decisions.md) 中的 M5、M6、M15 |

@@ -5,7 +5,7 @@
 | 层 | 技术 |
 |---|---|
 | 后端 | Java 21 语法；本机用 BellSoft Liberica JDK 22 编译运行；Spring Boot 3.5.16；Maven 多模块（`flashmall-common`、`flashmall-app`） |
-| 数据 | MySQL 8 + Flyway（V1–V15 已应用）；MyBatis-Plus 3.5.19 |
+| 数据 | MySQL 8 + Flyway（V1–V16 已应用）；MyBatis-Plus 3.5.19 |
 | 缓存/库存 | Redis 7（StringRedisTemplate + Lua）；Caffeine 本地 L1 |
 | 消息 | RabbitMQ（异步下单、publisher confirm + mandatory return、TTL + 死信队列超时取消、批量并发消费） |
 | 安全 | Spring Security 6 + JWT Access/Refresh；Redis 黑名单/刷新令牌/限流/验证码/幂等状态 |
@@ -15,7 +15,7 @@
 
 ## 总体结构
 
-- **模块化单体**：`backend/flashmall-app` 按业务包分模块：`user`、`shop`、`product`、`cart`、`order`、`payment`、`review`、`favorite`、`coupon`、`seckill`、`chat`、`notification`、`content`、`search`、`admin`、`health`、`config`、`common`。
+- **模块化单体**：`backend/flashmall-app` 按业务包分模块：`user`、`shop`、`product`、`cart`、`order`、`payment`、`review`、`favorite`、`coupon`、`seckill`、`points`、`chat`、`notification`、`content`、`search`、`admin`、`health`、`config`、`common`。
 - 分层：`controller`（校验/鉴权/统一响应）→ `service`（业务与事务）→ `mapper`（MyBatis-Plus/注解 SQL）→ `entity`；出入参用 `dto`/`vo` record。
 - 统一响应 `ApiResponse<T>`：`{ code, message, data }`，成功 `code=0,message=OK`；业务异常 `BusinessException(ErrorCode, message)` 由全局异常处理器转 HTTP 状态与业务码（400/401/403/404/409/429/500/503）。
 - 前端 `src/api/*` 封装请求，`src/stores/*` 管理登录/购物车/聊天/通知状态，`src/views/*` 页面，`src/components/*` 复用组件，`src/utils/*` 格式化/会话/弹窗工具。
@@ -33,5 +33,5 @@
 8. **限流**：认证接口（login/register/refresh/sms-code）按 IP；下单按登录用户；Redis ZSET 滑动窗口 + Lua；超限 429 + `Retry-After`；Redis 异常 fail-open（验证码/令牌等强依赖除外）。
 9. **一致性/事务**：跨表写操作放在 `@Transactional` 服务方法；Redis 写入/补偿放事务提交后（`TransactionSynchronization` 或 afterCommit 辅助），避免事务回滚后 Redis 已生效。进程崩溃遗留的孤儿预占由 `StaleReservationReconciler` 定时对账兜底（`@EnableScheduling`）：仅释放超过 `stale-after`（默认 30m）且查无持久化订单的 `LOCKED` 券和 `RESERVED` 秒杀单，标记 `QUEUED` 提交失败并释放幂等键；正常待支付订单不处理。
 10. **接口兼容**：新增字段优先可选；旧客户端兼容路径要保留（例如无 SKU 参数自动取首个启用 SKU、旧购物车按商品回退、旧整体库存接口）；废弃数据优先停用而非物理删除。
-11. **数据库迁移只能向前**：不修改已应用的 Flyway 迁移；新变更追加新版本号（下一版 `V16__*.sql`）；生产/本地/测试都依赖自动迁移。
+11. **数据库迁移只能向前**：不修改已应用的 Flyway 迁移；新变更追加新版本号（下一版 `V17__*.sql`）；生产/本地/测试都依赖自动迁移。
 12. **配置与密钥**：环境相关放环境变量并给本地默认值；真实密码、密钥、云凭据不写进仓库/文档/知识库。

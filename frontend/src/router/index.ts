@@ -116,6 +116,12 @@ const routes: RouteRecordRaw[] = [
             meta: { title: '我的优惠券', requiresAuth: true, requiresBuyer: true },
           },
           {
+            path: 'points',
+            name: 'account-points',
+            component: () => import('../views/account/PointsView.vue'),
+            meta: { title: '我的积分', requiresAuth: true, requiresBuyer: true },
+          },
+          {
             path: 'seller-application',
             name: 'account-seller-application',
             component: () => import('../views/account/SellerApplicationView.vue'),

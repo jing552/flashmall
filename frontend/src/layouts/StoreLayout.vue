@@ -270,6 +270,8 @@ function handleUserCommand(command: string | number | object) {
     router.push({ name: 'account-favorites' })
   } else if (value === 'coupons') {
     router.push({ name: 'account-coupons' })
+  } else if (value === 'points') {
+    router.push({ name: 'account-points' })
   } else if (value === 'orders') {
     router.push({ name: 'orders' })
   } else if (value === 'cart') {
@@ -431,6 +433,7 @@ function handleUserCommand(command: string | number | object) {
                   <el-dropdown-item command="account">个人中心</el-dropdown-item>
                   <el-dropdown-item command="favorites">我的收藏</el-dropdown-item>
                   <el-dropdown-item command="coupons">我的优惠券</el-dropdown-item>
+                  <el-dropdown-item command="points">我的积分</el-dropdown-item>
                   <el-dropdown-item command="messages">
                     <span class="store-menu-row">
                       <span>我的聊天</span>

@@ -53,6 +53,29 @@ export async function login(username: string, password: string): Promise<AuthRes
   return api<AuthResult>('POST', '/api/auth/login', undefined, { username, password })
 }
 
+export interface RegisteredBuyer {
+  username: string
+  password: string
+  login: AuthResult
+}
+
+export async function registerBuyer(nickname = 'E2E积分买家'): Promise<RegisteredBuyer> {
+  const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`
+  const phone = `139${String(Date.now()).slice(-5)}${Math.floor(100 + Math.random() * 900)}`
+  const password = 'pass1234'
+  const username = `e2e_points_${suffix}`
+  const sms = await api<{ demoCode: string }>('POST', '/api/auth/sms-code', undefined, { phone })
+  await api('POST', '/api/auth/register', undefined, {
+    username,
+    phone,
+    smsCode: sms.demoCode,
+    password,
+    nickname,
+  })
+  const loginResult = await login(username, password)
+  return { username, password, login: loginResult }
+}
+
 export function iso(hoursFromNow: number): string {
   const date = new Date(Date.now() + hoursFromNow * 3600 * 1000)
   const pad = (value: number) => String(value).padStart(2, '0')

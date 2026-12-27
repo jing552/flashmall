@@ -2,14 +2,15 @@
 
 > 接口全量契约见 [`docs/api.md`](../../docs/api.md)；实现以代码与测试为准。本文件记录改功能时最容易踩坑的领域不变量。
 
-## 数据表与迁移（V1–V15）
+## 数据表与迁移（V1–V16）
 
 - 用户与权限：`users`（`username` 唯一、`phone` 可空唯一、`nickname`、`role`、`password_hash`）；V13 新增 `phone`。
 - 商品：`categories`、`shops`、`products`（`category_id`、`shop_id`、`price`=启用 SKU 最低价、`status`、`sales_count`）、`product_skus`（V12：`spec_values` JSON 文本、`spec_summary`、`price`、`stock`、`image_url`、`enabled`）、`inventory`（`stock`=启用 SKU 汇总）。
 - 交易：`cart_items`（唯一 `(user_id, sku_id)`）、`orders`（保留 `original_amount/discount_amount/user_coupon_id/total_amount` 兼容字段；`coupon_name` 在 V15 扩为 `VARCHAR(320)`，容纳最多 3 个 100 字券名拼接）、`order_items`（唯一 `(order_id, sku_id)`，保存 `product_id/sku_id/product_name/sku_name/unit_price/quantity/subtotal` 快照）、`order_coupons`（V14：每单多券快照，唯一 `(order_id, user_coupon_id)`，含 `coupon_id/coupon_name/discount_amount`）、`payments`、`reviews`（订单项唯一，含商家回复字段）。
 - 营销：`coupons`（V14 新增 `scope_type/scope_id/stackable/exclude_seckill`，默认 `ALL/null/0/0`）、`user_coupons`（用户+券唯一，`UNUSED/LOCKED/USED/EXPIRED`）；`seckill_activities`（绑定 `product_id + sku_id`、`seckill_price/total_quantity/claimed_count/per_user_limit`）、`seckill_user_quotas`、`seckill_orders`（`RESERVED/CONFIRMED/RELEASED`）。
+- 积分（V16）：`points_accounts`（`user_id` 主键、`balance/total_earned/total_spent` 非负）、`points_ledger`（只追加：`change_amount` 正负、`balance_after`、`biz_type`、`biz_id`、`description`，唯一 `(user_id,biz_type,biz_id)` 幂等）、`points_checkins`（`checkin_date`、`streak_days`、`points`，唯一 `(user_id,checkin_date)`）。
 - 互动与运营：`product_favorites`、`user_addresses`、`chat_conversations`（买家+店铺+商品唯一）、`chat_messages`、`notifications`、`site_contents`、`seller_applications`。
-- 迁移历史摘要：V1 基础表→V2 交易→V3 用户中心→V4 销量→V5 评价回复→V6 店铺/聊天→V7 通知/内容→V8 开店申请→V9 优惠券→V10 年终活动→V11 秒杀→V12 SKU→V13 手机号→V14 优惠券范围/叠加与订单券快照→V15 扩宽 `orders.coupon_name`。
+- 迁移历史摘要：V1 基础表→V2 交易→V3 用户中心→V4 销量→V5 评价回复→V6 店铺/聊天→V7 通知/内容→V8 开店申请→V9 优惠券→V10 年终活动→V11 秒杀→V12 SKU→V13 手机号→V14 优惠券范围/叠加与订单券快照→V15 扩宽 `orders.coupon_name`→V16 积分系统。
 
 ## 账号、手机号与权限
 
@@ -36,9 +37,19 @@
 - 下单请求 `items[{productId, skuId?, quantity}]`：同一商品不同 SKU 可同时下单；重复 SKU 需合并；一次最多 50 行。
 - 下单只接受服务端价格快照（绝不信任前端价格）；订单项保存规格名/图片/单价/小计快照。
 - 订单状态机：`PENDING_PAYMENT → PAID → SHIPPED → COMPLETED`；`PENDING_PAYMENT → CANCELLED`（用户取消或 30 分钟超时）。已支付订单不支持取消/退款（模拟支付）。
-- 支付成功：写模拟流水、优惠券 `LOCKED → USED`、按订单项数量累计商品 `sales_count`、发通知；重复支付幂等返回原流水。
+- 支付成功：写模拟流水、优惠券 `LOCKED → USED`、按订单实付发放购物积分（幂等）、按订单项数量累计商品 `sales_count`、发通知；重复支付幂等返回原流水。
 - 取消/超时取消：条件更新抢取消权 → 回补 SKU 库存 + 同步商品汇总库存 + Redis → 释放优惠券 `LOCKED → UNUSED` → 释放秒杀名额 → 通知；重复取消幂等。
 - 售后评价仅 `COMPLETED` 订单可提交，每订单项一次，1–5 星 + 文本（≤500 字）；公开评价只展示昵称与商家回复。
+
+## 积分系统（M19 / V16）
+
+- 一期范围：账户与流水 + 购物返分 + 每日签到 + 每日幸运转盘 + `/account/points` 页面 + 结算页预计积分；二期将做优惠券兑换和指定商品/实物奖励（用户确认两者都做，本期不实现兑换）。
+- 购物返分：支付成功事务内按实付 `totalAmount × POINTS_PER_YUAN`（默认 1 元=1 分）向下取整发放，秒杀订单按实付计入；`biz_type=ORDER_REWARD`、`biz_id=orderId` 幂等，重复支付不重复发放；0 分不发流水。积分发放失败会让支付事务回滚。
+- 签到：按 `Asia/Shanghai` 自然日每天 1 次，默认 7 天奖励 `5,5,5,5,5,5,20` 循环；连续签到第 7 天 20 分、下一周期第 1 天重新 5 分；断签/漏签重置为第 1 天；重复签到 409「今日已签到，请明天再来」。
+- 游戏：每日幸运转盘默认 1 次（`POINTS_GAME_DAILY_LIMIT`），服务端从 `POINTS_GAME_REWARDS`（默认 1,2,3,4,5,6,8,10）等概率抽取并返回 `rewardPoints/rewardIndex`；次数用完 409「今日抽奖次数已用完，请明天再来」；账户锁 + 当日流水锁定读取 + 唯一业务键防并发超抽。
+- 并发/一致性：所有积分写操作同一事务内 `INSERT ... ON DUPLICATE KEY UPDATE` 确保账户存在 + `SELECT ... FOR UPDATE` 锁账户行，再更新账户余额/累计与插入流水；`points_ledger` 只追加不改，积分整数；一期积分不过期、不做后台手动调账。
+- 权限/页面：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；按用户要求**个人中心侧边栏不加「我的积分」入口**，仅在顶部头像下拉菜单增加入口跳转 `/account/points`；签到/抽奖后原地更新概览与流水，不切整块骨架屏。
+- 配置：`flashmall.points` ← `POINTS_PER_YUAN`（1）、`POINTS_CHECKIN_REWARDS`（5,5,5,5,5,5,20）、`POINTS_GAME_REWARDS`（1,2,3,4,5,6,8,10）、`POINTS_GAME_DAILY_LIMIT`（1）。
 
 ## 优惠券
 

@@ -361,6 +361,50 @@ export interface CheckoutCouponApplyView {
   discountAmount: number
 }
 
+export interface PointsCheckinOverview {
+  checkedToday: boolean
+  streakDays: number
+  cycleDay: number
+  todayPoints: number
+  rewards: number[]
+}
+
+export interface PointsGameOverview {
+  dailyLimit: number
+  playedToday: number
+  remaining: number
+  rewards: number[]
+}
+
+export interface PointsOverview {
+  balance: number
+  totalEarned: number
+  totalSpent: number
+  orderPointsPerYuan: number
+  checkin: PointsCheckinOverview
+  game: PointsGameOverview
+}
+
+export interface PointsLedgerView {
+  id: number
+  changeAmount: number
+  balanceAfter: number
+  bizType: 'ORDER_REWARD' | 'CHECKIN' | 'GAME_SPIN' | string
+  description: string
+  createdAt: string
+}
+
+export interface PointsActionView {
+  points: number
+  overview: PointsOverview
+}
+
+export interface PointsGameSpinView {
+  rewardPoints: number
+  rewardIndex: number
+  overview: PointsOverview
+}
+
 export interface CheckoutCouponPreviewView {
   coupons: CheckoutCouponView[]
   appliedCoupons: CheckoutCouponApplyView[]

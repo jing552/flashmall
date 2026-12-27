@@ -46,7 +46,7 @@ Start-Process -FilePath 'C:\Program Files\BellSoft\LibericaJDK-22\bin\java.exe' 
 Invoke-RestMethod 'http://127.0.0.1:18080/api/health'
 ```
 
-- 首次/迁移后启动会执行 Flyway（当前最新 v15），日志在 backend out log 或标准输出；启动耗时约数秒。
+- 首次/迁移后启动会执行 Flyway（当前最新 v16），日志在 backend out log 或标准输出；启动耗时约数秒。转盘/签到/积分规则配置项见 `docs/configuration.md`（`POINTS_PER_YUAN`、`POINTS_CHECKIN_REWARDS`、`POINTS_GAME_REWARDS`、`POINTS_GAME_DAILY_LIMIT`）。
 - 孤儿预留对账：启动 60 秒后首跑、每 5 分钟执行（`RECONCILE_ENABLED` / `RECONCILE_STALE_AFTER` / `RECONCILE_BATCH_SIZE` / `RECONCILE_FIXED_DELAY_MS` / `RECONCILE_INITIAL_DELAY_MS`）；`CouponIntegrationTest` 用 `flashmall.reconcile.enabled=false` 关闭定时触发并手动调用 `reconcileStaleReservations()` 验证。若测试日志出现对账在容器关闭时的一次 WARN（数据库已关闭），不影响测试结果。
 - 本地默认管理员 `admin/admin123`、卖家 `seller/seller123`、示例买家 `chatbuyer_2ft517/pass1234`（详见 `README.md`）。
 

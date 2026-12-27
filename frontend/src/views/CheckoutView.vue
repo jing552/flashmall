@@ -5,6 +5,7 @@ import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { getProductApi } from '../api/catalog'
 import { ApiError, getErrorMessage } from '../api/http'
 import { createOrderApi, getOrderSubmissionApi } from '../api/order'
+import { getPointsOverviewApi } from '../api/points'
 import { getSeckillActivityApi } from '../api/seckill'
 import { createAddressApi, listAddressesApi } from '../api/user'
 import CheckoutCouponsPanel from '../components/checkout/CheckoutCouponsPanel.vue'
@@ -110,6 +111,17 @@ const {
     selectedUserCouponIds: selectedIds,
   }),
 })
+
+const pointsPerYuan = ref(0)
+const estimatedPoints = computed(() => Math.floor(payableAmount.value * pointsPerYuan.value))
+
+async function loadPointsRate() {
+  try {
+    pointsPerYuan.value = (await getPointsOverviewApi()).orderPointsPerYuan
+  } catch {
+    pointsPerYuan.value = 0
+  }
+}
 
 function parsePositiveInt(value: unknown, fallback: number): number {
   const raw = Array.isArray(value) ? value[0] : value
@@ -350,6 +362,7 @@ async function loadAddresses() {
 onMounted(() => {
   void loadAddresses()
   void load()
+  void loadPointsRate()
 })
 
 let pendingIdempotencyKey = ''
@@ -649,6 +662,10 @@ async function submitOrder() {
           <div v-if="discountAmount > 0" class="summary-row">
             <span>优惠金额</span>
             <span class="discount-text">-{{ formatMoney(discountAmount) }}</span>
+          </div>
+          <div v-if="pointsPerYuan > 0" class="summary-row">
+            <span>预计获得积分</span>
+            <span class="points-earn-text">+{{ estimatedPoints }} 积分</span>
           </div>
           <div class="summary-divider"></div>
           <div class="summary-row summary-total">
@@ -1036,6 +1053,11 @@ async function submitOrder() {
 
 .discount-text {
   color: #e24a17;
+  font-weight: 700;
+}
+
+.points-earn-text {
+  color: #d9531e;
   font-weight: 700;
 }
 

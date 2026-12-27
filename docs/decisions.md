@@ -560,6 +560,15 @@
 - **P2.7 结构与后台筛选**：`CouponService` 拆出 `CouponAdminService`（后台 CRUD/启停/已领取规则校验）与 `CouponScopeSupport`（范围解析/名称解析/请求与锁定校验），`AdminCouponController` 改注入 `CouponAdminService`；`GET /api/admin/coupons` 新增 `scopeType`、`stackable` 筛选并在 `AdminCouponsView` 增加“适用范围/叠加属性”下拉与重置，Playwright 断言筛选与重置；老账号绑定/换绑手机号、登录设备/会话管理属于新功能，本次明确不纳入。
 - **验证与部署**：本地后端全量 `mvn -B -ntp test` **42 个测试通过**（`CouponIntegrationTest` 8 个，新增孤儿券/秒杀对账、幂等键释放、未过期不释放与后台筛选断言）；前端 `pnpm build` 通过；`pnpm test:e2e` 4 个用例通过。2026-12-27 17:23 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227172254`）：无新迁移（Flyway v15），健康 `UP`，入口 `index-lOj9Pk7i.js`；冒烟确认 6 张活动券、后台筛选/非法范围 400、试算与库存校验、静态资源/SPA 200；启动约 60s 后 Prometheus 出现 `flashmall_reconcile_runs_total{result="success"} 1.0`（对账任务周期执行）。
 
+## 2026-12-27：M19 积分系统一期（账户流水、购物返分、签到与幸运转盘）
+
+- **需求与方案选择**：用户确认按 `A1 + B1 + C1 + D1 + E1` 实施一期；二期兑换方向选择**优惠券兑换 + 指定商品/实物奖励两者都做**，本期不实现兑换。明确「个人中心侧边栏不增加『我的积分』入口，只保留顶部头像菜单入口」。一期不做后台积分规则页/管理员调账/积分过期，规则用 `POINTS_*` 配置。
+- **数据模型（Flyway V16）**：`points_accounts(user_id PK, balance, total_earned, total_spent, created_at, updated_at)`、`points_ledger(user_id, change_amount, balance_after, biz_type, biz_id, description, created_at, unique(user_id,biz_type,biz_id))`、`points_checkins(user_id, checkin_date, streak_days, points, created_at, unique(user_id,checkin_date))`，CHECK 约束保证余额/累计非负、流水变动非零、签到积分/连续天数正数；积分用整数。账户行 `INSERT ... ON DUPLICATE KEY UPDATE` + `SELECT ... FOR UPDATE` 避免首次并发创建账户时的 S→X 锁升级死锁。
+- **赚取规则**：`awardOrderPaid` 在 `PaymentService` 支付事务内执行，按订单实付 `totalAmount × POINTS_PER_YUAN` 向下取整（默认 1 元=1 分，秒杀单按实付计），`biz_id=orderId` 保证重复支付/回调幂等；0 元实付不发分。签到按 `Asia/Shanghai` 自然日，默认奖励 `[5,5,5,5,5,5,20]` 循环，断签/漏签重置为第 1 天；转盘默认奖池 `[1,2,3,4,5,6,8,10]`、每日 1 次，服务端 `ThreadLocalRandom` 抽取并返回 `rewardIndex` 供前端轮盘对齐。
+- **接口与权限**：`PointsController` 提供 `GET /api/points/overview`、`GET /api/points/ledger`、`POST /api/points/checkin`、`POST /api/points/game/spin`；`SecurityConfig` 仅允许 `USER/SELLER` 访问 `/api/points/**`（管理员 403）。重复签到/抽奖次数用完返回 409 自然中文提示。
+- **前端**：新增 `src/api/points.ts`、`types` 积分类型、`PointsView.vue`；路由 `/account/points`（`requiresBuyer`）；仅 `StoreLayout` 头像菜单添加「我的积分」，`AccountView` 侧边栏不添加；签到/抽奖操作原地更新，流水静默刷新，避免闪屏；`CheckoutView` 调用 overview 取 `orderPointsPerYuan` 展示「预计获得积分」（基于实付 `payableAmount` 实时计算）。
+- **验证与部署**：后端全量 `mvn -B -ntp test` **45 个测试通过**（新增 `PointsIntegrationTest` 3 用例：返分/幂等/403、签到周期与重复、转盘限次与并发）；`pnpm build` 通过；`pnpm test:e2e` **6 个用例通过**（新增积分页端到端流程）。云端部署与验证结果见 [progress.md](progress.md)（部署后补充）。
+
 ## 2026-12-27：领券中心领取优惠券原地更新（修复闪屏/滚动跳动）
 
 - **问题**：`CampaignView` 领取成功/失败后调用 `loadCoupons()` 将 `loading` 置为 `true`，整块优惠券区被骨架屏替换再恢复，页面高度瞬间变化造成“刷新页面并快速滚动”的闪动感。
@@ -592,3 +601,4 @@
 | M18 优化包 | V15 扩宽 `orders.coupon_name` 至 320、`CheckoutLineResolver` 统一试算/下单校验、已领券规则锁定、后台商品/店铺远程搜索、结算组件拆分、Playwright 4 条冒烟用例 | 完成（已部署云端并验证） |
 | M18 继续优化 | 云端新增 3 张可叠加/指定范围演示券、孤儿预留定时对账与指标、GitHub Actions CI、`CouponService` 拆分管理/范围组件、后台优惠券范围/叠加筛选与 E2E 断言 | 完成（已部署云端并验证） |
 | 体验修复 | 领券中心领取优惠券原地更新状态（不切骨架屏、不重拉列表、不跳滚动），Playwright 回归用例 1 条 | 完成（已部署云端并验证） |
+| M19 积分系统一期 | V16 积分账户/流水/签到表、支付实付返积分（1元=1分）、7 日签到（5×6+20）、每日幸运转盘（1–10分/每日1次）、积分页（仅头像菜单入口）、结算页预计积分；二期确认优惠券+商品兑换 | 进行中（部署待完成） |

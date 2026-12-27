@@ -70,7 +70,7 @@ ssh -i 'C:\Users\19342\.ssh\id_ed25519' -o BatchMode=yes root@47.115.218.199 $sc
    - 旧账号/旧订单/旧购物车兼容抽样。
    - 前端 SPA 路由 `GET /register` 等返回 200（nginx history fallback）。
 3. 记录云端证据（Flyway 版本、入口 asset、备份名、测试结果）到 `docs/progress.md` / `docs/decisions.md` / 知识库快照。
-4. 若包含孤儿预留对账或演示券改动：启动约 60s 后检查云端 `/actuator/prometheus` 出现 `flashmall_reconcile_runs_total{result="success"}`（证明对账任务已执行），并核对 `/api/coupons` 活动券数量/字段（公开接口不泄露发行与已领数量）。
+4. 若包含孤儿预留对账、演示券或积分改动：启动约 60s 后检查云端 `/actuator/prometheus` 出现 `flashmall_reconcile_runs_total{result="success"}`（证明对账任务已执行）；核对 `/api/coupons` 活动券数量/字段；核对 Flyway 版本（积分上线为 V16），用测试买家验 `GET /api/points/overview`、签到/转盘与 `GET /api/admin/coupons` 等接口且不泄露内部数据。
 5. 本地服务如被停掉，重新启动并确认本地 18080/5173 可用。
 
 ## 已知事项

@@ -16,6 +16,7 @@ import com.flashmall.order.service.OrderQueryService;
 import com.flashmall.payment.entity.Payment;
 import com.flashmall.payment.mapper.PaymentMapper;
 import com.flashmall.payment.vo.PaymentView;
+import com.flashmall.points.service.PointsService;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.service.ProductCacheService;
 import java.time.LocalDateTime;
@@ -45,13 +46,15 @@ public class PaymentService {
     private final ProductCacheService productCacheService;
     private final NotificationService notificationService;
     private final CouponService couponService;
+    private final PointsService pointsService;
     private final TransactionTemplate transactionTemplate;
 
     public PaymentService(OrderMapper orderMapper, OrderItemMapper orderItemMapper, PaymentMapper paymentMapper,
                           OrderQueryService orderQueryService, OrderCancellationService orderCancellationService,
                           OrderProperties orderProperties, ProductMapper productMapper,
                           ProductCacheService productCacheService, NotificationService notificationService,
-                          CouponService couponService, PlatformTransactionManager transactionManager) {
+                          CouponService couponService, PointsService pointsService,
+                          PlatformTransactionManager transactionManager) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.paymentMapper = paymentMapper;
@@ -62,6 +65,7 @@ public class PaymentService {
         this.productCacheService = productCacheService;
         this.notificationService = notificationService;
         this.couponService = couponService;
+        this.pointsService = pointsService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -103,6 +107,7 @@ public class PaymentService {
             payment.setUpdatedAt(now);
             paymentMapper.insert(payment);
             couponService.markUsedByOrder(orderId, now);
+            pointsService.awardOrderPaid(userId, order);
             List<OrderItem> items = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
                     .eq(OrderItem::getOrderId, orderId));
             for (OrderItem item : items) {

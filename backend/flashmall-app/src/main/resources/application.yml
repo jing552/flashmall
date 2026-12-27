@@ -111,3 +111,8 @@ flashmall:
     batch-size: ${RECONCILE_BATCH_SIZE:100}
     fixed-delay-ms: ${RECONCILE_FIXED_DELAY_MS:300000}
     initial-delay-ms: ${RECONCILE_INITIAL_DELAY_MS:60000}
+  points:
+    order-points-per-yuan: ${POINTS_PER_YUAN:1}
+    checkin-rewards: ${POINTS_CHECKIN_REWARDS:5,5,5,5,5,5,20}
+    game-rewards: ${POINTS_GAME_REWARDS:1,2,3,4,5,6,8,10}
+    game-daily-limit: ${POINTS_GAME_DAILY_LIMIT:1}

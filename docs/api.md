@@ -42,7 +42,7 @@
 | GET | `/api/products/{productId}/reviews?page=&size=` | 公开 | 商品评价分页 + 平均分/评价数（只暴露昵称） |
 | POST | `/api/orders/{orderId}/items/{itemId}/review` | 登录（仅本人已完成订单） | 评价订单商品（1–5 星 + 文本），每个订单商品仅一次 |
 
-## 三、购物车、订单、支付与优惠券
+## 三、购物车、订单、支付、优惠券与积分
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -63,6 +63,10 @@
 | GET | `/api/coupons/mine` | 登录 | 我的优惠券（`UNUSED` / `LOCKED` / `USED` / `EXPIRED`，含使用时间、适用范围与叠加属性） |
 | GET | `/api/coupons/checkout?amount=` | 登录 | **兼容旧结算接口**：仅按总金额估算；全场券可用，指定分类/商品/店铺券因缺少商品明细返回不可用 |
 | POST | `/api/coupons/checkout/preview` | 登录 | 结算券试算：`{ items[{ productId, skuId?, quantity }], seckillId?, selectedUserCouponIds? }`；与下单共用同一套商品可售/SKU/秒杀活动与限购/库存校验（不满足返回与下单一致的 400/404/409 文案）；返回 `coupons[]`（每张券 `usable`/`unusableReason`/`scopeName`/`eligibleAmount`/`estimatedDiscount`/`stackable`）、`appliedCoupons[]`（逐张券名称与抵扣金额）、`selectedUserCouponIds`、`originalAmount`、`discountAmount`、`payableAmount`、`maxStackable`（3）；选中非法组合（不可叠加券与其他券同用、超过 3 张、范围/门槛不符）返回 400 |
+| GET | `/api/points/overview` | 登录（`USER` / `SELLER`；管理员 403） | 我的积分概览：`balance`、`totalEarned`、`totalSpent`、`orderPointsPerYuan`、`checkin{checkedToday, streakDays, cycleDay, todayPoints, rewards[]}`、`game{dailyLimit, playedToday, remaining, rewards[]}` |
+| GET | `/api/points/ledger?page=&size=` | 登录（`USER` / `SELLER`） | 我的积分流水分页（按时间倒序）：`id`、`changeAmount`、`balanceAfter`、`bizType`（`ORDER_REWARD`/`CHECKIN`/`GAME_SPIN`）、`description`、`createdAt` |
+| POST | `/api/points/checkin` | 登录（`USER` / `SELLER`） | 每日签到：每天 1 次，按 7 天周期发放奖励（默认 5/5/5/5/5/5/20）；重复签到返回 409「今日已签到，请明天再来」；返回 `points` 与更新后的 `overview` |
+| POST | `/api/points/game/spin` | 登录（`USER` / `SELLER`） | 每日幸运转盘：服务端从奖池随机抽奖（默认 1–10 积分范围，每日 1 次）；次数用完返回 409「今日抽奖次数已用完，请明天再来」；返回 `rewardPoints`、`rewardIndex`、`overview` |
 
 ## 四、秒杀（公开活动）
 
@@ -157,6 +161,17 @@
 - 账号与手机号互斥占用：账号不能与任何已有用户的手机号相同，手机号也不能与任何已有用户的账号相同，避免登录标识歧义；登录时先按账号查找，未命中再按手机号查找，并校验密码。
 - 注册验证码：`POST /api/auth/sms-code` 校验手机号格式为 `1[3-9]` 开头 11 位且未注册；同一手机号 60 秒内不可重复发送，验证码有效期 5 分钟，验证成功后立即从 Redis 消耗；演示环境不接短信服务商，固定返回/提示 `111111`，通过 `MOCK_SMS_CODE` 可配置（接入真实短信时替换 `SmsCodeService.sendRegisterCode` 的发送实现即可）。
 - 验证码接口与登录/注册/刷新共用按 IP 的认证限流桶；验证码错误返回 400「验证码不正确，请重新输入」，未发送或过期返回 400「验证码已失效，请重新获取」，频繁发送返回 429。
+
+### 积分规则（V16 / M19）
+
+- **账户与流水**：`points_accounts` 每用户一条（`balance/total_earned/total_spent`），`points_ledger` 只追加（`change_amount` 正为获得、负为消耗，记录 `balance_after`、`biz_type`、`biz_id`、`description`），唯一约束 `(user_id, biz_type, biz_id)` 保证幂等；所有写操作在同一事务内先 `INSERT ... ON DUPLICATE KEY UPDATE` 保证账户存在并 `SELECT ... FOR UPDATE` 锁账户行，再更新余额与插入流水，防止并发丢失更新。
+- **购物返积分（B1）**：支付成功时在支付事务内按订单实付金额 `totalAmount` 计算 `floor(totalAmount × POINTS_PER_YUAN)`（默认每 ¥1 = 1 积分，不足 1 元向下取整），秒杀订单同样按实付金额计算；`biz_type=ORDER_REWARD`，`biz_id=orderId`，重复支付/重复回调不会重复发放；订单实付为 0 时不产生流水。
+- **每日签到（C1）**：每日 0 点按 `Asia/Shanghai` 切换；每天 1 次，唯一 `(user_id, checkin_date)` 兜底；默认 7 天周期奖励 `5,5,5,5,5,5,20`（连续第 7 天 20 分，之后进入下一周期第 1 天；断签或漏签一天后从第 1 天重新计算）；`points_checkins` 保存连续天数与本次积分，`biz_type=CHECKIN`，`biz_id=yyyy-MM-dd`。
+- **每日幸运转盘（D1）**：服务端从配置奖池 `POINTS_GAME_REWARDS` 等概率抽取，默认每日 1 次（`POINTS_GAME_DAILY_LIMIT`），用账户锁 + 当日流水数 + 唯一业务键防并发超抽；`biz_type=GAME_SPIN`，`biz_id=yyyy-MM-dd-序号`。
+- **规则配置（E1）**：一期使用 `POINTS_PER_YUAN`、`POINTS_CHECKIN_REWARDS`、`POINTS_GAME_REWARDS`、`POINTS_GAME_DAILY_LIMIT` 环境变量/application.yml 配置；后台规则页与管理员调账不在本期。
+- **二期方向（用户确认两者都做，本期不实现）**：积分兑换优惠券 + 指定商品/实物奖励均纳入后续兑换模块；积分一期默认不过期，后续可加过期流水与清理任务，消耗时保证余额非负。
+- **权限与页面**：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；个人中心侧边栏不增加「我的积分」入口，仅通过顶部头像菜单进入 `/account/points`；结算页摘要展示「预计获得积分」，签到/抽奖后原地更新余额、状态与流水，不切整块骨架屏。
+- **兼容与验证**：`PaymentService` 同一事务内调用积分发放，不改变旧支付接口返回结构；新增 `PointsIntegrationTest` 3 个用例覆盖支付返分幂等、签到 7 天周期/断签/重复、转盘每日限次与并发只成功一次。
 
 ### 订单状态机
 

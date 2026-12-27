@@ -83,7 +83,18 @@
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
-## 七、Flyway 迁移（V1–V15）
+## 七、积分规则配置（V16）
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `POINTS_PER_YUAN` | `1` | 购物返积分比例：每实付 1 元获得积分数（支付成功按实付金额向下取整） |
+| `POINTS_CHECKIN_REWARDS` | `5,5,5,5,5,5,20` | 连续签到 7 天周期每日奖励，第 7 天额外奖励；断签后从第 1 天重新计算 |
+| `POINTS_GAME_REWARDS` | `1,2,3,4,5,6,8,10` | 每日幸运转盘奖池（服务端等概率抽取，也用于前端转盘扇区展示） |
+| `POINTS_GAME_DAILY_LIMIT` | `1` | 每日幸运转盘可抽奖次数 |
+
+> 对应后端 `PointsProperties`（前缀 `flashmall.points`）；积分规则一期通过环境变量/配置文件调整，后台规则管理页与积分兑换在二期。
+
+## 八、Flyway 迁移（V1–V16）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -104,3 +115,4 @@
 | V13 | 用户表新增 `phone` 字段与唯一索引（存量账号可为空，新注册账号必填手机号） |
 | V14 | 优惠券新增 `scope_type`/`scope_id`/`stackable`/`exclude_seckill`（默认 `ALL`/空/0/0，存量券保持全场不可叠加）；新增订单券快照表 `order_coupons` 并从存量单券订单回填 |
 | V15 | 将 `orders.coupon_name` 从 `VARCHAR(100)` 扩为 `VARCHAR(320)`，容纳 3 张 100 字上限优惠券拼接后的兼容摘要（逐张券名仍以 `order_coupons` 为准） |
+| V16 | 新增积分系统表：`points_accounts`（用户积分账户）、`points_ledger`（只追加积分流水，唯一 `(user_id, biz_type, biz_id)`）、`points_checkins`（每日签到，唯一 `(user_id, checkin_date)`） |
