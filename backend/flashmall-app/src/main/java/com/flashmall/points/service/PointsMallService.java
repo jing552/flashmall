@@ -25,6 +25,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -124,6 +125,7 @@ public class PointsMallService {
                             value(reward.getStock()) > 0,
                             limitReached);
                 })
+                .sorted(Comparator.comparing(PointsRewardView::limitReached))
                 .toList();
     }
 

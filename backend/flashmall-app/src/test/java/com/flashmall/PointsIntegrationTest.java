@@ -405,6 +405,12 @@ class PointsIntegrationTest extends ApiTestSupport {
         JsonNode dailyView = findById(okData(get("/api/points/rewards"), userToken, null), dailyRewardId);
         assertThat(dailyView.get("periodRedeemedCount").asInt()).isEqualTo(1);
         assertThat(dailyView.get("limitReached").asBoolean()).isTrue();
+        // 已达到当前周期兑换上限的奖励排在最后，未达上限奖励保持原有排序
+        JsonNode sortedRewards = okData(get("/api/points/rewards"), userToken, null);
+        assertThat(sortedRewards.get(0).get("id").asLong()).isEqualTo(unlimitedRewardId);
+        assertThat(sortedRewards.get(sortedRewards.size() - 1).get("id").asLong()).isEqualTo(dailyRewardId);
+        assertThat(sortedRewards.get(0).get("limitReached").asBoolean()).isFalse();
+        assertThat(sortedRewards.get(sortedRewards.size() - 1).get("limitReached").asBoolean()).isTrue();
         jdbcTemplate.update("UPDATE points_redemptions SET created_at = DATE_SUB(NOW(3), INTERVAL 1 DAY) WHERE id = ?",
                 dailyRedemptionId);
         JsonNode dailyNextDay = okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", dailyRewardId));
