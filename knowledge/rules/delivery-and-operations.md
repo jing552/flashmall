@@ -2,7 +2,7 @@
 
 ## 测试与验证
 
-- 后端：`mvn -B -ntp test`（Testcontainers 启动 MySQL/Redis/RabbitMQ；**需要 Docker Desktop 运行**）。当前基线：**41 个测试全绿**（见 `docs/progress.md` 最新验证）。
+- 后端：`mvn -B -ntp test`（Testcontainers 启动 MySQL/Redis/RabbitMQ；**需要 Docker Desktop 运行**）。当前基线：**42 个测试全绿**（见 `docs/progress.md` 最新验证）。
 - 前端：`pnpm build`（`vue-tsc -b && vite build`）必须通过；涉及 UI 交互时用本地后端 + Vite 做浏览器/接口联调，并检查 390px 窄屏无页面级横向溢出。
 - 前端 E2E 冒烟：`cd frontend; pnpm test:e2e`（Playwright + 本机 Edge `channel: 'msedge'`，无需下载浏览器；要求本地后端 18080 与 Vite 5173 运行中，测试通过 API 自建独立券与买家数据）。当前基线 **4 个用例**：管理员登录/标签/已领规则锁定、远程搜索建指定商品券、买家多券结算到订单逐张展示、试算错误展示与提交禁用。若 Vite 5173 未启动，Playwright 配置会自动执行 `pnpm dev --host 127.0.0.1`。
 - 小改动跑定向测试/相关类；跨模块、鉴权、交易、库存、数据库迁移等大改动跑全量测试。
@@ -22,7 +22,8 @@
 - **本地**：后端 `18080`、Vite `5173`、Docker MySQL `3307` / Redis `6381` / RabbitMQ `5672`；项目期间保持服务运行供试用。
 - **云端**：`http://47.115.218.199`（阿里云 4C8G），nginx 80 托管 `/var/www/flashmall` 并反代 `/api`、`/ws`、`/actuator`；后端 systemd 服务 `flashmall`，jar `/opt/flashmall/flashmall-app.jar`，环境文件 `/opt/flashmall/flashmall.env`。
 - **明确决策**：继续使用 IP + HTTP，不购买域名、不配置 HTTPS；除非用户后续明确改变要求，否则不把域名/证书作为待办。
-- 运行时功能改动完成后：验证通过 → 提交并推送 `main` → 部署云端（备份旧 jar、替换 jar 与前端 dist、重启、等健康检查 `UP`、核对 Flyway 版本与前端入口资源）→ 云端冒烟。
+- 运行时代码/数据库/前端改动完成后：验证通过 → 提交并推送 `main` → 部署云端（备份旧 jar、替换 jar 与前端 dist、重启、等健康检查 `UP`、核对 Flyway 版本与前端入口资源、等待/核对对账指标等）→ 云端冒烟。
+- **GitHub Actions CI**：`.github/workflows/ci.yml` 在 push `main`/PR/手动触发时运行 `Backend tests`（`mvn -B -ntp test`，Ubuntu + JDK 21）与 `Frontend build`（pnpm 10.3.0 + Node 22，`pnpm install --frozen-lockfile && pnpm build`）；修改后端测试/前端构建不能破坏该工作流。Playwright E2E 需本地后端/Edge，仍本地运行。
 - 纯文档/知识库改动不需要部署云端，但需要提交推送。
 - 本地部署/重启注意：旧后端进程占用 jar 时 `mvn package` 会报重命名失败，先停止 18080/5173 监听进程再打包启动。
 

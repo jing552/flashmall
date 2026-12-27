@@ -5,9 +5,9 @@
 ## 快速概览
 
 - **当前完成范围**：M1–M18 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>）。
-- **后端质量**：全量 41 个集成测试通过（M18 新增范围/叠加/多券快照用例；M18 优化新增 3 个用例覆盖长券名落库+超时释放、已领取规则锁定、多券落库失败补偿）。
-- **前端质量**：`pnpm build` 通过；Playwright（Edge 通道）4 个冒烟用例通过（后台登录与优惠券锁定、远程搜索创建指定商品券、买家多券结算到订单逐张展示、试算错误展示与禁用提交）；Edge 无头浏览器全站巡检无控制台异常、无 4xx/5xx 请求；优惠券多选试算（可叠加/不可叠加替换/逐张抵扣）与后台范围/叠加配置联调通过；多规格详情选择/加购/购物车/后台规格编辑器与规格库存弹窗联调通过；账号+手机号注册、验证码倒计时、手机号/账号登录与个人资料展示联调通过；390px 窄屏页面检查通过。
-- **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围与叠加/订单逐张券快照 → M18 优化（长券名字段加固、试算/下单校验统一、已领规则锁定、后台远程搜索、Playwright 冒烟） → 登录/注册页精简、管理员权限边界、顶部三栏导航、头像菜单徽标、商品详情活动信息、结算页地址自动保存与窄屏适配。
+- **后端质量**：全量 42 个集成测试通过（M18 新增范围/叠加/多券快照用例；M18 优化新增长券名落库+超时释放、已领取规则锁定、多券落库失败补偿；12-27 新增孤儿预留对账与后台券范围/叠加筛选断言）。
+- **前端质量**：`pnpm build` 通过；Playwright（Edge 通道）4 个冒烟用例通过（后台登录与优惠券锁定/筛选、远程搜索创建指定商品券、买家多券结算到订单逐张展示、试算错误展示与禁用提交）；Edge 无头浏览器全站巡检无控制台异常、无 4xx/5xx 请求；优惠券多选试算（可叠加/不可叠加替换/逐张抵扣）与后台范围/叠加配置联调通过；多规格详情选择/加购/购物车/后台规格编辑器与规格库存弹窗联调通过；账号+手机号注册、验证码倒计时、手机号/账号登录与个人资料展示联调通过；390px 窄屏页面检查通过；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
+- **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围与叠加/订单逐张券快照 → M18 优化（长券名字段加固、试算/下单校验统一、已领规则锁定、后台远程搜索、Playwright 冒烟） → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 登录/注册页精简、管理员权限边界、顶部三栏导航、头像菜单徽标、商品详情活动信息、结算页地址自动保存与窄屏适配。
 - **本地运行**：后端 `http://localhost:18080`、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
 
 ## 阶段索引
@@ -19,11 +19,24 @@
 | 评价、运营与后台 | M9 评价回复与运营后台、M11 通知与运营内容 |
 | 多卖家与实时互动 | M10 多卖家与实时聊天、M12 统一账号与卖家资格 |
 | 营销活动 | M14 优惠券与年终好物节、M15 限时秒杀、M18 优惠券适用范围与叠加（订单逐张券展示） |
-| 质量与工程化 | M18 优化（V15 长券名、试算/下单统一校验、规则锁定、远程搜索、Playwright 冒烟） |
+| 质量与工程化 | M18 优化（V15 长券名、试算/下单统一校验、规则锁定、远程搜索、Playwright 冒烟）；12-27 孤儿预留对账、CI、CouponService 拆分与后台筛选 |
 | 商品规格与库存 | M16 多规格 SKU（属性组合、独立价格/库存/图片、按 SKU 下单与秒杀） |
 | 账号与注册登录 | M17 账号文案统一、账号+手机号注册、模拟短信验证码、账号/手机号双登录 |
 | 体验优化与修复 | 欢迎弹窗下线、登录/注册精简、管理员边界、地址自动保存、顶部导航、头像徽标、我的订单数量提示、窄屏检查 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
+
+## 演示券数据、孤儿预留对账、CI 与后台筛选（M18 继续优化，2026-12-27）
+
+- **P1.1 云端演示优惠券（用户确认允许新增）**：保留原有 3 张活动券，新增 3 张可叠加/指定范围券（`totalQuantity` 分别 200/150/120，领取期 30 天、有效期 60 天）：
+  - id=4「满100减10 全场可叠券」：`ALL`、`stackable=true`、`excludeSeckill=false`；
+  - id=5「满80减8 图书文创可叠券（不含秒杀）」：`CATEGORY scopeId=5（图书文创）`、`stackable=true`、`excludeSeckill=true`；
+  - id=6「满120减20 咖啡文创馆可叠券」：`SHOP scopeId=5（咖啡文创馆）`、`stackable=true`、`excludeSeckill=false`。
+  云端活动券现共 6 张；例：固体水彩颜料套装 ¥159 可同单叠加 3 张（-10/-8/-20，实付 ¥121），非图书文创商品不触发 id=5。
+- **P2.5 轻量孤儿预留对账**：新增 `StaleReservationReconciler` 与 `ReconcileProperties`（前缀 `flashmall.reconcile`），`FlashmallApplication` 开启 `@EnableScheduling`；默认启动 60s 后首跑、每 5 分钟执行，超时阈值 `staleAfter=30m`、批大小 100，可用 `RECONCILE_*` 配置覆盖。仅处理无持久化订单的孤儿：`user_coupons` 中 `LOCKED + order_id IS NULL + locked_order_no` 对应订单不存在且超时 → `CouponService.releaseByOrderNo` 释放全部锁定券；`seckill_orders` 中 `RESERVED + order_id IS NULL` 且超时 → `SeckillService.releaseByOrderNo` 释放名额/配额/Redis；若提交状态仍为 `QUEUED`，标记失败「订单创建超时，请重新下单」。`OrderSubmissionTracker.CreateOrderState` 增加 `idempotencyKey/idempotencyToken` 并在提交入口提前 `initSubmission`，对账可释放关联幂等键；正常待支付/已支付订单不处理。指标 `flashmall.reconcile.runs{result}`、`flashmall.reconcile.released{type=coupon|seckill}`。
+- **P2.6 GitHub Actions CI**：新增 `.github/workflows/ci.yml`，push `main`/PR/手动触发；`backend` 作业（Ubuntu + Temurin JDK 21 + Maven 缓存）运行 `mvn -B -ntp test`（Testcontainers 使用 runner 自带 Docker）；`frontend` 作业（pnpm 10.3.0 + Node 22 + pnpm 缓存）运行 `pnpm install --frozen-lockfile` 与 `pnpm build`；Playwright E2E 仍需本地后端，暂不纳入 CI（后续可接独立测试库）。
+- **P2.7 代码结构、后台筛选与 E2E**：`CouponService` 拆出 `CouponAdminService`（后台分页/新建/编辑/启停/锁券规则校验）与 `CouponScopeSupport`（范围解析、名称解析、范围校验、已领取规则锁定校验），`AdminCouponController` 改注入 `CouponAdminService`；`CouponService` 保留领券/试算/预占/释放/核销。后台优惠券列表新增 `scopeType`、`stackable` 查询参数与前端“适用范围/叠加属性”筛选控件（无效范围返回 400「不支持的优惠券适用范围，请刷新后重试」）；Playwright 后台用例增加筛选后仅显示指定分类可叠加券与重置断言。个人中心老账号绑定/换绑手机号、登录设备/会话管理属于新功能，未纳入本次优化。
+- **验证（本地）**：后端 `mvn -B -ntp test` **42 个测试通过**（`CouponIntegrationTest` 8 个，新增 `staleUnpersistedReservationsAreReconciled` 覆盖孤儿锁券+秒杀预留释放、超时提交状态 409、幂等键释放、未过期锁券保留、未释放计数 2，另在规则锁定用例中断言后台范围/叠加筛选与非法筛选 400）；前端 `pnpm build` 通过；`pnpm test:e2e` 4 个用例通过（含后台筛选）。本地模拟云端默认配置下对账测试通过。
+- **云端部署与验证（2026-12-27）**：上传新后端 jar 与前端 dist（旧 jar 备份 `flashmall-app.jar.bak-20261227172254`）并重启；无新迁移（当前仍为 Flyway v15），systemd `active`、健康检查 `UP`，前端入口 `index-lOj9Pk7i.js`。云端冒烟：3 张新演示券创建成功且活动券共 6 张（公开字段含 `scopeName/stackable/excludeSeckill`，不泄露内部数量）；后台筛选 `scopeType=CATEGORY&stackable=true` 返回 id=5、`stackable=false` 返回 3 张旧券、非法范围返回 400；试算 200 与超库存 409 正常；首页入口/静态脚本/活动页 SPA 均 200；重启约 60s 后 `/actuator/prometheus` 出现 `flashmall_reconcile_runs_total{application="flashmall",result="success"} 1.0`，确认定时对账在云端周期执行。
 
 ## 优惠券适用范围、叠加与订单逐张展示（M18，2026-12-26）
 

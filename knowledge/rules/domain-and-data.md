@@ -48,6 +48,8 @@
 - **并发与状态**：每人每券限领 1 张；Redis Lua 原子校验库存/限领 + DB `claimed_count < total_quantity` 条件更新 + 唯一索引兜底；下单锁定 `UNUSED → LOCKED` 并绑定订单号/订单 ID；落库失败/取消/超时释放所有锁定券回 `UNUSED`；支付成功全部转 `USED`；过期展示 `EXPIRED`。
 - **订单快照与兼容**：`order_coupons` 逐张保存 `user_coupon_id/coupon_id/coupon_name/discount_amount`；订单接口返回 `coupons[]`；`orders.coupon_name`（V15 扩为 `VARCHAR(320)`）为券名顿号拼接、`user_coupon_id` 为首张券 ID、`discount_amount` 为总优惠；旧请求 `userCouponId` 与新 `userCouponIds`（≤3，合并去重）并存；旧结算接口 `GET /api/coupons/checkout?amount=` 仅全场券按总额估算。
 - **试算/下单一致性与规则锁定**：`CheckoutLineResolver` 统一校验商品在售/SKU/自有店铺/秒杀活动与限购/用户剩余配额/SKU 库存并统一秒杀价与行小计，`previewCheckout` 与 `OrderSubmissionService` 共用；优惠券一旦被领取（`claimed_count > 0`），`scopeType/scopeId/stackable/excludeSeckill` 不可再修改（400 提示新建优惠券），未领取券可自由修改。
+- **后台筛选与结构**：`CouponAdminService` 负责后台分页/新建/编辑/启停/锁定校验，`CouponScopeSupport` 负责范围解析、名称解析与请求校验；`GET /api/admin/coupons` 支持 `scopeType`（ALL/CATEGORY/PRODUCT/SHOP）与 `stackable`（true/false）筛选，非法范围返回 400「不支持的优惠券适用范围，请刷新后重试」；公开接口不返回发行/已领数字。
+- **孤儿预留对账**：`StaleReservationReconciler` 默认每 5 分钟（启动后延迟 60 秒）扫描超过 `staleAfter=30m` 且无订单的 `LOCKED` 券（`order_id IS NULL`、`locked_order_no` 查无订单）与 `RESERVED` 秒杀单（`order_id IS NULL`），按订单号释放并记录 `flashmall.reconcile.runs/released` 指标；若提交状态为 `QUEUED` 则标记失败「订单创建超时，请重新下单」并释放 `CreateOrderState` 中保存的幂等键；正常待支付订单/已支付订单不处理。配置前缀 `flashmall.reconcile`（`RECONCILE_*` 环境变量）。
 - 公开接口绝不返回发行量/已领数量；管理端才可看 `totalQuantity/claimedCount/usedCount` 与 `scopeName/stackable/excludeSeckill`。
 
 ## 限时秒杀

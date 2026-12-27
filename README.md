@@ -148,6 +148,7 @@ pnpm dev
 - [docs/progress.md](docs/progress.md)：里程碑推进、验证与当前运行状态
 - [docs/decisions.md](docs/decisions.md)：技术决策与问题复盘
 - [docs/demo-images.md](docs/demo-images.md)：演示图片说明与来源
+- [.github/workflows/ci.yml](.github/workflows/ci.yml)：GitHub Actions CI（后端测试 + 前端构建）
 - [docs/deployment-4c8g.md](docs/deployment-4c8g.md) / [docs/deployment-2c4g.md](docs/deployment-2c4g.md)：云服务器部署说明
 - [bench/README.md](bench/README.md)：压测基线与优化记录
 - [deploy/monitoring/README.md](deploy/monitoring/README.md)：Prometheus / Grafana 本地监控

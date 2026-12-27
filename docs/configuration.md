@@ -60,6 +60,11 @@
 | `ORDER_CREATE_BATCH_SIZE` | `20` | 批量消费每批消息数 |
 | `ORDER_CREATE_BATCH_TIMEOUT` | `50ms` | 批量消费等待凑批的最长时间 |
 | `ORDER_PUBLISH_CONFIRM_TIMEOUT` | `3s` | 等待 RabbitMQ publisher confirm 的超时时间 |
+| `RECONCILE_ENABLED` | `true` | 是否启用孤儿预留定时对账任务 |
+| `RECONCILE_STALE_AFTER` | `30m` | `LOCKED` 券/`RESERVED` 秒杀单无订单且超过该时长才视为孤儿释放 |
+| `RECONCILE_BATCH_SIZE` | `100` | 每轮每类最多扫描的孤儿记录数 |
+| `RECONCILE_FIXED_DELAY_MS` | `300000` | 两轮对账间隔（毫秒） |
+| `RECONCILE_INITIAL_DELAY_MS` | `60000` | 启动后首轮对账延迟（毫秒） |
 
 ## 六、缓存、限流与监控
 

@@ -30,7 +30,7 @@
 | 聊天 | `/api/chat/conversations/**`、`/api/chat/unread-count`、WS `/ws` | USER/SELLER；STOMP JWT 放在 CONNECT header；买家/卖家按会话归属隔离 |
 | 通知/内容/搜索 | `/api/notifications/**`、`GET /api/site-contents?type=`、`/api/search/hot`、`POST /api/search/records` | 通知仅本人；内容/热搜公开；热搜不返回次数 |
 | 卖家 | `/api/seller/products/**`、`/api/seller/reviews/**`、`/api/seller/chat/**`、`GET /api/seller/chat/unread-count` | 仅 SELLER；按当前卖家店铺隔离；商品支持 `skus[]` 与 `PUT .../skus/{skuId}/inventory` |
-| 平台管理 | `/api/admin/products/**`、`/api/admin/categories/**`、`/api/admin/orders/**`、`/api/admin/reviews/**`、`/api/admin/sellers/**`、`/api/admin/seller-applications/**`、`/api/admin/site-contents/**`、`/api/admin/coupons/**`、`/api/admin/seckill/activities/**`、`/api/admin/dashboard/overview` | 仅 ADMIN；含商品 SKU/库存/秒杀活动管理与看板 |
+| 平台管理 | `/api/admin/products/**`、`/api/admin/categories/**`、`/api/admin/orders/**`、`/api/admin/reviews/**`、`/api/admin/sellers/**`、`/api/admin/seller-applications/**`、`/api/admin/site-contents/**`、`/api/admin/coupons/**`、`/api/admin/seckill/activities/**`、`/api/admin/dashboard/overview` | 仅 ADMIN；优惠券分页支持 `scopeType`/`stackable` 筛选（非法范围 400）；含商品 SKU/库存/秒杀活动管理与看板 |
 | 健康/监控 | `/api/health`、`/actuator/health`、`/actuator/metrics`、`/actuator/prometheus` | 公开 |
 
 ## 3. 请求/响应通用约定
@@ -60,6 +60,7 @@
 - **库存 Redis 键**：SKU 库存 `flashmall:sku:stock:{skuId}`；秒杀名额 `flashmall:seckill:stock:{activityId}`、`flashmall:seckill:users:{activityId}`；券库存 `flashmall:coupon:stock:{couponId}` / 已领集合。键名属于内部契约，改前缀需同步清理/迁移策略与测试。
 - **数据库兜底 SQL**：SKU 扣减 `UPDATE product_skus SET stock=stock-? WHERE id=? AND enabled=1 AND stock>=?`；汇总同步 `inventory.stock = SUM(enabled SKU stock)`；秒杀配额条件更新与用户配额条件更新；券发放/锁定/释放/核销条件更新 + 唯一索引。
 - **异步下单消息**：`OrderCreateMessage` 携带订单号、用户、SKU 明细快照（productId/skuId/productName/skuName/imageUrl/unitPrice/quantity/subtotal）、金额、券快照（`couponName`/`userCouponId` 兼容汇总 + `coupons[]` 逐张明细）、秒杀信息、收货信息、幂等键；失败消费需补偿 Redis 库存并释放所有券/秒杀名额。
+- **孤儿预留对账**：`StaleReservationReconciler`（`flashmall.reconcile` 配置：`enabled`/`staleAfter=30m`/`batchSize=100`/`fixedDelayMs=300000`/`initialDelayMs=60000`）定时扫描 `user_coupons(LOCKED, order_id NULL, updated_at < cutoff)` 与 `seckill_orders(RESERVED, order_id NULL, updated_at < cutoff)`；仅当 `locked_order_no`/`order_no` 在 `orders` 查询不到时释放，并检查 Redis `CreateOrderState`（`QUEUED` 标记失败「订单创建超时，请重新下单」并释放 `idempotencyKey/idempotencyToken` 对应幂等键）；`OrderSubmissionService` 在入口提前 `initSubmission` 保存幂等键/token。指标 `flashmall.reconcile.runs{result}`、`flashmall.reconcile.released{type}`。
 - **优惠券评估契约**：`CheckoutLineResolver` 统一校验商品存在/在售、SKU 归属与启用、自有店铺禁购、秒杀活动/规格/每人限购/用户剩余配额（`SeckillService.assertUserQuota`）、SKU 当前库存与数量，并统一秒杀价与行小计；`CouponService.previewCheckout` 与 `OrderSubmissionService` 共用它，试算不预占；随后 `CouponService` 用 `OrderItemContext(productId, categoryId, shopId, amount)` 计算每张券 `eligibleAmount` 与 `estimatedDiscount=min(discountAmount, eligibleAmount)`（秒杀单按秒杀价；`excludeSeckill` 券在秒杀单不可用）；各券独立门槛、不扣其他券；多券按用户券 ID 升序依次受剩余商品金额封顶；`stackable=false` 不可与其他券同用，可叠加券最多 3 张；V14 增加 `order_coupons` 存储逐张抵扣，V15 将 `orders.coupon_name` 扩为 320 兼容 3 个长券名；已领取券（`claimed_count > 0`）锁定范围/叠加/排除秒杀字段。
 - **缓存键与失效**：商品缓存通过全局版本键一次性失效；SKU 结构/价格/状态/上下架改动必须 bump 版本；库存变化只更新 Redis 供读取时合并；缓存反序列化兼容旧格式（缺 `skus` 视为未命中）。
 - **幂等与并发**：`Idempotency-Key` Redis 状态机；取消/支付等状态迁移用条件 SQL 抢占；MQ 消费者按批并发但每单事务独立；重复消息/重复支付/重复取消幂等。

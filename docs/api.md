@@ -134,7 +134,7 @@
 | GET / POST | `/api/admin/site-contents` | 运营内容分页 / 新建 |
 | GET / PUT / DELETE | `/api/admin/site-contents/{id}` | 内容详情 / 编辑 / 删除 |
 | PATCH | `/api/admin/site-contents/{id}/status` | 启用 / 停用内容 |
-| GET / POST | `/api/admin/coupons` | 优惠券分页（状态/关键字，返回 `scopeType/scopeId/scopeName/stackable/excludeSeckill`）/ 新建优惠券（支持全场 `ALL`、指定分类 `CATEGORY`、指定商品 `PRODUCT`、指定店铺 `SHOP` 单范围 + `scopeId`，`stackable` 可叠加开关、`excludeSeckill` 排除秒杀） |
+| GET / POST | `/api/admin/coupons` | 优惠券分页（状态/关键字/`scopeType=ALL\|CATEGORY\|PRODUCT\|SHOP`/`stackable=true\|false` 筛选，返回 `scopeType/scopeId/scopeName/stackable/excludeSeckill`）/ 新建优惠券（支持全场 `ALL`、指定分类 `CATEGORY`、指定商品 `PRODUCT`、指定店铺 `SHOP` 单范围 + `scopeId`，`stackable` 可叠加开关、`excludeSeckill` 排除秒杀） |
 | PUT | `/api/admin/coupons/{id}` | 编辑优惠券（发行数量不可小于已领数量；已被领取的券锁定 `scopeType/scopeId/stackable/excludeSeckill`，尝试修改返回 400 并提示新建优惠券；更新后重置库存缓存） |
 | PATCH | `/api/admin/coupons/{id}/status` | 启用 / 停用优惠券 |
 | GET / POST | `/api/admin/seckill/activities` | 秒杀活动分页（状态/关键字）/ 新建活动（绑定 `productId` 与 `skuId`，省略 `skuId` 时取首个启用规格） |
@@ -183,7 +183,8 @@
 - 消费者默认 8 并发、批量拉取（batch-size=20，最长等待 50ms）后逐条事务落库、写入订单明细（含规格快照）、扣减数据库 SKU 库存、同步商品汇总库存并清理已购 SKU 对应的购物车行（秒杀订单不清空购物车）。
 - 防超卖兜底：`UPDATE product_skus SET stock = stock - ? WHERE id = ? AND enabled = 1 AND stock >= ?`，任一失败整单回滚；落库/消费失败补偿 Redis 预扣、释放优惠券与秒杀名额、释放幂等键。
 - 取消/超时取消通过状态条件更新抢占唯一取消权，事务内回补 MySQL SKU 库存并同步商品汇总库存，after-commit 回补 Redis SKU 库存；重复取消/重复消息幂等。
-- 下单幂等：`Idempotency-Key`（≤64 位字母/数字/下划线/连字符）；Redis 状态机记录处理中/完成/失败，失败后可重试。
+- 下单幂等：`Idempotency-Key`（≤64 位字母/数字/下划线/连字符）；Redis 状态机记录处理中/完成/失败；提交状态额外保存 `idempotencyKey/idempotencyToken`，孤儿对账标记失败时可释放幂等键；失败后可重试。
+- **孤儿预留对账（`StaleReservationReconciler`）**：`@EnableScheduling` 定时任务默认启动 60 秒后首跑、之后每 5 分钟扫描一次；`orders.coupon_name` 等正常异常路径由业务补偿，任务仅兜底进程崩溃等导致的无订单遗留：`user_coupons.status=LOCKED` 且 `order_id IS NULL`、`locked_order_no` 对应订单不存在且 `updated_at` 超过 `stale-after`（默认 30m）时按订单号释放全部券；`seckill_orders.status=RESERVED` 且 `order_id IS NULL` 同条件释放名额与 Redis；若关联提交状态仍为 `QUEUED`，标记失败为「订单创建超时，请重新下单」并释放对应幂等键；有持久化订单的锁定券/秒杀单不处理（交支付/取消/超时链路）；指标 `flashmall.reconcile.runs{result}` 与 `flashmall.reconcile.released{type=coupon|seckill}`。
 
 ### 优惠券规则（M14 基础 + M18 范围与叠加）
 
@@ -210,4 +211,4 @@
 
 - **读缓存**：商品详情/列表/分类使用 Caffeine L1 + Redis L2 两级 Cache-Aside；全局版本键一次性失效，跨实例 200ms 本地版本感知；缓存不存库存（实时合并 Redis 库存计数）；支持 TTL 抖动、空值短缓存、JVM 分段锁防击穿、Redis 异常降级数据库。
 - **限流**：认证接口按客户端 IP、下单接口按登录用户使用 Redis 滑动窗口（ZSET + Lua），默认 60 次/分钟；超限返回 429（`code=42900`）与 `Retry-After`；Redis 异常 fail-open。
-- **可观测性**：暴露 HTTP/JVM/Redis/RabbitMQ 指标及自定义 `flashmall.cache.requests`、`flashmall.stock.reserve`、`flashmall.orders.submitted`、`flashmall.orders.created`、`flashmall.ratelimit.rejected` 等指标。
+- **可观测性**：暴露 HTTP/JVM/Redis/RabbitMQ 指标及自定义 `flashmall.cache.requests`、`flashmall.stock.reserve`、`flashmall.orders.submitted`、`flashmall.orders.created`、`flashmall.ratelimit.rejected`、`flashmall.reconcile.runs`、`flashmall.reconcile.released` 等指标。

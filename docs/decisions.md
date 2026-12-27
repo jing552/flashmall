@@ -552,6 +552,14 @@
 - **P2 Playwright 冒烟**：前端新增 `@playwright/test`（复用本机 Edge `channel: 'msedge'`，无需下载浏览器）、`playwright.config.ts` 与 `e2e/` 4 个用例：管理员 UI 登录并检查优惠券标签与已领取规则锁定、后台远程搜索商品创建指定商品券并设置可叠加/排除秒杀、买家结算页多券叠加/独占替换/提交订单/订单详情与列表逐张展示、试算接口返回校验错误时展示原因并禁用提交。测试通过 API 自建独立券与买家数据，前置条件为本地后端 18080 与 Vite 5173 运行中。
 - **验证与部署**：后端全量 `mvn -B -ntp test` **41 个测试通过**；前端 `pnpm build` 通过；本地 `pnpm test:e2e` **4 个用例通过**；本地 Flyway V15 成功（`orders.coupon_name` 为 `varchar(320)`）。2026-12-26 18:39 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261226183855`）：Flyway V15 执行成功、健康 `UP`、新入口 `index-CeBOJuLG.js`；云端冒烟确认试算库存校验与已领取规则锁定文案生效、历史带券订单逐张券快照正常、静态资源与 SPA 路由 200（详见 [progress.md](progress.md)）。
 
+## 2026-12-27：M18 继续优化（演示券、孤儿预留对账、CI、CouponService 拆分与后台筛选）
+
+- **P1.1 云端演示券（用户明确允许新增）**：保留原有 3 张不可叠加全场券，新增 id=4「满100减10 全场可叠券」、id=5「满80减8 图书文创可叠券（不含秒杀）」（`CATEGORY scopeId=5`、`excludeSeckill=true`）、id=6「满120减20 咖啡文创馆可叠券」（`SHOP scopeId=5`），均为 `stackable=true`；云端活动券共 6 张，可在活动页/领券中心/后台直接体现适用范围、可叠加与排除秒杀能力。
+- **P2.5 孤儿预留对账（选 A 轻量定时对账，不引入 Outbox）**：新增 `StaleReservationReconciler`、`ReconcileProperties` 与 `@EnableScheduling`；默认每 5 分钟扫描超过 30 分钟且无持久化订单的 `LOCKED` 用户券（`order_id IS NULL`、`locked_order_no` 查无订单）和 `RESERVED` 秒杀单（`order_id IS NULL`），分别调用现有 `CouponService.releaseByOrderNo` / `SeckillService.releaseByOrderNo` 释放；若 Redis 提交状态仍为 `QUEUED` 则标记失败「订单创建超时，请重新下单」；`CreateOrderState` 增加 `idempotencyKey/idempotencyToken` 并提前 `initSubmission`，以便对账释放幂等键。只处理孤儿不碰正常待支付订单；指标 `flashmall.reconcile.runs` / `released`。配置项 `RECONCILE_ENABLED / STALE_AFTER / BATCH_SIZE / FIXED_DELAY_MS / INITIAL_DELAY_MS`。
+- **P2.6 CI**：新增 `.github/workflows/ci.yml`，push `main` / PR / 手动触发；`Backend tests` 用 Ubuntu + Temurin JDK 21 + Maven 缓存运行 `mvn -B -ntp test`，`Frontend build` 用 pnpm 10.3.0 + Node 22 运行冻结锁文件安装与 `pnpm build`。Playwright E2E 依赖本地后端与浏览器，暂不纳入 CI，保留本地 `pnpm test:e2e` 4 用例。
+- **P2.7 结构与后台筛选**：`CouponService` 拆出 `CouponAdminService`（后台 CRUD/启停/已领取规则校验）与 `CouponScopeSupport`（范围解析/名称解析/请求与锁定校验），`AdminCouponController` 改注入 `CouponAdminService`；`GET /api/admin/coupons` 新增 `scopeType`、`stackable` 筛选并在 `AdminCouponsView` 增加“适用范围/叠加属性”下拉与重置，Playwright 断言筛选与重置；老账号绑定/换绑手机号、登录设备/会话管理属于新功能，本次明确不纳入。
+- **验证与部署**：本地后端全量 `mvn -B -ntp test` **42 个测试通过**（`CouponIntegrationTest` 8 个，新增孤儿券/秒杀对账、幂等键释放、未过期不释放与后台筛选断言）；前端 `pnpm build` 通过；`pnpm test:e2e` 4 个用例通过。2026-12-27 17:23 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227172254`）：无新迁移（Flyway v15），健康 `UP`，入口 `index-lOj9Pk7i.js`；冒烟确认 6 张活动券、后台筛选/非法范围 400、试算与库存校验、静态资源/SPA 200；启动约 60s 后 Prometheus 出现 `flashmall_reconcile_runs_total{result="success"} 1.0`（对账任务周期执行）。
+
 ## 里程碑
 
 | 阶段 | 内容 | 状态 |
@@ -576,3 +584,4 @@
 | M17 账号与手机号注册登录 | 「账号」文案统一、账号+手机号注册、Redis 验证码与演示固定码 111111、账号或手机号登录、账号与手机号互斥校验 | 完成（已部署云端并验证） |
 | M18 优惠券范围与叠加 | 单适用范围（全场/分类/商品/店铺）、排除秒杀、可叠加开关与最多 3 张、平行门槛与封顶、多券试算/锁定/核销/释放、订单逐张券快照与展示 | 完成（已部署云端并验证） |
 | M18 优化包 | V15 扩宽 `orders.coupon_name` 至 320、`CheckoutLineResolver` 统一试算/下单校验、已领券规则锁定、后台商品/店铺远程搜索、结算组件拆分、Playwright 4 条冒烟用例 | 完成（已部署云端并验证） |
+| M18 继续优化 | 云端新增 3 张可叠加/指定范围演示券、孤儿预留定时对账与指标、GitHub Actions CI、`CouponService` 拆分管理/范围组件、后台优惠券范围/叠加筛选与 E2E 断言 | 完成（已部署云端并验证） |

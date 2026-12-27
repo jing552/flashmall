@@ -65,12 +65,13 @@ ssh -i 'C:\Users\19342\.ssh\id_ed25519' -o BatchMode=yes root@47.115.218.199 $sc
 
 1. `GET /api/health` → `UP`；Systemd `active`；新入口 asset 与前端 `index.html` 一致且 `GET /assets/index-*.js` 200。
 2. 关键接口冒烟（用 Node `fetch`/`Invoke-RestMethod`/`execute` 的 fetch 均可）：
-   - 公开商品总数/重点商品规格数据没丢（如 37 商品、机械键盘 4 SKU；除非本次需求有意改变）。
+   - 公开商品总数/重点商品规格数据没丢（当前 43 商品、机械键盘 4 SKU；除非本次需求有意改变）。
    - 本次功能相关 API：正常路径、错误提示、权限。
    - 旧账号/旧订单/旧购物车兼容抽样。
    - 前端 SPA 路由 `GET /register` 等返回 200（nginx history fallback）。
 3. 记录云端证据（Flyway 版本、入口 asset、备份名、测试结果）到 `docs/progress.md` / `docs/decisions.md` / 知识库快照。
-4. 本地服务如被停掉，重新启动并确认本地 18080/5173 可用。
+4. 若包含孤儿预留对账或演示券改动：启动约 60s 后检查云端 `/actuator/prometheus` 出现 `flashmall_reconcile_runs_total{result="success"}`（证明对账任务已执行），并核对 `/api/coupons` 活动券数量/字段（公开接口不泄露发行与已领数量）。
+5. 本地服务如被停掉，重新启动并确认本地 18080/5173 可用。
 
 ## 已知事项
 
