@@ -567,7 +567,7 @@
 - **赚取规则**：`awardOrderPaid` 在 `PaymentService` 支付事务内执行，按订单实付 `totalAmount × POINTS_PER_YUAN` 向下取整（默认 1 元=1 分，秒杀单按实付计），`biz_id=orderId` 保证重复支付/回调幂等；0 元实付不发分。签到按 `Asia/Shanghai` 自然日，默认奖励 `[5,5,5,5,5,5,20]` 循环，断签/漏签重置为第 1 天；转盘默认奖池 `[1,2,3,4,5,6,8,10]`、每日 1 次，服务端 `ThreadLocalRandom` 抽取并返回 `rewardIndex` 供前端轮盘对齐。
 - **接口与权限**：`PointsController` 提供 `GET /api/points/overview`、`GET /api/points/ledger`、`POST /api/points/checkin`、`POST /api/points/game/spin`；`SecurityConfig` 仅允许 `USER/SELLER` 访问 `/api/points/**`（管理员 403）。重复签到/抽奖次数用完返回 409 自然中文提示。
 - **前端**：新增 `src/api/points.ts`、`types` 积分类型、`PointsView.vue`；路由 `/account/points`（`requiresBuyer`）；仅 `StoreLayout` 头像菜单添加「我的积分」，`AccountView` 侧边栏不添加；签到/抽奖操作原地更新，流水静默刷新，避免闪屏；`CheckoutView` 调用 overview 取 `orderPointsPerYuan` 展示「预计获得积分」（基于实付 `payableAmount` 实时计算）。
-- **验证与部署**：后端全量 `mvn -B -ntp test` **45 个测试通过**（新增 `PointsIntegrationTest` 3 用例：返分/幂等/403、签到周期与重复、转盘限次与并发）；`pnpm build` 通过；`pnpm test:e2e` **6 个用例通过**（新增积分页端到端流程）。云端部署与验证结果见 [progress.md](progress.md)（部署后补充）。
+- **验证与部署**：后端全量 `mvn -B -ntp test` **45 个测试通过**（新增 `PointsIntegrationTest` 3 用例：返分/幂等/403、签到周期与重复、转盘限次与并发）；`pnpm build` 通过；`pnpm test:e2e` **6 个用例通过**（新增积分页端到端流程）。2026-12-27 18:07 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227180741`）：Flyway V16 执行成功（当前 v16），健康 `UP`，入口 `index-zEwq0gFI.js`；云端冒烟确认管理员 403、`buyer_demo` 签到 +5、转盘 +5、余额/累计/流水一致，静态资源与 `/account/points` 路由 200，43 商品与 6 活动券不变（详见 [progress.md](progress.md)）。
 
 ## 2026-12-27：领券中心领取优惠券原地更新（修复闪屏/滚动跳动）
 
@@ -601,4 +601,4 @@
 | M18 优化包 | V15 扩宽 `orders.coupon_name` 至 320、`CheckoutLineResolver` 统一试算/下单校验、已领券规则锁定、后台商品/店铺远程搜索、结算组件拆分、Playwright 4 条冒烟用例 | 完成（已部署云端并验证） |
 | M18 继续优化 | 云端新增 3 张可叠加/指定范围演示券、孤儿预留定时对账与指标、GitHub Actions CI、`CouponService` 拆分管理/范围组件、后台优惠券范围/叠加筛选与 E2E 断言 | 完成（已部署云端并验证） |
 | 体验修复 | 领券中心领取优惠券原地更新状态（不切骨架屏、不重拉列表、不跳滚动），Playwright 回归用例 1 条 | 完成（已部署云端并验证） |
-| M19 积分系统一期 | V16 积分账户/流水/签到表、支付实付返积分（1元=1分）、7 日签到（5×6+20）、每日幸运转盘（1–10分/每日1次）、积分页（仅头像菜单入口）、结算页预计积分；二期确认优惠券+商品兑换 | 进行中（部署待完成） |
+| M19 积分系统一期 | V16 积分账户/流水/签到表、支付实付返积分（1元=1分）、7 日签到（5×6+20）、每日幸运转盘（1–10分/每日1次）、积分页（仅头像菜单入口）、结算页预计积分；二期确认优惠券+商品兑换 | 完成（已部署云端并验证） |

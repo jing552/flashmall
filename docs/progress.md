@@ -34,7 +34,7 @@
 - **接口**：`GET /api/points/overview`（余额、累计获得/使用、返分比例、签到状态/周期/奖励列表、转盘剩余次数/奖池）、`GET /api/points/ledger?page=&size=`、`POST /api/points/checkin`、`POST /api/points/game/spin`。
 - **前端**：新增 `/account/points` 页面（`PointsView.vue`）：积分概览三卡片、7 天签到条、CSS 幸运转盘（服务端结果落点旋转）、积分流水分页；签到/抽奖成功后原地更新余额、状态与流水，不切整块骨架屏、不跳滚动；失败静默刷新并提示。按用户要求**个人中心侧边栏不增加「我的积分」入口**，仅在顶部头像下拉菜单增加「我的积分」入口；结算页订单摘要新增「预计获得积分」（按实付金额 × 返分比例向下取整，随优惠券实时变化）。
 - **验证（本地）**：后端 `mvn -B -ntp test` **45 个测试通过**（新增 `PointsIntegrationTest` 3 个用例：实付 124.50 元购物返 124 分 + 重复支付不重复发放 + 管理员 403；签到 7 天周期/第 7 天 20 分/跨周期重置/断签/重复签到 409；转盘奖池校验、每日限次 409、4 线程并发仅 1 次成功）；前端 `pnpm build` 通过；`pnpm test:e2e` **6 个用例通过**（新增 `points.spec.ts`：头像菜单进入积分页且个人中心侧边栏无入口、签到 +5、转盘抽奖原地更新流水、不出现整块加载骨架、结算页预计积分与商品金额一致）。
-- **云端部署与验证**：待部署（部署后补充 Flyway V16、入口资源与云端积分接口冒烟结果）。
+- **云端部署与验证（2026-12-27）**：上传新后端 jar 与前端 dist（旧 jar 备份 `flashmall-app.jar.bak-20261227180741`）并重启；Flyway V16 于 18:07:47 执行成功（`16 - create points system`，当前版本 v16），systemd `active`、健康检查 `UP`，前端入口 `index-zEwq0gFI.js`（PointsView 分包 `PointsView-BMIDV6Lm.js`、样式 `PointsView-BQbYx-TN.css`）。云端冒烟：管理员 `GET /api/points/overview` 返回 403「无权限执行该操作」；`buyer_demo` 初始余额 0 → 签到 +5 分（重复签到 409「今日已签到，请明天再来」）→ 幸运转盘 +5 分（奖池/次数校验通过）→ overview 余额 10、累计获得 10、连续签到 1 天、转盘今日剩余 0；积分流水 2 条（幸运转盘、每日签到，含 `balanceAfter` 5/10）；入口脚本、PointsView JS/CSS 与 `/account/points` SPA 路由均 200；云端 43 个在售商品与 6 张活动券保持不变。
 
 ## 领券中心领取优惠券闪动修复（2026-12-27）
 
