@@ -201,6 +201,7 @@ class UserCenterIntegrationTest extends ApiTestSupport {
         assertThat(record.get("categoryName").asText()).startsWith("收藏测试-");
         assertThat(record.get("price").decimalValue()).isEqualByComparingTo("66.00");
         assertThat(record.get("stock").asInt()).isEqualTo(5);
+        assertThat(record.get("salesCount").asInt()).isGreaterThanOrEqualTo(0);
         assertThat(record.get("onSale").asBoolean()).isTrue();
         assertThat(record.hasNonNull("createdAt")).isTrue();
 

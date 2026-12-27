@@ -27,6 +27,17 @@ test('商品详情店铺入口进入独立店铺主页并展示该店铺在售�
   await expect(page.locator('.shop-products-head')).toContainText('件在售商品')
   const productCard = page.locator('.product-card', { hasText: scenario.product.name })
   await expect(productCard).toBeVisible({ timeout: 15_000 })
+  const tierLabel = productCard.locator('.stock-label')
+  await expect(tierLabel).not.toHaveText('有货')
+  await expect(tierLabel).toHaveText(/^(新品|已售 [1-9]\d*0\+)$/)
+
+  await page.goto('/sales-ranking')
+  await expect(page.locator('.ranking-stock').first()).toBeVisible({ timeout: 15_000 })
+  const rankingLabels = await page.locator('.ranking-stock').allTextContents()
+  expect(rankingLabels.length).toBeGreaterThan(0)
+  expect(
+    rankingLabels.every((label) => /^(新品|已售 [1-9]\d*0\+|暂时缺货)$/.test(label.trim())),
+  ).toBe(true)
 
   const filtered = await api<{ total: number; records: Array<{ shopId: number }> }>(
     'GET',

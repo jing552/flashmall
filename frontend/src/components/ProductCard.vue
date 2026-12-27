@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../api/http'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
-import { formatMoney } from '../utils/format'
+import { formatMoney, salesTierLabel } from '../utils/format'
 import type { Product } from '../types'
 import ProductImage from './ProductImage.vue'
 
@@ -64,7 +64,7 @@ async function quickAdd() {
       <div class="product-meta">
         <span class="product-cat">{{ product.categoryName || '未分类' }}</span>
         <span class="stock-label" :class="{ soldout: product.stock <= 0 }">
-          {{ product.stock > 0 ? '有货' : '暂时缺货' }}
+          {{ product.stock > 0 ? salesTierLabel(product.salesCount) : '暂时缺货' }}
         </span>
       </div>
       <h3 class="product-name">{{ product.name }}</h3>

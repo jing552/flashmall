@@ -6,7 +6,7 @@ import { getErrorMessage } from '../../api/http'
 import { listFavoritesApi, removeFavoriteApi } from '../../api/user'
 import ProductImage from '../../components/ProductImage.vue'
 import { useCartStore } from '../../stores/cart'
-import { formatDateTime, formatMoney } from '../../utils/format'
+import { formatDateTime, formatMoney, salesTierLabel } from '../../utils/format'
 import type { FavoriteView } from '../../types'
 
 const PAGE_SIZE = 6
@@ -151,7 +151,7 @@ async function handleAddToCart(item: FavoriteView) {
               <span class="favorite-price">{{ formatMoney(item.price) }}</span>
               <span v-if="!item.onSale" class="off-text">已下架</span>
               <span v-else-if="item.stock <= 0" class="off-text">暂时缺货</span>
-              <span v-else class="stock-text">有货</span>
+              <span v-else class="stock-text">{{ salesTierLabel(item.salesCount) }}</span>
             </div>
             <span class="favorite-time">收藏于 {{ formatDateTime(item.createdAt) }}</span>
 

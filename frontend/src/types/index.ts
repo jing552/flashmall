@@ -227,6 +227,7 @@ export interface FavoriteView {
   imageUrl?: string
   price: number
   stock: number
+  salesCount: number
   onSale: boolean
   createdAt?: string
 }

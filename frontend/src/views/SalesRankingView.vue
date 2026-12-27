@@ -7,7 +7,7 @@ import { ApiError, getErrorMessage } from '../api/http'
 import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
-import { formatMoney } from '../utils/format'
+import { formatMoney, salesTierLabel } from '../utils/format'
 import type { Product } from '../types'
 
 const RANKING_SIZE = 10
@@ -135,7 +135,7 @@ async function quickAdd(product: Product) {
         <div class="ranking-price-col">
           <div class="ranking-price">{{ formatMoney(product.price) }}</div>
           <span class="ranking-stock" :class="{ soldout: product.stock <= 0 }">
-            {{ product.stock > 0 ? '有货' : '暂时缺货' }}
+            {{ product.stock > 0 ? salesTierLabel(product.salesCount) : '暂时缺货' }}
           </span>
         </div>
 

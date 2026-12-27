@@ -74,6 +74,7 @@ public class FavoriteService {
                     product.getImageUrl() == null ? "" : product.getImageUrl(),
                     product.getPrice(),
                     stocks.getOrDefault(product.getId(), 0),
+                    product.getSalesCount() == null ? 0 : product.getSalesCount(),
                     ProductStatus.ON_SALE.name().equals(product.getStatus()),
                     favorite.getCreatedAt()));
         }

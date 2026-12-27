@@ -45,6 +45,14 @@ export function formatMoney(value: number | string | null | undefined): string {
   return `¥${(Number.isFinite(amount) ? amount : 0).toFixed(2)}`
 }
 
+/** 商品卡片销量档位：每 10 件一档（10+、20+…），0 销量显示「新品」。 */
+export function salesTierLabel(salesCount?: number | null): string {
+  const sales = Number(salesCount ?? 0)
+  if (!Number.isFinite(sales) || sales <= 0) return '新品'
+  const tier = Math.max(10, Math.floor(sales / 10) * 10)
+  return `已售 ${tier}+`
+}
+
 export function formatDateTime(value?: string | null): string {
   if (!value) return '—'
   return value.replace('T', ' ').slice(0, 19)
