@@ -31,7 +31,7 @@
 
 - **需求**：用户要求将当前周期已达兑换上限的积分兑换商品排在积分兑换列表最后，方便优先看到仍可兑换的奖励。
 - **实现**：仅调整后端 `PointsMallService.rewards` 排序：组装奖励视图后按 `limitReached` 稳定排序（`Comparator.comparing(PointsRewardView::limitReached)`，未达上限在前、已达上限在后，同组保持原 `sortOrder`/`id` 顺序）；前端兑换成功后重新加载奖励列表即可自动将被限次奖励排到末尾；无数据库迁移、无前端代码改动。
-- **验证与部署**：`PointsIntegrationTest` 增加排序断言（7 个用例通过）；本地与云端仅更新后端 jar（见部署记录，待补充）。
+- **验证与部署**：`PointsIntegrationTest` 增加排序断言（7 个用例通过，此前全量 50 测试通过）。2026-12-27 22:43 仅更新后端 jar 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227224317`）：无新迁移（Flyway 当前 v18）、systemd `active`、健康 `UP`、前端入口保持 `index-BCcUvpiH.js`。云端冒烟：当天已兑换过奖励 id=1 的买家 `m20_fix_20264146` 调用 `GET /api/points/rewards` 返回 10 个奖励，id=1 的 `limitReached=true` 且排在最后，其余 id=2..10（未达周期上限）保持原有 `sortOrder` 顺序在前。
 
 ## 云端新增演示商品与积分兑换奖励（2026-12-27）
 

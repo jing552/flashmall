@@ -584,7 +584,7 @@
 
 - **需求**：当前周期已达到兑换上限（`limitReached=true`）的积分兑换奖励排在列表最后。
 - **实现**：`PointsMallService.rewards` 在内存中对奖励视图按 `limitReached` 做稳定排序（`false` 在前、`true` 在后；同组保持数据库 `sort_order`/`id` 顺序），无需修改接口响应结构、数据库或前端组件；兑换/重载后已达上限的奖励自动移到末尾，周期重置后恢复原位。
-- **验证与部署**：`PointsIntegrationTest` 新增排序断言（7 个用例通过），此前全量 50 测试通过；仅后端 jar 变更（云端部署与冒烟见 `docs/progress.md`）。
+- **验证与部署**：`PointsIntegrationTest` 新增排序断言（7 个用例通过），此前全量 50 测试通过；2026-12-27 22:43 仅更新后端 jar 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227224317`），无新迁移（Flyway v18）、健康 `UP`、入口保持 `index-BCcUvpiH.js`；云端冒烟：已兑奖励 id=1 的买家 `m20_fix_20264146` 的奖励列表共 10 个，其余 9 个未达上限奖励在前，`limitReached=true` 的 id=1 自动排在最后（详见 `docs/progress.md`）。
 
 ## 2026-12-27：积分兑换同款优惠券支持多张与每日/每周限次（缺陷修复）
 
