@@ -31,6 +31,7 @@ let requestSeq = 0
 
 const typeMeta: Record<string, { label: string; icon: string; tone: string }> = {
   ORDER_PAID: { label: '订单支付', icon: '💳', tone: 'orange' },
+  SELLER_ORDER_PAID: { label: '新订单', icon: '🛒', tone: 'orange' },
   ORDER_SHIPPED: { label: '订单发货', icon: '🚚', tone: 'blue' },
   ORDER_CANCELLED: { label: '订单取消', icon: '🚫', tone: 'gray' },
   ORDER_COMPLETED: { label: '订单完成', icon: '✅', tone: 'green' },

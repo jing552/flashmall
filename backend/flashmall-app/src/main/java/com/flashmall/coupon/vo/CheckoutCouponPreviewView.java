@@ -10,5 +10,6 @@ public record CheckoutCouponPreviewView(
         BigDecimal originalAmount,
         BigDecimal discountAmount,
         BigDecimal payableAmount,
-        int maxStackable) {
+        int maxStackable,
+        List<CheckoutShopCouponGroupView> shopGroups) {
 }

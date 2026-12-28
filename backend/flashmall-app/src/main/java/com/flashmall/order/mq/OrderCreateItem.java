@@ -10,5 +10,7 @@ public record OrderCreateItem(
         String imageUrl,
         BigDecimal unitPrice,
         int quantity,
-        BigDecimal subtotal) {
+        BigDecimal subtotal,
+        Long shopId,
+        String shopName) {
 }

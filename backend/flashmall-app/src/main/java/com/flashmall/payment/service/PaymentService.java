@@ -8,9 +8,11 @@ import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.config.OrderProperties;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
+import com.flashmall.order.entity.OrderSubOrder;
 import com.flashmall.order.enums.OrderStatus;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.mapper.OrderSubOrderMapper;
 import com.flashmall.order.service.OrderCancellationService;
 import com.flashmall.order.service.OrderQueryService;
 import com.flashmall.payment.entity.Payment;
@@ -19,6 +21,8 @@ import com.flashmall.payment.vo.PaymentView;
 import com.flashmall.points.service.PointsService;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.service.ProductCacheService;
+import com.flashmall.shop.entity.Shop;
+import com.flashmall.shop.mapper.ShopMapper;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -38,31 +42,37 @@ public class PaymentService {
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final OrderSubOrderMapper orderSubOrderMapper;
     private final PaymentMapper paymentMapper;
     private final OrderQueryService orderQueryService;
     private final OrderCancellationService orderCancellationService;
     private final OrderProperties orderProperties;
     private final ProductMapper productMapper;
     private final ProductCacheService productCacheService;
+    private final ShopMapper shopMapper;
     private final NotificationService notificationService;
     private final CouponService couponService;
     private final PointsService pointsService;
     private final TransactionTemplate transactionTemplate;
 
-    public PaymentService(OrderMapper orderMapper, OrderItemMapper orderItemMapper, PaymentMapper paymentMapper,
+    public PaymentService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
+                          OrderSubOrderMapper orderSubOrderMapper, PaymentMapper paymentMapper,
                           OrderQueryService orderQueryService, OrderCancellationService orderCancellationService,
                           OrderProperties orderProperties, ProductMapper productMapper,
-                          ProductCacheService productCacheService, NotificationService notificationService,
+                          ProductCacheService productCacheService, ShopMapper shopMapper,
+                          NotificationService notificationService,
                           CouponService couponService, PointsService pointsService,
                           PlatformTransactionManager transactionManager) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
+        this.orderSubOrderMapper = orderSubOrderMapper;
         this.paymentMapper = paymentMapper;
         this.orderQueryService = orderQueryService;
         this.orderCancellationService = orderCancellationService;
         this.orderProperties = orderProperties;
         this.productMapper = productMapper;
         this.productCacheService = productCacheService;
+        this.shopMapper = shopMapper;
         this.notificationService = notificationService;
         this.couponService = couponService;
         this.pointsService = pointsService;
@@ -106,6 +116,12 @@ public class PaymentService {
             payment.setCreatedAt(now);
             payment.setUpdatedAt(now);
             paymentMapper.insert(payment);
+            orderSubOrderMapper.update(null, Wrappers.<OrderSubOrder>lambdaUpdate()
+                    .eq(OrderSubOrder::getOrderId, orderId)
+                    .eq(OrderSubOrder::getStatus, OrderStatus.PENDING_PAYMENT.name())
+                    .set(OrderSubOrder::getStatus, OrderStatus.PAID.name())
+                    .set(OrderSubOrder::getPaidAt, now)
+                    .set(OrderSubOrder::getUpdatedAt, now));
             couponService.markUsedByOrder(orderId, now);
             pointsService.awardOrderPaid(userId, order);
             List<OrderItem> items = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
@@ -115,6 +131,7 @@ public class PaymentService {
             }
             bumpProductCacheAfterCommit();
             notificationService.notifyOrderPaid(userId, orderId, order.getOrderNo());
+            notifySellersAfterPaid(order);
             return PaymentView.from(payment);
         }
 
@@ -146,6 +163,18 @@ public class PaymentService {
             });
         } else {
             productCacheService.bumpProductVersion();
+        }
+    }
+
+    private void notifySellersAfterPaid(Order order) {
+        List<OrderSubOrder> subOrders = orderSubOrderMapper.selectList(Wrappers.<OrderSubOrder>lambdaQuery()
+                .eq(OrderSubOrder::getOrderId, order.getId()));
+        for (OrderSubOrder subOrder : subOrders) {
+            Shop shop = shopMapper.selectById(subOrder.getShopId());
+            if (shop != null && shop.getSellerUserId() != null) {
+                notificationService.notifySellerOrderPaid(shop.getSellerUserId(), subOrder.getShopName(),
+                        order.getOrderNo(), subOrder.getId());
+            }
         }
     }
 

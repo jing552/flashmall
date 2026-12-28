@@ -15,6 +15,8 @@ import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.support.ApiTestSupport;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -79,9 +81,10 @@ class TradeApiIntegrationTest extends ApiTestSupport {
     @Test
     void tradeLifecycleAndReviewFlowWorks() throws Exception {
         String adminToken = adminToken();
+        String sellerToken = loginToken("seller", "seller123");
         long categoryId = createCategory(adminToken, "数码");
-        long keyboardId = createPublishedProduct(adminToken, categoryId, "机械键盘", "100.00", 10);
-        long mouseId = createPublishedProduct(adminToken, categoryId, "无线鼠标", "50.00", 5);
+        long keyboardId = createSellerPublishedProduct(sellerToken, categoryId, "机械键盘", "100.00", 10);
+        long mouseId = createSellerPublishedProduct(sellerToken, categoryId, "无线鼠标", "50.00", 5);
         JsonNode keyboardBeforePay = okData(get("/api/products/" + keyboardId), null, null);
         assertThat(keyboardBeforePay.get("salesCount").asInt()).isZero();
 
@@ -159,6 +162,16 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         assertThat(firstItem.get("subtotal").decimalValue()).isEqualByComparingTo("200.00");
         assertThat(firstItem.get("reviewed").asBoolean()).isFalse();
         assertThat(order.get("items").get(1).get("productName").asText()).isEqualTo("无线鼠标");
+        assertThat(order.get("subOrders")).hasSize(1);
+        JsonNode initialSubOrder = order.get("subOrders").get(0);
+        long subOrderId = initialSubOrder.get("id").asLong();
+        assertThat(initialSubOrder.get("status").asText()).isEqualTo("PENDING_PAYMENT");
+        assertThat(initialSubOrder.get("originalAmount").decimalValue()).isEqualByComparingTo("250.00");
+        assertThat(initialSubOrder.get("totalAmount").decimalValue()).isEqualByComparingTo("250.00");
+        assertThat(initialSubOrder.get("items")).hasSize(2);
+        assertThat(firstItem.get("subOrderId").asLong()).isEqualTo(subOrderId);
+        assertThat(firstItem.get("subOrderStatus").asText()).isEqualTo("PENDING_PAYMENT");
+        assertThat(firstItem.get("shopName").asText()).isNotBlank();
         assertThat(okData(get("/api/orders/active-count"), userToken, null).get("count").asLong()).isEqualTo(1);
 
         assertThat(stockOf(keyboardId)).isEqualTo(8);
@@ -169,8 +182,10 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         expectError(post("/api/orders/" + orderId + "/cancel"), otherToken, 404, 40400, "订单不存在");
         expectError(post("/api/orders/" + orderId + "/pay"), otherToken, 404, 40400, "订单不存在");
         expectError(get("/api/admin/orders/" + orderId), userToken, 403, 40300, "无权限执行该操作");
-        expectError(post("/api/admin/orders/" + orderId + "/ship"), adminToken, 409, 40900, "仅已支付订单可发货");
-        expectError(post("/api/orders/" + orderId + "/confirm"), userToken, 409, 40900, "仅已发货订单可确认收货");
+        expectError(post("/api/admin/orders/" + orderId + "/ship"), adminToken, 403, 40300,
+                "商城订单由卖家负责发货，管理员仅管理积分兑换奖品发货");
+        expectError(post("/api/orders/" + orderId + "/sub-orders/" + subOrderId + "/confirm"), userToken,
+                409, 40900, "仅已发货商品可确认收货");
         expectError(post("/api/orders/" + orderId + "/items/" + keyboardItemId + "/review"), userToken,
                 409, 40900, "仅已完成订单可评价", Map.of("rating", 5, "content", "还不能评价"));
 
@@ -195,6 +210,8 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         JsonNode paidDetail = okData(get("/api/orders/" + orderId), userToken, null);
         assertThat(paidDetail.get("status").asText()).isEqualTo("PAID");
         assertThat(paidDetail.get("paidAt").isNull()).isFalse();
+        assertThat(paidDetail.get("subOrders").get(0).get("status").asText()).isEqualTo("PAID");
+        assertThat(paidDetail.get("subOrders").get(0).get("paidAt").isNull()).isFalse();
         assertThat(stockOf(keyboardId)).isEqualTo(8);
         expectError(post("/api/orders/" + orderId + "/cancel"), userToken, 409, 40900, "当前订单状态不可取消");
 
@@ -210,18 +227,27 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         assertThat(okData(get("/api/admin/orders/" + orderId), adminToken, null).get("orderNo").asText())
                 .isEqualTo(orderNo);
 
-        JsonNode shipped = okData(post("/api/admin/orders/" + orderId + "/ship"), adminToken, null);
+        expectError(post("/api/admin/orders/" + orderId + "/ship"), adminToken, 403, 40300,
+                "商城订单由卖家负责发货，管理员仅管理积分兑换奖品发货");
+        JsonNode shipped = okData(post("/api/seller/orders/" + subOrderId + "/ship"), sellerToken, null);
         assertThat(shipped.get("status").asText()).isEqualTo("SHIPPED");
         assertThat(shipped.get("shippedAt").isNull()).isFalse();
-        assertThat(okData(post("/api/admin/orders/" + orderId + "/ship"), adminToken, null)
+        assertThat(shipped.get("receiverPhone").asText()).isEqualTo("13800138000");
+        assertThat(okData(post("/api/seller/orders/" + subOrderId + "/ship"), sellerToken, null)
                 .get("status").asText()).isEqualTo("SHIPPED");
+        JsonNode shippedOrder = okData(get("/api/orders/" + orderId), userToken, null);
+        assertThat(shippedOrder.get("status").asText()).isEqualTo("SHIPPED");
+        assertThat(shippedOrder.get("shippedAt").isNull()).isFalse();
+        assertThat(shippedOrder.get("subOrders").get(0).get("status").asText()).isEqualTo("SHIPPED");
 
-        JsonNode completed = okData(post("/api/orders/" + orderId + "/confirm"), userToken, null);
+        JsonNode completed = okData(post("/api/orders/" + orderId + "/sub-orders/" + subOrderId + "/confirm"),
+                userToken, null);
         assertThat(completed.get("status").asText()).isEqualTo("COMPLETED");
         assertThat(completed.get("completedAt").isNull()).isFalse();
+        assertThat(completed.get("subOrders").get(0).get("status").asText()).isEqualTo("COMPLETED");
         assertThat(okData(get("/api/orders/active-count"), userToken, null).get("count").asLong()).isZero();
-        assertThat(okData(post("/api/orders/" + orderId + "/confirm"), userToken, null)
-                .get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(okData(post("/api/orders/" + orderId + "/sub-orders/" + subOrderId + "/confirm"),
+                userToken, null).get("status").asText()).isEqualTo("COMPLETED");
 
         expectError(post("/api/orders/" + orderId + "/items/" + keyboardItemId + "/review"), otherToken,
                 404, 40400, "订单不存在", Map.of("rating", 5, "content", "不是我的订单"));
@@ -290,17 +316,21 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         JsonNode order = createOrderAndAwait(userToken, orderBody(List.of(cartItem(productId, 2))));
         long orderId = order.get("id").asLong();
         long itemId = order.get("items").get(0).get("id").asLong();
+        long subOrderId = order.get("subOrders").get(0).get("id").asLong();
         assertThat(stockOf(productId)).isEqualTo(3);
 
         expectError(post("/api/orders/" + orderId + "/items/" + itemId + "/review"), userToken,
                 400, 40000, "评分需在 1-5 之间", Map.of("rating", 0, "content", "参数错误"));
         expectError(post("/api/orders/" + orderId + "/cancel"), otherToken, 404, 40400, "订单不存在");
-        expectError(post("/api/orders/" + orderId + "/confirm"), userToken, 409, 40900, "仅已发货订单可确认收货");
+        expectError(post("/api/orders/" + orderId + "/sub-orders/" + subOrderId + "/confirm"), userToken,
+                409, 40900, "仅已发货商品可确认收货");
 
         JsonNode cancelled = okData(post("/api/orders/" + orderId + "/cancel"), userToken, null);
         assertThat(cancelled.get("status").asText()).isEqualTo("CANCELLED");
         assertThat(cancelled.get("cancelReason").asText()).isEqualTo("用户取消");
         assertThat(cancelled.get("cancelledAt").isNull()).isFalse();
+        assertThat(cancelled.get("subOrders").get(0).get("status").asText()).isEqualTo("CANCELLED");
+        assertThat(cancelled.get("subOrders").get(0).get("cancelledAt").isNull()).isFalse();
         assertThat(stockOf(productId)).isEqualTo(5);
 
         JsonNode cancelledAgain = okData(post("/api/orders/" + orderId + "/cancel"), userToken, null);
@@ -309,8 +339,10 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         assertThat(stockOf(productId)).isEqualTo(5);
 
         expectError(post("/api/orders/" + orderId + "/pay"), userToken, 409, 40900, "订单已取消，无法支付");
-        expectError(post("/api/admin/orders/" + orderId + "/ship"), adminToken, 409, 40900, "仅已支付订单可发货");
-        expectError(post("/api/orders/" + orderId + "/confirm"), userToken, 409, 40900, "仅已发货订单可确认收货");
+        expectError(post("/api/admin/orders/" + orderId + "/ship"), adminToken, 403, 40300,
+                "商城订单由卖家负责发货，管理员仅管理积分兑换奖品发货");
+        expectError(post("/api/orders/" + orderId + "/sub-orders/" + subOrderId + "/confirm"), userToken,
+                409, 40900, "仅已发货商品可确认收货");
         expectError(post("/api/orders/" + orderId + "/items/" + itemId + "/review"), userToken,
                 409, 40900, "仅已完成订单可评价", Map.of("rating", 5, "content", "取消订单不可评价"));
         assertThat(stockOf(productId)).isEqualTo(5);
@@ -484,7 +516,7 @@ class TradeApiIntegrationTest extends ApiTestSupport {
     }
 
     @Test
-    void sellerOrderReadOnlyPanelShowsOwnShopOrdersAndStats() throws Exception {
+    void sellersShipOwnSubOrdersAndBuyerConfirmsPerShop() throws Exception {
         String adminToken = adminToken();
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         long categoryId = createCategory(adminToken, "卖家订单分类-" + suffix);
@@ -505,26 +537,36 @@ class TradeApiIntegrationTest extends ApiTestSupport {
                 "其他店铺订单商品-" + suffix, "50.00", 10);
 
         String buyerToken = loginToken(registerUser(), "pass1234");
+        String otherBuyerToken = loginToken(registerUser(), "pass1234");
         JsonNode order = createOrderAndAwait(buyerToken,
                 orderBody(List.of(cartItem(ownProductId, 2), cartItem(otherProductId, 1))));
         long orderId = order.get("id").asLong();
         String orderNo = order.get("orderNo").asText();
+        assertThat(order.get("subOrders")).hasSize(2);
+        assertThat(order.get("subOrders").get(0).get("totalAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(order.get("subOrders").get(1).get("totalAmount").decimalValue()).isEqualByComparingTo("50.00");
         okData(post("/api/orders/" + orderId + "/pay"), buyerToken, null);
 
         JsonNode page = okData(get("/api/seller/orders?page=1&size=10"), seller1Token, null);
         assertThat(page.get("total").asLong()).isEqualTo(1);
         JsonNode record = page.get("records").get(0);
-        assertThat(record.get("id").asLong()).isEqualTo(orderId);
+        long seller1SubOrderId = record.get("id").asLong();
+        String seller1SubOrderNo = record.get("subOrderNo").asText();
+        assertThat(seller1SubOrderNo).startsWith(orderNo);
+        assertThat(record.get("orderId").asLong()).isEqualTo(orderId);
         assertThat(record.get("orderNo").asText()).isEqualTo(orderNo);
         assertThat(record.get("status").asText()).isEqualTo("PAID");
+        assertThat(record.get("originalAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(record.get("discountAmount").decimalValue()).isEqualByComparingTo("0.00");
         assertThat(record.get("ownAmount").decimalValue()).isEqualByComparingTo("60.00");
         assertThat(record.get("ownQuantity").asInt()).isEqualTo(2);
+        assertThat(record.get("receiverName").asText()).isEqualTo("张三");
+        assertThat(record.get("receiverPhone").asText()).isEqualTo("13800138000");
+        assertThat(record.get("receiverAddress").asText()).isEqualTo("上海市浦东新区测试路 1 号");
         assertThat(record.get("items")).hasSize(1);
         assertThat(record.get("items").get(0).get("productName").asText())
                 .isEqualTo("本店订单商品-" + suffix);
         assertThat(record.get("items").get(0).get("quantity").asInt()).isEqualTo(2);
-        assertThat(record.has("receiverPhone")).isFalse();
-        assertThat(record.has("receiverAddress")).isFalse();
         assertThat(record.get("items").toString()).doesNotContain("其他店铺订单商品-" + suffix);
 
         JsonNode stats = okData(get("/api/seller/orders/stats"), seller1Token, null);
@@ -543,19 +585,26 @@ class TradeApiIntegrationTest extends ApiTestSupport {
                 .get("total").asLong()).isEqualTo(1);
         assertThat(okData(get("/api/seller/orders?keyword=" + orderNo), seller1Token, null)
                 .get("total").asLong()).isEqualTo(1);
+        assertThat(okData(get("/api/seller/orders?keyword=" + seller1SubOrderNo), seller1Token, null)
+                .get("total").asLong()).isEqualTo(1);
+        assertThat(okData(get("/api/seller/orders?keyword=其他店铺订单商品-" + suffix), seller1Token, null)
+                .get("total").asLong()).isZero();
         assertThat(okData(get("/api/seller/orders?keyword=不存在商品-" + suffix), seller1Token, null)
                 .get("total").asLong()).isZero();
+        expectError(get("/api/seller/orders?status=UNKNOWN"), seller1Token, 400, 40000, "不支持的订单状态: UNKNOWN");
 
         JsonNode otherPage = okData(get("/api/seller/orders?page=1&size=10"), seller2Token, null);
         assertThat(otherPage.get("total").asLong()).isEqualTo(1);
         JsonNode otherRecord = otherPage.get("records").get(0);
+        long seller2SubOrderId = otherRecord.get("id").asLong();
+        assertThat(otherRecord.get("orderId").asLong()).isEqualTo(orderId);
         assertThat(otherRecord.get("ownAmount").decimalValue()).isEqualByComparingTo("50.00");
         assertThat(otherRecord.get("ownQuantity").asInt()).isEqualTo(1);
         assertThat(otherRecord.get("items")).hasSize(1);
         assertThat(otherRecord.get("items").get(0).get("productName").asText())
                 .isEqualTo("其他店铺订单商品-" + suffix);
         assertThat(otherRecord.get("items").toString()).doesNotContain("本店订单商品-" + suffix);
-        assertThat(otherRecord.has("receiverPhone")).isFalse();
+        assertThat(otherRecord.get("receiverPhone").asText()).isEqualTo("13800138000");
         JsonNode otherStats = okData(get("/api/seller/orders/stats"), seller2Token, null);
         assertThat(otherStats.get("totalOrders").asLong()).isEqualTo(1);
         assertThat(otherStats.get("pendingShipmentOrders").asLong()).isEqualTo(1);
@@ -571,16 +620,262 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         assertThat(noOrderStats.get("totalSalesAmount").decimalValue()).isEqualByComparingTo("0.00");
         expectError(get("/api/seller/orders"), buyerToken, 403, 40300, "无权限执行该操作");
         expectError(get("/api/seller/orders"), adminToken, 403, 40300, "无权限执行该操作");
+        expectError(post("/api/seller/orders/" + seller1SubOrderId + "/ship"), buyerToken, 403, 40300,
+                "无权限执行该操作");
+        expectError(post("/api/admin/orders/" + orderId + "/ship"), adminToken, 403, 40300,
+                "商城订单由卖家负责发货，管理员仅管理积分兑换奖品发货");
 
-        okData(post("/api/admin/orders/" + orderId + "/ship"), adminToken, null);
-        JsonNode shippedPage = okData(get("/api/seller/orders?status=SHIPPED"), seller1Token, null);
-        assertThat(shippedPage.get("total").asLong()).isEqualTo(1);
-        assertThat(shippedPage.get("records").get(0).get("status").asText()).isEqualTo("SHIPPED");
-        assertThat(shippedPage.get("records").get(0).get("shippedAt").isNull()).isFalse();
+        JsonNode adminDetail = okData(get("/api/admin/orders/" + orderId), adminToken, null);
+        assertThat(adminDetail.get("subOrders")).hasSize(2);
+        assertThat(adminDetail.get("subOrders").get(0).get("shopName").asText()).isEqualTo(seller1Shop);
+
+        JsonNode paidBuyerOrder = okData(get("/api/orders/" + orderId), buyerToken, null);
+        assertThat(paidBuyerOrder.get("status").asText()).isEqualTo("PAID");
+        assertThat(paidBuyerOrder.get("subOrders").get(0).get("status").asText()).isEqualTo("PAID");
+        assertThat(paidBuyerOrder.get("subOrders").get(1).get("status").asText()).isEqualTo("PAID");
+
+        expectError(post("/api/seller/orders/" + seller1SubOrderId + "/ship"), seller2Token,
+                404, 40400, "发货单不存在");
+        expectError(post("/api/orders/" + orderId + "/sub-orders/" + seller1SubOrderId + "/confirm"),
+                buyerToken, 409, 40900, "仅已发货商品可确认收货");
+        expectError(post("/api/orders/" + orderId + "/sub-orders/" + seller1SubOrderId + "/confirm"),
+                otherBuyerToken, 404, 40400, "订单不存在");
+
+        JsonNode shippedSub = okData(post("/api/seller/orders/" + seller1SubOrderId + "/ship"),
+                seller1Token, null);
+        assertThat(shippedSub.get("status").asText()).isEqualTo("SHIPPED");
+        assertThat(shippedSub.get("shippedAt").isNull()).isFalse();
+        assertThat(shippedSub.get("receiverAddress").asText()).isEqualTo("上海市浦东新区测试路 1 号");
+        assertThat(okData(post("/api/seller/orders/" + seller1SubOrderId + "/ship"), seller1Token, null)
+                .get("status").asText()).isEqualTo("SHIPPED");
+
+        JsonNode partiallyShipped = okData(get("/api/orders/" + orderId), buyerToken, null);
+        assertThat(partiallyShipped.get("status").asText()).isEqualTo("PAID");
+        assertThat(partiallyShipped.get("subOrders").get(0).get("status").asText()).isEqualTo("SHIPPED");
+        assertThat(partiallyShipped.get("subOrders").get(1).get("status").asText()).isEqualTo("PAID");
+
+        JsonNode seller1ShippedPage = okData(get("/api/seller/orders?status=SHIPPED"), seller1Token, null);
+        assertThat(seller1ShippedPage.get("total").asLong()).isEqualTo(1);
+        assertThat(seller1ShippedPage.get("records").get(0).get("status").asText()).isEqualTo("SHIPPED");
         JsonNode statsAfterShip = okData(get("/api/seller/orders/stats"), seller1Token, null);
         assertThat(statsAfterShip.get("pendingShipmentOrders").asLong()).isZero();
         assertThat(statsAfterShip.get("shippedOrders").asLong()).isEqualTo(1);
         assertThat(statsAfterShip.get("totalSalesAmount").decimalValue()).isEqualByComparingTo("60.00");
+
+        JsonNode confirmedFirst = okData(
+                post("/api/orders/" + orderId + "/sub-orders/" + seller1SubOrderId + "/confirm"),
+                buyerToken, null);
+        assertThat(confirmedFirst.get("status").asText()).isEqualTo("PAID");
+        assertThat(confirmedFirst.get("subOrders").get(0).get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(confirmedFirst.get("subOrders").get(0).get("receivedAt").isNull()).isFalse();
+        assertThat(confirmedFirst.get("subOrders").get(1).get("status").asText()).isEqualTo("PAID");
+        assertThat(okData(post("/api/orders/" + orderId + "/sub-orders/" + seller1SubOrderId + "/confirm"),
+                buyerToken, null).get("status").asText()).isEqualTo("PAID");
+        JsonNode seller1CompletedPage = okData(get("/api/seller/orders?status=COMPLETED"), seller1Token, null);
+        assertThat(seller1CompletedPage.get("total").asLong()).isEqualTo(1);
+        assertThat(seller1CompletedPage.get("records").get(0).get("completedAt").isNull()).isFalse();
+        assertThat(seller1CompletedPage.get("records").get(0).get("shippedAt").isNull()).isFalse();
+        JsonNode statsAfterConfirm = okData(get("/api/seller/orders/stats"), seller1Token, null);
+        assertThat(statsAfterConfirm.get("shippedOrders").asLong()).isZero();
+        assertThat(statsAfterConfirm.get("completedOrders").asLong()).isEqualTo(1);
+        assertThat(statsAfterConfirm.get("totalSalesAmount").decimalValue()).isEqualByComparingTo("60.00");
+
+        JsonNode confirmedOrder = okData(get("/api/orders/" + orderId), buyerToken, null);
+        long ownItemId = confirmedOrder.get("subOrders").get(0).get("items").get(0).get("id").asLong();
+        assertThat(confirmedOrder.get("subOrders").get(0).get("items").get(0).get("subOrderStatus").asText())
+                .isEqualTo("COMPLETED");
+        okData(post("/api/orders/" + orderId + "/items/" + ownItemId + "/review"), buyerToken,
+                Map.of("rating", 5, "content", "先收到的包裹可以独立评价"));
+        long otherItemId = confirmedOrder.get("subOrders").get(1).get("items").get(0).get("id").asLong();
+        expectError(post("/api/orders/" + orderId + "/items/" + otherItemId + "/review"), buyerToken,
+                409, 40900, "仅已完成订单可评价", Map.of("rating", 5, "content", "还没收到不能评价"));
+
+        JsonNode shippedSecond = okData(post("/api/seller/orders/" + seller2SubOrderId + "/ship"),
+                seller2Token, null);
+        assertThat(shippedSecond.get("status").asText()).isEqualTo("SHIPPED");
+        JsonNode allShippedOrder = okData(get("/api/orders/" + orderId), buyerToken, null);
+        assertThat(allShippedOrder.get("status").asText()).isEqualTo("SHIPPED");
+        assertThat(allShippedOrder.get("shippedAt").isNull()).isFalse();
+        assertThat(allShippedOrder.hasNonNull("completedAt")).isFalse();
+        assertThat(allShippedOrder.get("subOrders").get(0).get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(allShippedOrder.get("subOrders").get(1).get("status").asText()).isEqualTo("SHIPPED");
+
+        JsonNode completed = okData(
+                post("/api/orders/" + orderId + "/sub-orders/" + seller2SubOrderId + "/confirm"),
+                buyerToken, null);
+        assertThat(completed.get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(completed.get("completedAt").isNull()).isFalse();
+        assertThat(completed.get("subOrders").get(0).get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(completed.get("subOrders").get(1).get("status").asText()).isEqualTo("COMPLETED");
+        okData(post("/api/orders/" + orderId + "/items/" + otherItemId + "/review"), buyerToken,
+                Map.of("rating", 4, "content", "第二个包裹也收到了"));
+        JsonNode otherCompletedPage = okData(get("/api/seller/orders?status=COMPLETED"), seller2Token, null);
+        assertThat(otherCompletedPage.get("total").asLong()).isEqualTo(1);
+        JsonNode otherStatsFinal = okData(get("/api/seller/orders/stats"), seller2Token, null);
+        assertThat(otherStatsFinal.get("completedOrders").asLong()).isEqualTo(1);
+        assertThat(otherStatsFinal.get("pendingShipmentOrders").asLong()).isZero();
+        assertThat(otherStatsFinal.get("totalSalesAmount").decimalValue()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void multiShopCouponsAreSelectedPerShopAndAppliedToSubOrders() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        long categoryId = createCategory(adminToken, "分店券分类-" + suffix);
+        String seller1Username = "split_s1_" + suffix;
+        okData(post("/api/admin/sellers"), adminToken, sellerBody(seller1Username, "分店券店铺一-" + suffix));
+        String seller1Token = loginToken(seller1Username, "pass1234");
+        long product1 = createSellerPublishedProduct(seller1Token, categoryId, "分店券商品一-" + suffix, "30.00", 10);
+        long shop1Id = okData(get("/api/products/" + product1), null, null).get("shopId").asLong();
+        String seller2Username = "split_s2_" + suffix;
+        okData(post("/api/admin/sellers"), adminToken, sellerBody(seller2Username, "分店券店铺二-" + suffix));
+        String seller2Token = loginToken(seller2Username, "pass1234");
+        long product2 = createSellerPublishedProduct(seller2Token, categoryId, "分店券商品二-" + suffix, "50.00", 10);
+        long shop2Id = okData(get("/api/products/" + product2), null, null).get("shopId").asLong();
+
+        String buyerToken = loginToken(registerUser(), "pass1234");
+        DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        Map<String, Object> coupon1 = new LinkedHashMap<>();
+        coupon1.put("name", "店铺一满减券-" + suffix);
+        coupon1.put("thresholdAmount", new BigDecimal("0.00"));
+        coupon1.put("discountAmount", new BigDecimal("10.00"));
+        coupon1.put("totalQuantity", 10);
+        coupon1.put("claimStart", now.minusHours(1).format(formatter));
+        coupon1.put("claimEnd", now.plusDays(2).format(formatter));
+        coupon1.put("validStart", now.minusHours(1).format(formatter));
+        coupon1.put("validEnd", now.plusDays(3).format(formatter));
+        coupon1.put("description", "分店选券测试券一");
+        coupon1.put("scopeType", "ALL");
+        coupon1.put("stackable", true);
+        coupon1.put("excludeSeckill", false);
+        long couponId1 = okData(post("/api/admin/coupons"), adminToken, coupon1).get("id").asLong();
+        long userCoupon1 = okData(post("/api/coupons/" + couponId1 + "/claim"), buyerToken, null)
+                .get("id").asLong();
+        Map<String, Object> coupon2 = new LinkedHashMap<>(coupon1);
+        coupon2.put("name", "店铺二满减券-" + suffix);
+        coupon2.put("discountAmount", new BigDecimal("5.00"));
+        long couponId2 = okData(post("/api/admin/coupons"), adminToken, coupon2).get("id").asLong();
+        long userCoupon2 = okData(post("/api/coupons/" + couponId2 + "/claim"), buyerToken, null)
+                .get("id").asLong();
+        Map<String, Object> shopCoupon = new LinkedHashMap<>(coupon1);
+        shopCoupon.put("name", "仅限店铺一券-" + suffix);
+        shopCoupon.put("discountAmount", new BigDecimal("3.00"));
+        shopCoupon.put("scopeType", "SHOP");
+        shopCoupon.put("scopeId", shop1Id);
+        long shopCouponId = okData(post("/api/admin/coupons"), adminToken, shopCoupon).get("id").asLong();
+        long userShopCoupon = okData(post("/api/coupons/" + shopCouponId + "/claim"), buyerToken, null)
+                .get("id").asLong();
+
+        List<Map<String, Object>> items = List.of(cartItem(product1, 2), cartItem(product2, 1));
+        List<Map<String, Object>> shopSelections = List.of(
+                Map.of("shopId", shop1Id, "userCouponIds", List.of(userCoupon1)),
+                Map.of("shopId", shop2Id, "userCouponIds", List.of(userCoupon2)));
+        Map<String, Object> previewRequest = new LinkedHashMap<>();
+        previewRequest.put("items", items);
+        previewRequest.put("shopCoupons", shopSelections);
+        JsonNode preview = okData(post("/api/coupons/checkout/preview"), buyerToken, previewRequest);
+        assertThat(preview.get("originalAmount").decimalValue()).isEqualByComparingTo("110.00");
+        assertThat(preview.get("discountAmount").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(preview.get("payableAmount").decimalValue()).isEqualByComparingTo("95.00");
+        assertThat(preview.get("shopGroups")).hasSize(2);
+        JsonNode group1 = findShopGroup(preview.get("shopGroups"), shop1Id);
+        JsonNode group2 = findShopGroup(preview.get("shopGroups"), shop2Id);
+        assertThat(group1.get("originalAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(group1.get("discountAmount").decimalValue()).isEqualByComparingTo("10.00");
+        assertThat(group1.get("payableAmount").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(group2.get("originalAmount").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(group2.get("discountAmount").decimalValue()).isEqualByComparingTo("5.00");
+        assertThat(group2.get("payableAmount").decimalValue()).isEqualByComparingTo("45.00");
+        assertThat(findCheckoutCoupon(group2.get("coupons"), userCoupon2)).isNotNull();
+        assertThat(group2.get("coupons").toString()).doesNotContain("仅限店铺一券-" + suffix);
+
+        Map<String, Object> crossShopPreview = new LinkedHashMap<>();
+        crossShopPreview.put("items", items);
+        crossShopPreview.put("shopCoupons", List.of(
+                Map.of("shopId", shop1Id, "userCouponIds", List.of(userCoupon1)),
+                Map.of("shopId", shop2Id, "userCouponIds", List.of(userCoupon1))));
+        expectError(post("/api/coupons/checkout/preview"), buyerToken, 400, 40000,
+                "同一张优惠券不能同时用于多个店铺订单，请重新选择", crossShopPreview);
+        Map<String, Object> legacyPreview = new LinkedHashMap<>();
+        legacyPreview.put("items", items);
+        legacyPreview.put("selectedUserCouponIds", List.of(userCoupon1));
+        expectError(post("/api/coupons/checkout/preview"), buyerToken, 400, 40000,
+                "多店铺订单请按店铺分别选择优惠券", legacyPreview);
+        Map<String, Object> wrongShopPreview = new LinkedHashMap<>();
+        wrongShopPreview.put("items", items);
+        wrongShopPreview.put("shopCoupons", List.of(
+                Map.of("shopId", shop2Id, "userCouponIds", List.of(userShopCoupon))));
+        expectError(post("/api/coupons/checkout/preview"), buyerToken, 400, 40000,
+                "所选优惠券不适用于当前订单商品，请重新选择", wrongShopPreview);
+
+        Map<String, Object> duplicateOrderBody = orderBody(items);
+        duplicateOrderBody.put("shopCoupons", List.of(
+                Map.of("shopId", shop1Id, "userCouponIds", List.of(userCoupon1)),
+                Map.of("shopId", shop2Id, "userCouponIds", List.of(userCoupon1))));
+        expectError(post("/api/orders").header("Idempotency-Key", "per-shop-dup-" + UUID.randomUUID()),
+                buyerToken, 400, 40000, "同一张优惠券不能同时用于多个店铺订单，请重新选择",
+                duplicateOrderBody);
+
+        Map<String, Object> body = orderBody(items);
+        body.put("shopCoupons", shopSelections);
+        JsonNode order = createOrderAndAwait(buyerToken, body);
+        long orderId = order.get("id").asLong();
+        assertThat(order.get("originalAmount").decimalValue()).isEqualByComparingTo("110.00");
+        assertThat(order.get("discountAmount").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("95.00");
+        assertThat(order.get("subOrders")).hasSize(2);
+        JsonNode sub1 = findSubOrderByShop(order.get("subOrders"), shop1Id);
+        JsonNode sub2 = findSubOrderByShop(order.get("subOrders"), shop2Id);
+        assertThat(sub1.get("originalAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(sub1.get("discountAmount").decimalValue()).isEqualByComparingTo("10.00");
+        assertThat(sub1.get("totalAmount").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(sub2.get("originalAmount").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(sub2.get("discountAmount").decimalValue()).isEqualByComparingTo("5.00");
+        assertThat(sub2.get("totalAmount").decimalValue()).isEqualByComparingTo("45.00");
+
+        okData(post("/api/orders/" + orderId + "/pay"), buyerToken, null);
+        JsonNode seller1Order = okData(get("/api/seller/orders?page=1&size=10"), seller1Token, null)
+                .get("records").get(0);
+        assertThat(seller1Order.get("originalAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(seller1Order.get("discountAmount").decimalValue()).isEqualByComparingTo("10.00");
+        assertThat(seller1Order.get("ownAmount").decimalValue()).isEqualByComparingTo("50.00");
+        JsonNode seller2Order = okData(get("/api/seller/orders?page=1&size=10"), seller2Token, null)
+                .get("records").get(0);
+        assertThat(seller2Order.get("originalAmount").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(seller2Order.get("discountAmount").decimalValue()).isEqualByComparingTo("5.00");
+        assertThat(seller2Order.get("ownAmount").decimalValue()).isEqualByComparingTo("45.00");
+        assertThat(okData(get("/api/seller/orders/stats"), seller1Token, null)
+                .get("totalSalesAmount").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(okData(get("/api/seller/orders/stats"), seller2Token, null)
+                .get("totalSalesAmount").decimalValue()).isEqualByComparingTo("45.00");
+    }
+
+    private JsonNode findShopGroup(JsonNode groups, long shopId) {
+        for (JsonNode group : groups) {
+            if (group.get("shopId").asLong() == shopId) {
+                return group;
+            }
+        }
+        throw new AssertionError("Shop coupon group not found: " + shopId);
+    }
+
+    private JsonNode findSubOrderByShop(JsonNode subOrders, long shopId) {
+        for (JsonNode subOrder : subOrders) {
+            if (subOrder.get("shopId").asLong() == shopId) {
+                return subOrder;
+            }
+        }
+        throw new AssertionError("Sub order not found for shop: " + shopId);
+    }
+
+    private JsonNode findCheckoutCoupon(JsonNode coupons, long userCouponId) {
+        for (JsonNode coupon : coupons) {
+            if (coupon.get("userCouponId").asLong() == userCouponId) {
+                return coupon;
+            }
+        }
+        return null;
     }
 
     private long createSellerPublishedProduct(String sellerToken, long categoryId, String name,

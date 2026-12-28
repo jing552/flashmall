@@ -9,9 +9,11 @@ import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
+import com.flashmall.order.entity.OrderSubOrder;
 import com.flashmall.order.enums.OrderStatus;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.mapper.OrderSubOrderMapper;
 import com.flashmall.product.entity.Product;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.service.ProductService;
@@ -43,6 +45,7 @@ public class ReviewService {
     private final ReviewMapper reviewMapper;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final OrderSubOrderMapper orderSubOrderMapper;
     private final UserMapper userMapper;
     private final ProductMapper productMapper;
     private final ProductService productService;
@@ -50,11 +53,13 @@ public class ReviewService {
     private final NotificationService notificationService;
 
     public ReviewService(ReviewMapper reviewMapper, OrderMapper orderMapper, OrderItemMapper orderItemMapper,
+                         OrderSubOrderMapper orderSubOrderMapper,
                          UserMapper userMapper, ProductMapper productMapper, ProductService productService,
                          ShopMapper shopMapper, NotificationService notificationService) {
         this.reviewMapper = reviewMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
+        this.orderSubOrderMapper = orderSubOrderMapper;
         this.userMapper = userMapper;
         this.productMapper = productMapper;
         this.productService = productService;
@@ -68,10 +73,18 @@ public class ReviewService {
         if (order == null || !order.getUserId().equals(userId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "订单不存在");
         }
-        if (!OrderStatus.COMPLETED.name().equals(order.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFLICT, "仅已完成订单可评价");
-        }
         OrderItem item = orderItemMapper.selectById(itemId);
+        boolean orderCompleted = OrderStatus.COMPLETED.name().equals(order.getStatus());
+        if (!orderCompleted) {
+            OrderSubOrder subOrder = item == null || item.getSubOrderId() == null
+                    ? null
+                    : orderSubOrderMapper.selectById(item.getSubOrderId());
+            boolean subOrderCompleted = item != null && item.getOrderId().equals(orderId)
+                    && subOrder != null && OrderStatus.COMPLETED.name().equals(subOrder.getStatus());
+            if (!subOrderCompleted) {
+                throw new BusinessException(ErrorCode.CONFLICT, "仅已完成订单可评价");
+            }
+        }
         if (item == null || !item.getOrderId().equals(orderId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "订单商品不存在");
         }

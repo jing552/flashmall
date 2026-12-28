@@ -52,19 +52,19 @@
 | POST | `/api/cart/items` | 登录 | 加入购物车：`{ productId, skuId?, quantity }`；未传 `skuId` 时取该商品首个启用规格以兼容旧调用；校验在售、规格归属与库存、自有店铺限制 |
 | PUT / DELETE | `/api/cart/items/{skuId}` | 登录 | 修改数量 / 移除规格行（优先按 `skuId` 匹配；兼容旧调用时回退按 `productId` 匹配首行） |
 | DELETE | `/api/cart` | 登录 | 清空购物车 |
-| POST | `/api/orders` | 登录 | 异步下单受理：`items[{ productId, skuId?, quantity }]` + 收货信息，可选 `userCouponId`（旧单券字段）或 `userCouponIds`（多券数组，每单最多 3 张，重复自动去重，可与旧字段并存）、`seckillId`、`Idempotency-Key`；未传 `skuId` 时取首个启用规格；按 SKU 校验在售/限购/价格并预扣库存后投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }` |
+| POST | `/api/orders` | 登录 | 异步下单受理：`items[{ productId, skuId?, quantity }]` + 收货信息，可选 **`shopCoupons[{ shopId, userCouponIds[] }]`（按店铺选券，每个店铺最多 3 张可叠加券，同一张券不能用于多个店铺）**、`seckillId`、`Idempotency-Key`；兼容旧 `userCouponId`/`userCouponIds` 整单字段（仅单店铺订单可用，多店铺订单需按店铺传 `shopCoupons`；不能与 `shopCoupons` 同时提交）；未传 `skuId` 时取首个启用规格；按 SKU 校验在售/限购/价格并预扣库存后投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }` |
 | GET | `/api/orders/submissions/{orderNo}` | 登录（仅本人） | 查询异步下单结果；完成后返回 `{ id, orderNo, status }`，失败返回业务错误 |
-| GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（订单项含 `skuId` / `skuName` 规格快照与是否已评价） |
-| GET | `/api/orders/active-count` | 登录 | 未处理订单数量（`PENDING_PAYMENT` / `PAID` / `SHIPPED`），用于头像菜单数字提示 |
-| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情（含规格快照） |
+| GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（父订单 + `subOrders[]` 店铺发货单：`id`/`subOrderNo`/`shopId`/`shopName`/`status`/`originalAmount`/`discountAmount`/`totalAmount`/`paidAt`/`shippedAt`/`receivedAt`/`completedAt`/`cancelledAt`/`items`；订单项含 `skuId`/`skuName` 规格快照、是否已评价及 `subOrderId`/`subOrderNo`/`shopName`/`subOrderStatus`；优惠券按店铺实收比例分摊到发货单） |
+| GET | `/api/orders/active-count` | 登录 | 未处理父订单数量（`PENDING_PAYMENT` / `PAID` / `SHIPPED`），用于头像菜单数字提示 |
+| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情（含规格快照与各店铺 `subOrders[]` 发货单） |
 | POST | `/api/orders/{id}/pay` | 登录（仅本人） | 模拟支付（`MOCK` 渠道），重复支付返回同一支付流水 |
-| POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单，回补库存并释放优惠券/秒杀名额；重复取消幂等 |
-| POST | `/api/orders/{id}/confirm` | 登录（仅本人） | 已发货订单确认收货 |
+| POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单，回补库存并释放优惠券/秒杀名额，父订单与全部发货单置为 `CANCELLED`；重复取消幂等 |
+| POST | `/api/orders/{orderId}/sub-orders/{subOrderId}/confirm` | 登录（仅本人） | 按店铺对已发货发货单确认收货：仅该子单 `SHIPPED` 可确认，子单变 `COMPLETED` 并记录 `receivedAt/completedAt`；全部子单完成后父订单变 `COMPLETED`；重复确认幂等，非本人订单 404「订单不存在」，子单不存在 404「发货单不存在」 |
 | GET | `/api/coupons` | 公开（登录后附带已领状态） | 活动优惠券列表：名称/门槛/优惠金额/有效期/`claimed`/`claimState`/`scopeType`/`scopeId`/`scopeName`/`stackable`/`excludeSeckill`；不返回发行与已领数量 |
 | POST | `/api/coupons/{id}/claim` | 登录 | 领取优惠券（领券中心每人每券限 1 张；仅检查 `claim_token='CLAIM'` 的领取记录，Redis Lua 防超发限领 + 数据库唯一索引 `(user_id, coupon_id, claim_token='CLAIM')` 兜底；积分兑换获得的同款券 `claim_token=NULL` 不影响领券中心「未领取」状态与领取资格） |
 | GET | `/api/coupons/mine` | 登录 | 我的优惠券（`UNUSED` / `LOCKED` / `USED` / `EXPIRED`，含使用时间、适用范围与叠加属性） |
 | GET | `/api/coupons/checkout?amount=` | 登录 | **兼容旧结算接口**：仅按总金额估算；全场券可用，指定分类/商品/店铺券因缺少商品明细返回不可用 |
-| POST | `/api/coupons/checkout/preview` | 登录 | 结算券试算：`{ items[{ productId, skuId?, quantity }], seckillId?, selectedUserCouponIds? }`；与下单共用同一套商品可售/SKU/秒杀活动与限购/库存校验（不满足返回与下单一致的 400/404/409 文案）；返回 `coupons[]`（每张券 `usable`/`unusableReason`/`scopeName`/`eligibleAmount`/`estimatedDiscount`/`stackable`）、`appliedCoupons[]`（逐张券名称与抵扣金额）、`selectedUserCouponIds`、`originalAmount`、`discountAmount`、`payableAmount`、`maxStackable`（3）；选中非法组合（不可叠加券与其他券同用、超过 3 张、范围/门槛不符）返回 400 |
+| POST | `/api/coupons/checkout/preview` | 登录 | 结算按店铺券试算：`{ items[{ productId, skuId?, quantity }], seckillId?, shopCoupons[{ shopId, userCouponIds[] }]? }`（兼容旧 `selectedUserCouponIds`，仅单店铺订单可用）；与下单共用同一套商品可售/SKU/秒杀活动与限购/库存校验（不满足返回与下单一致的 400/404/409 文案）；返回 `shopGroups[]`（每个店铺订单的 `shopId/shopName/originalAmount/discountAmount/payableAmount/coupons[]/appliedCoupons[]/selectedUserCouponIds`，折扣仅在所属店铺内计算，`SHOP` 券不展示到其他店铺）、顶层 `coupons[]`、`appliedCoupons[]`（含 `shopId/shopName`）、`selectedUserCouponIds`、`originalAmount`、`discountAmount`、`payableAmount`、`maxStackable`（3）；每店最多 3 张可叠加券、不可叠加券与其他券同用/范围/门槛不符/同券跨店/多店使用旧整单参数均返回 400 |
 | GET | `/api/points/overview` | 登录（`USER` / `SELLER`；管理员 403） | 我的积分概览：`balance`、`totalEarned`、`totalSpent`、`orderPointsPerYuan`、`checkin{checkedToday, streakDays, cycleDay, todayPoints, rewards[]}`、`game{dailyLimit, playedToday, remaining, rewards[]}` |
 | GET | `/api/points/ledger?page=&size=` | 登录（`USER` / `SELLER`） | 我的积分流水分页（按时间倒序）：`id`、`changeAmount`、`balanceAfter`、`bizType`（`ORDER_REWARD`/`CHECKIN`/`GAME_SPIN`/`POINTS_EXCHANGE`/`ADMIN_ADJUST`）、`description`、`createdAt` |
 | POST | `/api/points/checkin` | 登录（`USER` / `SELLER`） | 每日签到：每天 1 次，按当前签到奖励周期发放（默认 7 日 `5/5/5/5/5/5/20`）；重复签到返回 409「今日已签到，请明天再来」；返回 `points` 与更新后的 `overview` |
@@ -86,8 +86,9 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET / POST | `/api/seller/products` | 卖家 | 本店铺商品分页 / 新增商品（默认下架，归属当前卖家店铺）；请求体支持 `skus[{ specs, price, stock, imageUrl }]`，省略时按单个默认规格创建 |
-| GET | `/api/seller/orders?page=&size=&status=&keyword=` | 卖家 | 本店铺订单只读分页：仅返回包含本店商品的订单，`items` 仅含本店商品；每条返回 `orderNo`、`status`、`ownAmount`、`ownQuantity`、节点时间与本店商品明细，不返回买家收货信息；`keyword` 匹配订单号或本店商品名称；无本店订单返回空分页 |
-| GET | `/api/seller/orders/stats` | 卖家 | 本店铺经营统计：`totalOrders`、`pendingPaymentOrders`、`pendingShipmentOrders`（已支付待发货）、`shippedOrders`、`completedOrders`、`cancelledOrders`、`totalSalesAmount`、`todaySalesAmount`（已支付/已发货/已完成订单的本店商品金额；今日按 `Asia/Shanghai` 支付时间统计） |
+| GET | `/api/seller/orders?page=&size=&status=&keyword=` | 卖家 | 本店铺发货单分页（按 `order_sub_orders.shop_id = 当前卖家店铺` 隔离）：每条 `id` 为发货单 ID，返回 `subOrderNo`、`orderId`、`orderNo`、`status`（子单状态 `PENDING_PAYMENT`/`PAID`/`SHIPPED`/`COMPLETED`/`CANCELLED`）、`originalAmount`、`discountAmount`、`ownAmount`（优惠分摊后本店实收）、`ownQuantity`、买家收货人/电话/地址、节点时间与本店商品明细；`keyword` 匹配发货单号、父订单号或本店商品名称；`status` 非法返回 400 |
+| POST | `/api/seller/orders/{id}/ship` | 卖家 | 对本店铺已支付发货单发货：仅 `PAID` 可发货，跨店铺/不存在返回 404「发货单不存在」，重复发货幂等；发货后该子单 `SHIPPED` 并通知买家；当订单所有子单均 `SHIPPED`/`COMPLETED` 时父订单变 `SHIPPED`（部分发货时父订单保持 `PAID`） |
+| GET | `/api/seller/orders/stats` | 卖家 | 本店铺经营统计：`totalOrders`（发货单数）、`pendingPaymentOrders`、`pendingShipmentOrders`（已支付待发货）、`shippedOrders`、`completedOrders`、`cancelledOrders`、`totalSalesAmount`、`todaySalesAmount`（已支付/已发货/已完成发货单的实收金额，今日按 `Asia/Shanghai` 支付时间统计） |
 | GET / PUT | `/api/seller/products/{id}` | 卖家 | 查看 / 编辑自己店铺商品（跨店铺 404）；返回启用 SKU 列表；传入 `skus` 时按规格组合同步增改/停用旧规格；无手机号（账号登录） |
 | PATCH | `/api/seller/products/{id}/status` | 卖家 | 自己店铺商品上下架（上架直接生效） |
 | GET / PUT | `/api/seller/products/{id}/inventory` | 卖家 | 查看 / 按汇总值调整商品总库存（兼容接口；差额分配到启用规格并同步汇总） |
@@ -127,15 +128,15 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET / POST | `/api/admin/products` | 全部店铺商品分页（筛选/关键字/状态）/ 新增商品（支持 `skus` 多规格，省略时单个默认规格） |
+| GET / POST | `/api/admin/products` | 全部店铺商品分页（筛选/关键字/状态）/ 新增商品（支持 `skus` 多规格，省略时单个默认规格；新商品归入平台默认卖家店铺，由该店铺卖家负责发货） |
 | GET / PUT | `/api/admin/products/{id}` | 商品详情（含启用 SKU）/ 编辑（传入 `skus` 时同步规格组合，省略时兼容更新单规格价格） |
 | PATCH | `/api/admin/products/{id}/status` | 商品上下架 |
 | GET / PUT | `/api/admin/products/{id}/inventory` | 查看 / 按汇总值调整库存（兼容接口） |
 | PUT | `/api/admin/products/{id}/skus/{skuId}/inventory` | 调整指定启用规格的库存（`{ stock }`） |
 | POST / PUT / DELETE | `/api/admin/categories`、`/api/admin/categories/{id}` | 新增 / 编辑 / 删除分类（分类下有商品禁止删除） |
-| GET | `/api/admin/orders?page=&size=&status=&keyword=` | 订单分页（关键字匹配订单号） |
-| GET | `/api/admin/orders/{id}` | 订单详情 |
-| POST | `/api/admin/orders/{id}/ship` | 为已支付订单发货 |
+| GET | `/api/admin/orders?page=&size=&status=&keyword=` | 订单分页（关键字匹配订单号；返回父订单与 `subOrders[]` 店铺发货进度） |
+| GET | `/api/admin/orders/{id}` | 订单详情（含各店铺发货单、金额与节点时间） |
+| POST | `/api/admin/orders/{id}/ship` | 固定返回 403「商城订单由卖家负责发货，管理员仅管理积分兑换奖品发货」（管理员仅保留 `POST /api/admin/points/redemptions/{id}/ship`） |
 | GET | `/api/admin/reviews?page=&size=&productId=&rating=&keyword=&replied=` | 评价分页（按商品/评分/回复状态/关键字） |
 | PUT / DELETE | `/api/admin/reviews/{id}/reply` | 发布/编辑 / 删除商家回复（内容 1–500 字） |
 | GET | `/api/admin/dashboard/overview` | 运营看板聚合（用户/商品/订单/销售额/评价/近 7 日趋势/热销 Top5） |
@@ -188,17 +189,26 @@
 - **权限与页面**：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；`/api/admin/points/**` 仅管理员；个人中心侧边栏已按用户要求加入「我的积分」入口，同时保留顶部头像菜单入口；`/account/points` 含「赚积分」（7 日签到 + 幸运转盘 + 流水）与「积分兑换」（奖励卡片、兑换弹窗、我的兑换）两个标签页；管理员页 `/admin/points` 含兑换奖励、兑换记录、积分规则、积分调整四个标签页；结算页摘要展示「预计获得积分」，签到/抽奖/兑换后原地更新余额、状态与流水，不切整块骨架屏。
 - **兼容与验证**：`PaymentService` 同一事务内调用积分发放，不改变旧支付接口返回结构；`PointsIntegrationTest` 7 个用例覆盖支付返分幂等、签到周期/断签/重复、转盘限次与并发、优惠券兑换/周期限次/余额/启停校验、同款优惠券多张持有（含先领券再兑换）、每日/每周限次与跨周期恢复、实物兑换/地址/库存与后台发货、后台规则覆盖与手动调账。
 
-### 订单状态机
+### 订单状态机与淘式父子订单（V19）
 
 ```text
-待支付 PENDING_PAYMENT ──支付──▶ 已支付 PAID ──后台发货──▶ 已发货 SHIPPED ──确认收货──▶ 已完成 COMPLETED
+父订单：
+待支付 PENDING_PAYMENT ──支付──▶ 已支付 PAID ──全部子单已发货/已完成──▶ 已发货 SHIPPED ──全部子单已完成──▶ 已完成 COMPLETED
         │
         └── 用户取消 / 30 分钟超时未支付（RabbitMQ TTL + 死信队列）──▶ 已取消 CANCELLED
+子订单（order_sub_orders，每个店铺一张）：
+待支付 PENDING_PAYMENT ──支付──▶ 已支付 PAID ──卖家发货──▶ 已发货 SHIPPED ──买家按店铺确认收货──▶ 已完成 COMPLETED
+        │
+        └── 父订单取消 ──▶ 已取消 CANCELLED
 ```
 
-- 已支付订单首期不支持取消/退款；取消仅限待支付订单。
+- **下单拆单**：一次结算仍生成一个父订单与一次合并支付；落库时按商品所属店铺拆出 `order_sub_orders`（`sub_order_no`、`shop_id/shop_name` 快照、`original_amount`、`discount_amount`、`total_amount`、`paid_at/shipped_at/received_at/completed_at/cancelled_at`），`order_items.sub_order_id` 关联所属发货单。按店铺选券后，各店铺优惠直接写入对应子单 `discount_amount`（MQ 消息携带 `shopDiscounts` 快照）；历史/旧消息无 `shopDiscounts` 时按各店原价比例最大余数法兜底分摊，保证子单 `discount_amount` 之和等于父订单优惠、子单 `total_amount` 之和等于父订单实付。
+- **支付与取消**：支付成功父订单 `PENDING_PAYMENT → PAID`，全部子单同步 `PAID` 并记录 `paid_at`；取消/超时仅允许父订单 `PENDING_PAYMENT`，父订单与全部子单同步 `CANCELLED` 并回补库存/释放优惠券/秒杀名额。
+- **发货与收货**：卖家在 `/seller/orders` 仅能操作自己店铺的子单（`POST /api/seller/orders/{id}/ship`，`PAID → SHIPPED`）；同一父订单可包含多个店铺包裹，部分发货时父订单保持 `PAID`（前端显示「部分发货」），全部子单 `SHIPPED`/`COMPLETED` 后父订单变 `SHIPPED`；买家在订单页/详情页按店铺逐个确认收货（`POST /api/orders/{orderId}/sub-orders/{subOrderId}/confirm`，`SHIPPED → COMPLETED`），全部子单 `COMPLETED` 后父订单变 `COMPLETED`；管理员订单页只读，`POST /api/admin/orders/{id}/ship` 返回 403。
+- 已支付订单不支持取消/退款；取消仅限待支付订单。
 - 支付流水、订单商品名称与价格、每张优惠券名称与抵扣金额（`order_coupons` 快照）、秒杀信息均为下单/支付时快照，后续改价不影响历史订单。
-- 评价仅已完成订单可提交，`order_item_id` 唯一约束保证每个订单商品只能评价一次。
+- 评价按订单商品所属发货单判断：该子单 `COMPLETED`（或父订单 `COMPLETED`）即可评价，`order_item_id` 唯一约束保证每个订单商品只能评价一次。
+- 历史订单（V19 前）在迁移时按当前商品所属店铺回填 `order_sub_orders` 与 `order_items.sub_order_id`（父订单已完成则子单已完成，已发货则子单已发货），旧数据可直接按新结构展示与履约。
 
 ### 多规格 SKU 规则（M16）
 
@@ -221,7 +231,8 @@
 - **适用范围（单范围 S1）**：每张券配置一个 `scopeType` 与对应 `scopeId`：`ALL` 全场（`scopeId=null`）、`CATEGORY` 指定分类、`PRODUCT` 指定商品、`SHOP` 指定店铺；另可勾选 `excludeSeckill` 排除秒杀订单。默认值保持旧行为：`ALL` + `stackable=false` + `excludeSeckill=false`。
 - **叠加规则（方案 A）**：`stackable=false` 为不可叠加券，只能单独使用；`stackable=true` 为可叠加券，允许单独使用，也可与其它可叠加券同单使用，每单最多 **3 张**。可叠加券与不可叠加券不能混用。
 - **每单限领**：每人每券限领 1 张；`threshold_amount = 0` 即无门槛券；精确库存/发行/已领数量仅管理端可见。
-- **金额计算（平行门槛 + 封顶）**：每张券按各自适用范围累计订单内适用商品原价（秒杀订单按秒杀价）得到 `eligibleAmount`，独立判断 `eligibleAmount ≥ thresholdAmount`（不扣其他券）；`estimatedDiscount = min(discountAmount, eligibleAmount)`；多券按用户券 ID 升序依次抵扣，每张实际抵扣不超过剩余应付商品金额，总优惠不超过商品总额，最终 `totalAmount = max(originalAmount - discountAmount, 0)`。
+- **按店铺选券（淘宝式）**：结算页与试算接口按商品所属店铺分组，每个店铺订单独立选券（每店最多 3 张可叠加券、不可叠加券与可叠加券不混用）；券的适用范围/门槛/抵扣/封顶只在该店铺商品内计算，`SHOP` 券只展示并作用于所属店铺，`ALL`/`CATEGORY`/`PRODUCT` 券可在任意适用店铺选用但同一张用户券在一次结算中只能用于一个店铺；不同店铺可使用不同券（例如 A 店用独占券、B 店用可叠加券）；各店铺优惠直接写入对应子单 `discount_amount`，订单总优惠=各店优惠之和。旧的整单 `selectedUserCouponIds`/`userCouponIds` 仅兼容单店铺订单。
+- **金额计算（平行门槛 + 封顶）**：每张券按各自适用范围累计所在店铺订单内适用商品原价（秒杀订单按秒杀价）得到 `eligibleAmount`，独立判断 `eligibleAmount ≥ thresholdAmount`（不扣其他券）；`estimatedDiscount = min(discountAmount, eligibleAmount)`；同一店铺内多券按用户券 ID 升序依次抵扣，每张实际抵扣不超过该店铺剩余应付商品金额，总优惠不超过该店铺商品总额。
 - **状态机**：`UNUSED → LOCKED（下单锁定并绑定订单号/订单ID）→ USED（支付成功核销）`；取消/超时/落库失败释放所有 `LOCKED` 券回 `UNUSED`；未使用且超过有效期展示为 `EXPIRED`。
 - **领券**：Redis Lua 原子校验库存与限领（库存键按数据库剩余量懒初始化）+ 数据库 `claimed_count < total_quantity` 条件更新与唯一索引兜底；失败释放 Redis 占位。
 - **订单快照**：新表 `order_coupons(order_id, user_coupon_id, coupon_id, coupon_name, discount_amount, created_at)` 每单可存多张券明细；`orders.coupon_name`（VARCHAR(320)）存券名拼接（顿号分隔，最多 302 字符）、`orders.user_coupon_id` 保存首张券 ID 以兼容旧字段，`orders.discount_amount` 为总优惠；订单接口返回 `coupons[]`（每张券名称与抵扣金额），旧订单经 V14 从单券字段回填后同样可展示。

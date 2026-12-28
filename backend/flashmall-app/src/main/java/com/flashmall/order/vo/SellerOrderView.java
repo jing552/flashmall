@@ -6,10 +6,17 @@ import java.util.List;
 
 public record SellerOrderView(
         Long id,
+        String subOrderNo,
+        Long orderId,
         String orderNo,
         String status,
+        BigDecimal originalAmount,
+        BigDecimal discountAmount,
         BigDecimal ownAmount,
         int ownQuantity,
+        String receiverName,
+        String receiverPhone,
+        String receiverAddress,
         LocalDateTime createdAt,
         LocalDateTime paidAt,
         LocalDateTime shippedAt,

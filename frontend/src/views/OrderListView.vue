@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../api/http'
-import { cancelOrderApi, confirmOrderApi, listOrdersApi, payOrderApi } from '../api/order'
+import { cancelOrderApi, confirmSubOrderApi, listOrdersApi, payOrderApi } from '../api/order'
 import { confirmPointsRedemptionApi, listMyPointsRedemptionsApi } from '../api/points'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
@@ -16,7 +16,7 @@ import {
   orderStatusClass,
   orderStatusLabel,
 } from '../utils/format'
-import type { OrderItemView, OrderView, PointsRedemptionView } from '../types'
+import type { OrderItemView, OrderSubOrderView, OrderView, PointsRedemptionView } from '../types'
 
 const PAGE_SIZE = 5
 
@@ -204,6 +204,33 @@ function orderTotalQuantity(order: OrderView): number {
   return order.items.reduce((sum, item) => sum + item.quantity, 0)
 }
 
+function orderHasPartialShipment(order: OrderView): boolean {
+  return (
+    order.status === 'PAID' &&
+    order.subOrders.some((sub) => sub.status === 'SHIPPED' || sub.status === 'COMPLETED')
+  )
+}
+
+function orderHeadStatusLabel(order: OrderView): string {
+  return orderHasPartialShipment(order) ? '部分发货' : orderStatusLabel(order.status)
+}
+
+function orderHeadStatusClass(order: OrderView): string {
+  return orderHasPartialShipment(order) ? 'status-shipped' : orderStatusClass(order.status)
+}
+
+function orderWaitingForShipment(order: OrderView): boolean {
+  return (
+    (order.status === 'PAID' || order.status === 'SHIPPED') &&
+    order.subOrders.length > 0 &&
+    order.subOrders.every((sub) => sub.status === 'PAID')
+  )
+}
+
+function canReviewItem(order: OrderView, item: OrderItemView): boolean {
+  return item.subOrderStatus === 'COMPLETED' || order.status === 'COMPLETED'
+}
+
 function goDetail(orderId: number) {
   void router.push({ name: 'order-detail', params: { id: String(orderId) } })
 }
@@ -250,17 +277,17 @@ async function handleCancel(order: OrderView) {
   }
 }
 
-async function handleConfirm(order: OrderView) {
+async function handleConfirmSubOrder(order: OrderView, subOrder: OrderSubOrderView) {
   if (actingKey.value) return
   const ok = await confirmDialog(
-    '确认已收到商品吗？确认后订单将完成。',
+    `确认已收到「${subOrder.shopName}」的商品吗？确认后该店铺的发货单将完成。`,
     '确认收货',
     'info',
   )
   if (!ok) return
-  actingKey.value = `confirm-${order.id}`
+  actingKey.value = `confirm-${subOrder.id}`
   try {
-    await confirmOrderApi(order.id)
+    await confirmSubOrderApi(order.id, subOrder.id)
     ElMessage.success('确认收货成功')
     await loadOrders()
   } catch (error) {
@@ -385,49 +412,84 @@ async function handleReviewed() {
               <span class="order-no">{{ order.orderNo }}</span>
               <span class="order-time">下单时间：{{ formatDateTime(order.createdAt) }}</span>
             </div>
-            <span class="status-pill" :class="orderStatusClass(order.status)">
-              {{ orderStatusLabel(order.status) }}
+            <span class="status-pill" :class="orderHeadStatusClass(order)">
+              {{ orderHeadStatusLabel(order) }}
             </span>
           </header>
 
-          <div class="order-items">
-            <div v-for="item in order.items" :key="item.id" class="order-item">
-              <router-link
-                :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
-                class="order-thumb"
-              >
-                <ProductImage :src="item.imageUrl" :alt="item.productName" />
-              </router-link>
-              <div class="order-item-info">
-                <router-link
-                  :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
-                  class="order-item-name"
-                >
-                  {{ item.productName }}
-                </router-link>
-                <span v-if="item.skuName && item.skuName !== '默认规格'" class="order-item-sku">
-                  规格：{{ item.skuName }}
-                </span>
-                <span class="order-item-meta">{{ formatMoney(item.unitPrice) }} × {{ item.quantity }}</span>
-              </div>
-              <div class="order-item-side">
-                <span class="order-item-subtotal">{{ formatMoney(item.subtotal) }}</span>
-                <template v-if="order.status === 'COMPLETED'">
-                  <span v-if="item.reviewed" class="reviewed-tag">已评价</span>
+          <div class="order-suborders">
+            <section v-for="sub in order.subOrders" :key="sub.id" class="order-suborder">
+              <div class="order-suborder-head">
+                <div class="order-suborder-shop">
+                  <strong>{{ sub.shopName }}</strong>
+                  <span class="order-sub-no">发货单 {{ sub.subOrderNo }}</span>
+                </div>
+                <div class="order-suborder-side">
+                  <span class="sub-status-pill" :class="orderStatusClass(sub.status)">
+                    {{ orderStatusLabel(sub.status) }}
+                  </span>
                   <el-button
-                    v-else
-                    size="small"
-                    round
-                    plain
+                    v-if="sub.status === 'SHIPPED'"
                     type="primary"
+                    round
+                    size="small"
+                    :loading="actingKey === `confirm-${sub.id}`"
                     :disabled="actingKey !== ''"
-                    @click="openReview(order, item)"
+                    @click="handleConfirmSubOrder(order, sub)"
                   >
-                    去评价
+                    确认收货
                   </el-button>
-                </template>
+                </div>
               </div>
-            </div>
+              <div class="order-items">
+                <div v-for="item in sub.items" :key="item.id" class="order-item">
+                  <router-link
+                    :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
+                    class="order-thumb"
+                  >
+                    <ProductImage :src="item.imageUrl" :alt="item.productName" />
+                  </router-link>
+                  <div class="order-item-info">
+                    <router-link
+                      :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
+                      class="order-item-name"
+                    >
+                      {{ item.productName }}
+                    </router-link>
+                    <span v-if="item.skuName && item.skuName !== '默认规格'" class="order-item-sku">
+                      规格：{{ item.skuName }}
+                    </span>
+                    <span class="order-item-meta">{{ formatMoney(item.unitPrice) }} × {{ item.quantity }}</span>
+                  </div>
+                  <div class="order-item-side">
+                    <span class="order-item-subtotal">{{ formatMoney(item.subtotal) }}</span>
+                    <template v-if="canReviewItem(order, item)">
+                      <span v-if="item.reviewed" class="reviewed-tag">已评价</span>
+                      <el-button
+                        v-else
+                        size="small"
+                        round
+                        plain
+                        type="primary"
+                        :disabled="actingKey !== ''"
+                        @click="openReview(order, item)"
+                      >
+                        去评价
+                      </el-button>
+                    </template>
+                  </div>
+                </div>
+              </div>
+              <div class="order-suborder-foot">
+                <span>
+                  本店共 {{ sub.items.reduce((sum, item) => sum + item.quantity, 0) }} 件，小计
+                  <strong>{{ formatMoney(sub.totalAmount) }}</strong>
+                </span>
+                <span v-if="Number(sub.discountAmount ?? 0) > 0" class="order-suborder-discount">
+                  已优惠 {{ formatMoney(sub.discountAmount) }}
+                </span>
+              </div>
+            </section>
           </div>
 
           <div v-if="order.coupons && order.coupons.length > 0" class="order-coupon-list">
@@ -479,18 +541,9 @@ async function handleReviewed() {
                   去支付
                 </el-button>
               </template>
-              <el-button
-                v-else-if="order.status === 'SHIPPED'"
-                type="primary"
-                round
-                size="small"
-                :loading="actingKey === `confirm-${order.id}`"
-                :disabled="actingKey !== ''"
-                @click="handleConfirm(order)"
-              >
-                确认收货
-              </el-button>
-              <span v-else-if="order.status === 'PAID'" class="waiting-text">商家备货中，请耐心等待发货</span>
+              <span v-else-if="orderWaitingForShipment(order)" class="waiting-text">
+                商家备货中，请耐心等待发货
+              </span>
             </div>
           </footer>
         </article>
@@ -734,6 +787,71 @@ async function handleReviewed() {
   font-size: 13px;
 }
 
+.order-suborders {
+  display: flex;
+  flex-direction: column;
+}
+
+.order-suborder + .order-suborder {
+  border-top: 1px dashed #f0e2d8;
+}
+
+.order-suborder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 20px 0;
+}
+
+.order-suborder-shop {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #3a302b;
+  font-size: 13px;
+}
+
+.order-sub-no {
+  color: #9a8f88;
+  font-size: 12px;
+}
+
+.order-suborder-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sub-status-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.order-suborder-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 20px 10px;
+  color: #6f645d;
+  font-size: 13px;
+}
+
+.order-suborder-foot strong {
+  color: #3a302b;
+}
+
+.order-suborder-discount {
+  color: #e24a17;
+  font-weight: 600;
+}
+
 .order-items {
   padding: 4px 20px;
 }
@@ -955,6 +1073,8 @@ async function handleReviewed() {
   .order-head,
   .order-items,
   .order-foot,
+  .order-suborder-head,
+  .order-suborder-foot,
   .redemption-order-body {
     padding-left: 14px;
     padding-right: 14px;

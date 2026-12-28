@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.coupon.dto.CheckoutCouponPreviewRequest;
+import com.flashmall.coupon.dto.ShopCouponSelectionRequest;
 import com.flashmall.coupon.entity.Coupon;
 import com.flashmall.coupon.entity.UserCoupon;
 import com.flashmall.coupon.enums.CouponScopeType;
@@ -12,10 +13,13 @@ import com.flashmall.coupon.mapper.UserCouponMapper;
 import com.flashmall.coupon.vo.CheckoutCouponApplyView;
 import com.flashmall.coupon.vo.CheckoutCouponPreviewView;
 import com.flashmall.coupon.vo.CheckoutCouponView;
+import com.flashmall.coupon.vo.CheckoutShopCouponGroupView;
 import com.flashmall.coupon.vo.CouponView;
 import com.flashmall.coupon.vo.UserCouponView;
 import com.flashmall.order.service.CheckoutLineResolver;
 import com.flashmall.product.entity.Product;
+import com.flashmall.shop.entity.Shop;
+import com.flashmall.shop.mapper.ShopMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -23,6 +27,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -67,6 +73,11 @@ public class CouponService {
     private static final String MSG_THRESHOLD = "订单金额还未达到使用门槛，请重新选择优惠券";
     private static final String MSG_SCOPE = "所选优惠券不适用于当前订单商品，请重新选择";
     private static final String MSG_SECKILL_EXCLUDED = "该优惠券不适用于秒杀订单，请重新选择";
+    private static final String MSG_MIXED_COUPON_MODE = "请按店铺选择优惠券，请勿同时提交整单优惠券";
+    private static final String MSG_MULTI_SHOP_LEGACY = "多店铺订单请按店铺分别选择优惠券";
+    private static final String MSG_DUPLICATE_SHOP_SELECTION = "同一店铺只能提交一组优惠券，请重新选择";
+    private static final String MSG_UNKNOWN_SHOP_SELECTION = "所选店铺不在当前订单商品中，请重新选择";
+    private static final String MSG_COUPON_CROSS_SHOP = "同一张优惠券不能同时用于多个店铺订单，请重新选择";
 
     private static final String REASON_SECKILL_EXCLUDED = "该优惠券不适用于秒杀订单";
     private static final String REASON_SCOPE_MISMATCH = "当前订单商品不适用于该优惠券";
@@ -101,15 +112,17 @@ public class CouponService {
     private final UserCouponMapper userCouponMapper;
     private final CouponScopeSupport scopeSupport;
     private final CheckoutLineResolver checkoutLineResolver;
+    private final ShopMapper shopMapper;
     private final StringRedisTemplate stringRedisTemplate;
 
     public CouponService(CouponMapper couponMapper, UserCouponMapper userCouponMapper,
                          CouponScopeSupport scopeSupport, CheckoutLineResolver checkoutLineResolver,
-                         StringRedisTemplate stringRedisTemplate) {
+                         ShopMapper shopMapper, StringRedisTemplate stringRedisTemplate) {
         this.couponMapper = couponMapper;
         this.userCouponMapper = userCouponMapper;
         this.scopeSupport = scopeSupport;
         this.checkoutLineResolver = checkoutLineResolver;
+        this.shopMapper = shopMapper;
         this.stringRedisTemplate = stringRedisTemplate;
     }
 
@@ -338,40 +351,75 @@ public class CouponService {
                 checkoutLineResolver.resolve(userId, items, request.seckillId());
         boolean seckillOrder = resolved.seckillOrder();
         List<OrderItemContext> contexts = new ArrayList<>();
-        BigDecimal originalAmount = ZERO_AMOUNT;
         for (CheckoutLineResolver.ResolvedLine line : resolved.lines()) {
             Product product = line.product();
             contexts.add(new OrderItemContext(
                     product.getId(), product.getCategoryId(), product.getShopId(), line.subtotal()));
-            originalAmount = originalAmount.add(line.subtotal());
         }
-        originalAmount = originalAmount.setScale(2, RoundingMode.HALF_UP);
-        List<EvaluatedCoupon> evaluated = evaluateCheckoutCoupons(userId, contexts, seckillOrder);
-        Map<Long, EvaluatedCoupon> byUserCoupon = evaluated.stream()
-                .collect(Collectors.toMap(e -> e.userCoupon().getId(), Function.identity()));
-        List<Long> selectedIds = normalizeIds(request.selectedUserCouponIds());
-        StackPlan plan = buildPlan(selectedIds, byUserCoupon, originalAmount);
-        List<CheckoutCouponApplyView> applied = plan.coupons().stream()
-                .map(c -> new CheckoutCouponApplyView(c.userCouponId(), c.couponId(), c.couponName(),
-                        c.discountAmount()))
-                .toList();
-        BigDecimal discount = plan.totalDiscount();
-        BigDecimal payable = originalAmount.subtract(discount).max(ZERO_AMOUNT).setScale(2, RoundingMode.HALF_UP);
-        return new CheckoutCouponPreviewView(
-                evaluated.stream().map(EvaluatedCoupon::view).sorted(Comparator
-                        .comparing(CheckoutCouponView::usable).reversed()
-                        .thenComparing(CheckoutCouponView::estimatedDiscount, Comparator.reverseOrder())
-                        .thenComparing(CheckoutCouponView::userCouponId, Comparator.reverseOrder())).toList(),
-                applied,
-                applied.stream().map(CheckoutCouponApplyView::userCouponId).toList(),
-                originalAmount.setScale(2, RoundingMode.HALF_UP),
-                discount,
-                payable,
-                MAX_STACKABLE_COUPONS);
+        Map<Long, List<OrderItemContext>> itemsByShop = groupByShop(contexts);
+        Map<Long, String> shopNames = resolveShopNames(itemsByShop.keySet());
+        List<ShopCouponSelection> shopSelections = request.shopCoupons() == null ? List.of()
+                : request.shopCoupons().stream()
+                        .map(selection -> new ShopCouponSelection(selection.shopId(),
+                                selection.userCouponIds()))
+                        .toList();
+        Map<Long, List<Long>> selectedByShop = resolveSelections(
+                shopSelections, request.selectedUserCouponIds(), itemsByShop.keySet());
+        validateCrossShopCouponIds(selectedByShop);
+        List<CouponCandidate> candidates = loadCandidates(userId);
+
+        List<CheckoutShopCouponGroupView> groups = new ArrayList<>();
+        List<CheckoutCouponView> allCoupons = new ArrayList<>();
+        List<CheckoutCouponApplyView> allApplied = new ArrayList<>();
+        List<Long> allSelected = new ArrayList<>();
+        BigDecimal totalOriginal = ZERO_AMOUNT;
+        BigDecimal totalDiscount = ZERO_AMOUNT;
+        for (Map.Entry<Long, List<OrderItemContext>> entry : itemsByShop.entrySet()) {
+            Long shopId = entry.getKey();
+            String shopName = shopNames.getOrDefault(shopId, "");
+            List<OrderItemContext> shopItems = entry.getValue();
+            BigDecimal shopOriginal = sumAmounts(shopItems);
+            List<EvaluatedCoupon> evaluated = evaluateCandidates(candidates, shopItems, seckillOrder);
+            Map<Long, EvaluatedCoupon> byUserCoupon = evaluated.stream()
+                    .collect(Collectors.toMap(e -> e.userCoupon().getId(), Function.identity(),
+                            (left, right) -> left));
+            List<Long> selectedIds = selectedByShop.getOrDefault(shopId, List.of());
+            StackPlan plan = buildPlan(selectedIds, byUserCoupon, shopOriginal);
+            List<CheckoutCouponApplyView> applied = plan.coupons().stream()
+                    .map(c -> new CheckoutCouponApplyView(c.userCouponId(), c.couponId(), c.couponName(),
+                            c.discountAmount(), shopId, shopName))
+                    .toList();
+            BigDecimal shopDiscount = plan.totalDiscount();
+            BigDecimal shopPayable = shopOriginal.subtract(shopDiscount).max(ZERO_AMOUNT)
+                    .setScale(2, RoundingMode.HALF_UP);
+            List<CheckoutCouponView> groupCoupons = evaluated.stream()
+                    .filter(e -> displayInShop(e.coupon(), shopId))
+                    .map(EvaluatedCoupon::view)
+                    .sorted(couponViewComparator())
+                    .toList();
+            List<Long> appliedIds = applied.stream().map(CheckoutCouponApplyView::userCouponId).toList();
+            groups.add(new CheckoutShopCouponGroupView(shopId, shopName, shopOriginal, shopDiscount,
+                    shopPayable, groupCoupons, applied, appliedIds));
+            allCoupons.addAll(groupCoupons);
+            allApplied.addAll(applied);
+            allSelected.addAll(appliedIds);
+            totalOriginal = totalOriginal.add(shopOriginal);
+            totalDiscount = totalDiscount.add(shopDiscount);
+        }
+        totalOriginal = totalOriginal.setScale(2, RoundingMode.HALF_UP);
+        totalDiscount = totalDiscount.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal payable = totalOriginal.subtract(totalDiscount).max(ZERO_AMOUNT)
+                .setScale(2, RoundingMode.HALF_UP);
+        return new CheckoutCouponPreviewView(allCoupons, allApplied, allSelected,
+                totalOriginal, totalDiscount, payable, MAX_STACKABLE_COUPONS, groups);
     }
 
     private List<EvaluatedCoupon> evaluateCheckoutCoupons(Long userId, List<OrderItemContext> items,
                                                           boolean seckillOrder) {
+        return evaluateCandidates(loadCandidates(userId), items, seckillOrder);
+    }
+
+    private List<CouponCandidate> loadCandidates(Long userId) {
         LocalDateTime now = LocalDateTime.now();
         List<UserCoupon> userCoupons = userCouponMapper.selectList(Wrappers.<UserCoupon>lambdaQuery()
                 .eq(UserCoupon::getUserId, userId)
@@ -383,17 +431,32 @@ public class CouponService {
                 .map(UserCoupon::getCouponId)
                 .distinct()
                 .toList());
+        if (coupons.isEmpty()) {
+            return List.of();
+        }
         Map<Long, Coupon> couponMap = coupons.stream()
                 .collect(Collectors.toMap(Coupon::getId, Function.identity()));
         Map<Long, String> scopeNames = scopeSupport.resolveScopeNames(coupons);
-        List<EvaluatedCoupon> result = new ArrayList<>();
+        List<CouponCandidate> result = new ArrayList<>();
         for (UserCoupon userCoupon : userCoupons) {
             Coupon coupon = couponMap.get(userCoupon.getCouponId());
             if (coupon == null || now.isBefore(coupon.getValidStart()) || now.isAfter(coupon.getValidEnd())) {
                 continue;
             }
+            result.add(new CouponCandidate(userCoupon, coupon,
+                    scopeNames.getOrDefault(coupon.getId(), "全场通用")));
+        }
+        return result;
+    }
+
+    private List<EvaluatedCoupon> evaluateCandidates(List<CouponCandidate> candidates,
+                                                     List<OrderItemContext> items,
+                                                     boolean seckillOrder) {
+        List<EvaluatedCoupon> result = new ArrayList<>();
+        for (CouponCandidate candidate : candidates) {
+            UserCoupon userCoupon = candidate.userCoupon();
+            Coupon coupon = candidate.coupon();
             CouponEvaluation evaluation = evaluateCoupon(coupon, items, seckillOrder);
-            String scopeName = scopeNames.getOrDefault(coupon.getId(), "全场通用");
             CheckoutCouponView view = new CheckoutCouponView(
                     userCoupon.getId(),
                     coupon.getId(),
@@ -405,7 +468,7 @@ public class CouponService {
                     Boolean.TRUE.equals(coupon.getStackable()),
                     scopeSupport.scopeTypeOf(coupon).name(),
                     scopeSupport.scopeIdOf(coupon),
-                    scopeName,
+                    candidate.scopeName(),
                     Boolean.TRUE.equals(coupon.getExcludeSeckill()),
                     evaluation.eligibleAmount(),
                     evaluation.estimatedDiscount(),
@@ -414,6 +477,98 @@ public class CouponService {
                     evaluation.estimatedDiscount(), evaluation.usable(), evaluation.unusableReason(), view));
         }
         return result;
+    }
+
+    private Map<Long, List<OrderItemContext>> groupByShop(List<OrderItemContext> items) {
+        Map<Long, List<OrderItemContext>> grouped = new LinkedHashMap<>();
+        for (OrderItemContext item : items) {
+            grouped.computeIfAbsent(item.shopId(), key -> new ArrayList<>()).add(item);
+        }
+        return grouped;
+    }
+
+    private Map<Long, String> resolveShopNames(Set<Long> shopIds) {
+        if (shopIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> names = new HashMap<>();
+        for (Shop shop : shopMapper.selectByIds(shopIds)) {
+            names.put(shop.getId(), shop.getName());
+        }
+        return names;
+    }
+
+    private static BigDecimal sumAmounts(List<OrderItemContext> items) {
+        return items.stream()
+                .map(OrderItemContext::amount)
+                .reduce(ZERO_AMOUNT, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private boolean displayInShop(Coupon coupon, Long shopId) {
+        return scopeSupport.scopeTypeOf(coupon) != CouponScopeType.SHOP
+                || (coupon.getScopeId() != null && coupon.getScopeId().equals(shopId));
+    }
+
+    private static Comparator<CheckoutCouponView> couponViewComparator() {
+        return Comparator
+                .comparing(CheckoutCouponView::usable).reversed()
+                .thenComparing(CheckoutCouponView::estimatedDiscount, Comparator.reverseOrder())
+                .thenComparing(CheckoutCouponView::userCouponId, Comparator.reverseOrder());
+    }
+
+    private Map<Long, List<Long>> resolveSelections(List<ShopCouponSelection> shopSelections,
+                                                    List<Long> legacySelectedIds,
+                                                    Set<Long> orderShopIds) {
+        List<Long> legacyIds = normalizeIds(legacySelectedIds);
+        boolean hasShopSelections = shopSelections != null && !shopSelections.isEmpty();
+        if (hasShopSelections && !legacyIds.isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_MIXED_COUPON_MODE);
+        }
+        Map<Long, List<Long>> result = new LinkedHashMap<>();
+        if (hasShopSelections) {
+            Set<Long> seenShops = new HashSet<>();
+            for (ShopCouponSelection selection : shopSelections) {
+                if (selection == null || selection.shopId() == null) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择优惠券所属店铺");
+                }
+                if (!orderShopIds.contains(selection.shopId())) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_UNKNOWN_SHOP_SELECTION);
+                }
+                if (!seenShops.add(selection.shopId())) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_DUPLICATE_SHOP_SELECTION);
+                }
+                List<Long> ids = normalizeIds(selection.userCouponIds());
+                if (ids.size() > MAX_STACKABLE_COUPONS) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_STACK_LIMIT);
+                }
+                if (!ids.isEmpty()) {
+                    result.put(selection.shopId(), ids);
+                }
+            }
+            return result;
+        }
+        if (!legacyIds.isEmpty()) {
+            if (legacyIds.size() > MAX_STACKABLE_COUPONS) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_STACK_LIMIT);
+            }
+            if (orderShopIds.size() != 1) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_MULTI_SHOP_LEGACY);
+            }
+            result.put(orderShopIds.iterator().next(), legacyIds);
+        }
+        return result;
+    }
+
+    private static void validateCrossShopCouponIds(Map<Long, List<Long>> selectedByShop) {
+        Set<Long> seen = new HashSet<>();
+        for (List<Long> ids : selectedByShop.values()) {
+            for (Long id : ids) {
+                if (!seen.add(id)) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_COUPON_CROSS_SHOP);
+                }
+            }
+        }
     }
 
     private CouponEvaluation evaluateCoupon(Coupon coupon, List<OrderItemContext> items, boolean seckillOrder) {
@@ -498,28 +653,24 @@ public class CouponService {
     }
 
     @Transactional
-    public ReservedCoupons reserveForOrder(Long userId, List<Long> userCouponIds, List<OrderItemContext> items,
-                                           boolean seckillOrder, String orderNo) {
-        List<Long> ids = normalizeIds(userCouponIds);
-        if (ids.isEmpty()) {
+    public ReservedOrderCoupons reserveForOrder(Long userId, List<ShopCouponSelection> shopSelections,
+                                                List<OrderItemContext> items, boolean seckillOrder,
+                                                String orderNo) {
+        Map<Long, List<OrderItemContext>> itemsByShop = groupByShop(items);
+        Map<Long, List<Long>> selectedByShop = resolveSelections(shopSelections, List.of(), itemsByShop.keySet());
+        validateCrossShopCouponIds(selectedByShop);
+        List<Long> allIds = selectedByShop.values().stream().flatMap(List::stream).toList();
+        if (allIds.isEmpty()) {
             return null;
         }
-        if (ids.size() > MAX_STACKABLE_COUPONS) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_STACK_LIMIT);
-        }
-        BigDecimal originalAmount = items.stream()
-                .map(OrderItemContext::amount)
-                .reduce(ZERO_AMOUNT, BigDecimal::add)
-                .setScale(2, RoundingMode.HALF_UP);
 
-        List<UserCoupon> userCoupons = userCouponMapper.selectByIds(ids);
+        List<UserCoupon> userCoupons = userCouponMapper.selectByIds(allIds);
         Map<Long, UserCoupon> userCouponMap = userCoupons.stream()
                 .collect(Collectors.toMap(UserCoupon::getId, Function.identity()));
         Map<Long, Coupon> couponMap = couponMapper.selectByIds(userCoupons.stream()
                         .map(UserCoupon::getCouponId).distinct().toList()).stream()
                 .collect(Collectors.toMap(Coupon::getId, Function.identity()));
-
-        for (Long id : ids) {
+        for (Long id : allIds) {
             UserCoupon userCoupon = userCouponMap.get(id);
             if (userCoupon == null || !userCoupon.getUserId().equals(userId)) {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "优惠券不存在，请重新选择");
@@ -528,39 +679,56 @@ public class CouponService {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "优惠券不存在，请重新选择");
             }
         }
-        if (ids.size() > 1) {
-            for (Long id : ids) {
-                Coupon coupon = couponMap.get(userCouponMap.get(id).getCouponId());
-                if (!Boolean.TRUE.equals(coupon.getStackable())) {
-                    throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_STACK_NOT_ALLOWED);
-                }
-            }
-        }
 
         LocalDateTime now = LocalDateTime.now();
-        Map<Long, EvaluatedCoupon> evaluations = new HashMap<>();
-        for (Long id : ids) {
-            UserCoupon userCoupon = userCouponMap.get(id);
-            Coupon coupon = couponMap.get(userCoupon.getCouponId());
-            if (!USER_UNUSED.equals(userCoupon.getStatus())) {
-                throw new BusinessException(ErrorCode.CONFLICT, MSG_COUPON_USED);
+        List<ReservedShopCoupons> shopPlans = new ArrayList<>();
+        List<ReservedCoupon> allReserved = new ArrayList<>();
+        BigDecimal totalDiscount = ZERO_AMOUNT;
+        for (Map.Entry<Long, List<Long>> entry : selectedByShop.entrySet()) {
+            Long shopId = entry.getKey();
+            List<Long> ids = entry.getValue();
+            List<OrderItemContext> shopItems = itemsByShop.getOrDefault(shopId, List.of());
+            if (ids.size() > 1) {
+                for (Long id : ids) {
+                    Coupon coupon = couponMap.get(userCouponMap.get(id).getCouponId());
+                    if (!Boolean.TRUE.equals(coupon.getStackable())) {
+                        throw new BusinessException(ErrorCode.BAD_REQUEST, MSG_STACK_NOT_ALLOWED);
+                    }
+                }
             }
-            if (now.isBefore(coupon.getValidStart())) {
-                throw new BusinessException(ErrorCode.CONFLICT, "优惠券尚未生效，请稍后再使用");
+            Map<Long, EvaluatedCoupon> evaluations = new HashMap<>();
+            for (Long id : ids) {
+                UserCoupon userCoupon = userCouponMap.get(id);
+                Coupon coupon = couponMap.get(userCoupon.getCouponId());
+                if (!USER_UNUSED.equals(userCoupon.getStatus())) {
+                    throw new BusinessException(ErrorCode.CONFLICT, MSG_COUPON_USED);
+                }
+                if (now.isBefore(coupon.getValidStart())) {
+                    throw new BusinessException(ErrorCode.CONFLICT, "优惠券尚未生效，请稍后再使用");
+                }
+                if (now.isAfter(coupon.getValidEnd())) {
+                    throw new BusinessException(ErrorCode.CONFLICT, "优惠券已过期，请重新选择");
+                }
+                CouponEvaluation evaluation = evaluateCoupon(coupon, shopItems, seckillOrder);
+                if (!evaluation.usable()) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST,
+                            reserveMessage(evaluation.unusableReason()));
+                }
+                evaluations.put(id, new EvaluatedCoupon(userCoupon, coupon, evaluation.eligibleAmount(),
+                        evaluation.estimatedDiscount(), true, "", null));
             }
-            if (now.isAfter(coupon.getValidEnd())) {
-                throw new BusinessException(ErrorCode.CONFLICT, "优惠券已过期，请重新选择");
+            StackPlan plan = buildPlan(ids, evaluations, sumAmounts(shopItems));
+            if (!plan.coupons().isEmpty()) {
+                shopPlans.add(new ReservedShopCoupons(shopId, plan.coupons(), plan.totalDiscount()));
+                allReserved.addAll(plan.coupons());
+                totalDiscount = totalDiscount.add(plan.totalDiscount());
             }
-            CouponEvaluation evaluation = evaluateCoupon(coupon, items, seckillOrder);
-            if (!evaluation.usable()) {
-                throw new BusinessException(ErrorCode.BAD_REQUEST, reserveMessage(evaluation.unusableReason()));
-            }
-            evaluations.put(id, new EvaluatedCoupon(userCoupon, coupon, evaluation.eligibleAmount(),
-                    evaluation.estimatedDiscount(), true, "", null));
+        }
+        if (allReserved.isEmpty()) {
+            return null;
         }
 
-        StackPlan plan = buildPlan(ids, evaluations, originalAmount);
-        for (ReservedCoupon reserved : plan.coupons()) {
+        for (ReservedCoupon reserved : allReserved) {
             int locked = userCouponMapper.update(null, Wrappers.<UserCoupon>lambdaUpdate()
                     .eq(UserCoupon::getId, reserved.userCouponId())
                     .eq(UserCoupon::getUserId, userId)
@@ -572,7 +740,7 @@ public class CouponService {
                 throw new BusinessException(ErrorCode.CONFLICT, MSG_COUPON_USED);
             }
         }
-        return new ReservedCoupons(plan.coupons(), plan.totalDiscount());
+        return new ReservedOrderCoupons(shopPlans, totalDiscount.setScale(2, RoundingMode.HALF_UP));
     }
 
     public void attachOrder(String orderNo, Long orderId) {
@@ -665,18 +833,37 @@ public class CouponService {
     public record OrderItemContext(Long productId, Long categoryId, Long shopId, BigDecimal amount) {
     }
 
+    public record ShopCouponSelection(Long shopId, List<Long> userCouponIds) {
+    }
+
     public record ReservedCoupon(Long userCouponId, Long couponId, String couponName, BigDecimal discountAmount) {
     }
 
-    public record ReservedCoupons(List<ReservedCoupon> coupons, BigDecimal totalDiscount) {
+    public record ReservedShopCoupons(Long shopId, List<ReservedCoupon> coupons, BigDecimal totalDiscount) {
         public String namesText() {
             return coupons.stream().map(ReservedCoupon::couponName)
                     .collect(Collectors.joining("、"));
         }
+    }
+
+    public record ReservedOrderCoupons(List<ReservedShopCoupons> shops, BigDecimal totalDiscount) {
+        public String namesText() {
+            return shops.stream()
+                    .map(ReservedShopCoupons::namesText)
+                    .filter(text -> !text.isBlank())
+                    .collect(Collectors.joining("、"));
+        }
 
         public Long primaryUserCouponId() {
-            return coupons.isEmpty() ? null : coupons.get(0).userCouponId();
+            return coupons().stream().map(ReservedCoupon::userCouponId).findFirst().orElse(null);
         }
+
+        public List<ReservedCoupon> coupons() {
+            return shops.stream().flatMap(shop -> shop.coupons().stream()).toList();
+        }
+    }
+
+    private record CouponCandidate(UserCoupon userCoupon, Coupon coupon, String scopeName) {
     }
 
     private record CouponEvaluation(BigDecimal eligibleAmount, BigDecimal estimatedDiscount,

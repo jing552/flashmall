@@ -13,5 +13,7 @@ public record CheckoutCouponPreviewRequest(
         List<CheckoutCouponItemRequest> items,
         Long seckillId,
         @Size(max = 3, message = "每单最多叠加使用 3 张可叠加优惠券，请减少选择")
-        List<@NotNull(message = "优惠券不能为空") Long> selectedUserCouponIds) {
+        List<@NotNull(message = "优惠券不能为空") Long> selectedUserCouponIds,
+        @Valid
+        List<ShopCouponSelectionRequest> shopCoupons) {
 }

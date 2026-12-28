@@ -6,5 +6,7 @@ public record CheckoutCouponApplyView(
         Long userCouponId,
         Long couponId,
         String couponName,
-        BigDecimal discountAmount) {
+        BigDecimal discountAmount,
+        Long shopId,
+        String shopName) {
 }

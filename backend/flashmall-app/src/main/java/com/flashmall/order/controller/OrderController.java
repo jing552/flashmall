@@ -87,9 +87,10 @@ public class OrderController {
         return ApiResponse.ok(orderCancellationService.cancelByUser(currentUser.id(), id));
     }
 
-    @PostMapping("/{id}/confirm")
-    public ApiResponse<OrderView> confirm(@AuthenticationPrincipal AuthenticatedUser currentUser,
-                                          @PathVariable Long id) {
-        return ApiResponse.ok(orderService.confirm(currentUser.id(), id));
+    @PostMapping("/{orderId}/sub-orders/{subOrderId}/confirm")
+    public ApiResponse<OrderView> confirmSubOrder(@AuthenticationPrincipal AuthenticatedUser currentUser,
+                                                  @PathVariable Long orderId,
+                                                  @PathVariable Long subOrderId) {
+        return ApiResponse.ok(orderService.confirmSubOrder(currentUser.id(), orderId, subOrderId));
     }
 }

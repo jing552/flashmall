@@ -9,12 +9,15 @@ import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderCoupon;
 import com.flashmall.order.entity.OrderItem;
+import com.flashmall.order.entity.OrderSubOrder;
 import com.flashmall.order.enums.OrderStatus;
 import com.flashmall.order.mapper.OrderCouponMapper;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.mapper.OrderSubOrderMapper;
 import com.flashmall.order.vo.OrderCouponView;
 import com.flashmall.order.vo.OrderItemView;
+import com.flashmall.order.vo.OrderSubOrderView;
 import com.flashmall.order.vo.OrderView;
 import com.flashmall.review.entity.Review;
 import com.flashmall.review.mapper.ReviewMapper;
@@ -33,15 +36,17 @@ public class OrderQueryService {
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final OrderSubOrderMapper orderSubOrderMapper;
     private final OrderCouponMapper orderCouponMapper;
     private final ReviewMapper reviewMapper;
     private final UserMapper userMapper;
 
     public OrderQueryService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                             OrderCouponMapper orderCouponMapper, ReviewMapper reviewMapper,
-                             UserMapper userMapper) {
+                             OrderSubOrderMapper orderSubOrderMapper, OrderCouponMapper orderCouponMapper,
+                             ReviewMapper reviewMapper, UserMapper userMapper) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
+        this.orderSubOrderMapper = orderSubOrderMapper;
         this.orderCouponMapper = orderCouponMapper;
         this.reviewMapper = reviewMapper;
         this.userMapper = userMapper;
@@ -126,6 +131,13 @@ public class OrderQueryService {
                 .orderByAsc(OrderItem::getId));
         Map<Long, List<OrderItem>> itemsByOrder = items.stream()
                 .collect(Collectors.groupingBy(OrderItem::getOrderId));
+        List<OrderSubOrder> subOrders = orderSubOrderMapper.selectList(Wrappers.<OrderSubOrder>lambdaQuery()
+                .in(OrderSubOrder::getOrderId, orderIds)
+                .orderByAsc(OrderSubOrder::getId));
+        Map<Long, OrderSubOrder> subOrderById = subOrders.stream()
+                .collect(Collectors.toMap(OrderSubOrder::getId, Function.identity(), (left, right) -> left));
+        Map<Long, List<OrderSubOrder>> subOrdersByOrder = subOrders.stream()
+                .collect(Collectors.groupingBy(OrderSubOrder::getOrderId));
         List<OrderCoupon> orderCoupons = orderCouponMapper.selectList(Wrappers.<OrderCoupon>lambdaQuery()
                 .in(OrderCoupon::getOrderId, orderIds)
                 .orderByAsc(OrderCoupon::getId));
@@ -143,30 +155,11 @@ public class OrderQueryService {
                 .collect(Collectors.toMap(User::getId, User::getUsername, (left, right) -> left));
 
         return orders.stream()
-                .map(order -> new OrderView(
-                        order.getId(),
-                        order.getOrderNo(),
-                        order.getUserId(),
-                        usernames.getOrDefault(order.getUserId(), ""),
-                        order.getStatus(),
-                        order.getOriginalAmount() == null ? order.getTotalAmount() : order.getOriginalAmount(),
-                        order.getDiscountAmount() == null ? java.math.BigDecimal.ZERO : order.getDiscountAmount(),
-                        order.getTotalAmount(),
-                        order.getCouponName() == null ? "" : order.getCouponName(),
-                        order.getUserCouponId(),
-                        order.getSeckillActivityId(),
-                        order.getSeckillName() == null ? "" : order.getSeckillName(),
-                        order.getReceiverName(),
-                        order.getReceiverPhone(),
-                        order.getReceiverAddress(),
-                        order.getCreatedAt(),
-                        order.getPaidAt(),
-                        order.getShippedAt(),
-                        order.getCompletedAt(),
-                        order.getCancelledAt(),
-                        order.getCancelReason(),
-                        itemsByOrder.getOrDefault(order.getId(), List.of()).stream()
-                                .map(item -> new OrderItemView(
+                .map(order -> {
+                    List<OrderItemView> itemViews = itemsByOrder.getOrDefault(order.getId(), List.of()).stream()
+                            .map(item -> {
+                                OrderSubOrder subOrder = subOrderById.get(item.getSubOrderId());
+                                return new OrderItemView(
                                         item.getId(),
                                         item.getProductId(),
                                         item.getSkuId(),
@@ -176,9 +169,60 @@ public class OrderQueryService {
                                         item.getUnitPrice(),
                                         item.getQuantity(),
                                         item.getSubtotal(),
-                                        reviewedItemIds.contains(item.getId())))
-                                .toList(),
-                        couponViews(order, couponsByOrder.getOrDefault(order.getId(), List.of()))))
+                                        reviewedItemIds.contains(item.getId()),
+                                        subOrder == null ? null : subOrder.getId(),
+                                        subOrder == null ? null : subOrder.getSubOrderNo(),
+                                        subOrder == null ? null : subOrder.getShopId(),
+                                        subOrder == null ? null : subOrder.getShopName(),
+                                        subOrder == null ? null : subOrder.getStatus());
+                            })
+                            .toList();
+                    List<OrderSubOrderView> subOrderViews = subOrdersByOrder
+                            .getOrDefault(order.getId(), List.of()).stream()
+                            .map(subOrder -> new OrderSubOrderView(
+                                    subOrder.getId(),
+                                    subOrder.getSubOrderNo(),
+                                    subOrder.getShopId(),
+                                    subOrder.getShopName(),
+                                    subOrder.getStatus(),
+                                    subOrder.getOriginalAmount(),
+                                    subOrder.getDiscountAmount(),
+                                    subOrder.getTotalAmount(),
+                                    subOrder.getPaidAt(),
+                                    subOrder.getShippedAt(),
+                                    subOrder.getReceivedAt(),
+                                    subOrder.getCompletedAt(),
+                                    subOrder.getCancelledAt(),
+                                    itemViews.stream()
+                                            .filter(item -> subOrder.getId().equals(item.subOrderId()))
+                                            .toList()))
+                            .toList();
+                    return new OrderView(
+                            order.getId(),
+                            order.getOrderNo(),
+                            order.getUserId(),
+                            usernames.getOrDefault(order.getUserId(), ""),
+                            order.getStatus(),
+                            order.getOriginalAmount() == null ? order.getTotalAmount() : order.getOriginalAmount(),
+                            order.getDiscountAmount() == null ? java.math.BigDecimal.ZERO : order.getDiscountAmount(),
+                            order.getTotalAmount(),
+                            order.getCouponName() == null ? "" : order.getCouponName(),
+                            order.getUserCouponId(),
+                            order.getSeckillActivityId(),
+                            order.getSeckillName() == null ? "" : order.getSeckillName(),
+                            order.getReceiverName(),
+                            order.getReceiverPhone(),
+                            order.getReceiverAddress(),
+                            order.getCreatedAt(),
+                            order.getPaidAt(),
+                            order.getShippedAt(),
+                            order.getCompletedAt(),
+                            order.getCancelledAt(),
+                            order.getCancelReason(),
+                            itemViews,
+                            couponViews(order, couponsByOrder.getOrDefault(order.getId(), List.of())),
+                            subOrderViews);
+                })
                 .toList();
     }
 

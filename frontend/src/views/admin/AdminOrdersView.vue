@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { adminGetOrderApi, adminListOrdersApi, adminShipOrderApi } from '../../api/admin'
-import { ApiError, getErrorMessage } from '../../api/http'
-import ProductImage from '../../components/ProductImage.vue'
-import { confirmDialog } from '../../utils/dialog'
+import { adminGetOrderApi, adminListOrdersApi } from '../../api/admin'
+import { getErrorMessage } from '../../api/http'
 import {
   formatDateTime,
   formatMoney,
@@ -38,7 +35,6 @@ const page = ref(1)
 const loading = ref(false)
 const loaded = ref(false)
 const errorMessage = ref('')
-const shippingId = ref<number | null>(null)
 
 const detailVisible = ref(false)
 const detailLoading = ref(false)
@@ -103,35 +99,6 @@ function handlePageChange(nextPage: number) {
   void loadOrders()
 }
 
-async function handleShip(order: OrderView) {
-  if (shippingId.value !== null) return
-  const ok = await confirmDialog(
-    '确认该订单已发货吗？发货后买家可确认收货。',
-    '订单发货',
-    'info',
-  )
-  if (!ok) return
-  shippingId.value = order.id
-  try {
-    await adminShipOrderApi(order.id)
-    ElMessage.success('发货成功')
-    await loadOrders()
-    if (detailVisible.value && detailOrder.value?.id === order.id) {
-      await loadDetail(order.id)
-    }
-  } catch (error) {
-    ElMessage.error(getErrorMessage(error, '发货失败'))
-    if (error instanceof ApiError && error.status === 409) {
-      await loadOrders()
-      if (detailVisible.value && detailOrder.value?.id === order.id) {
-        await loadDetail(order.id)
-      }
-    }
-  } finally {
-    shippingId.value = null
-  }
-}
-
 async function loadDetail(id: number) {
   detailLoading.value = true
   detailError.value = ''
@@ -163,8 +130,13 @@ function retryDetail() {
     <div class="admin-page-head">
       <div>
         <h2>订单管理</h2>
-        <p>查询全部订单、查看订单详情，并为已支付订单发货</p>
+        <p>查询全部订单与各店铺发货进度；商城订单由卖家发货，平台仅管理积分兑换奖品发货</p>
       </div>
+    </div>
+
+    <div class="admin-readonly-notice">
+      <span>ℹ️</span>
+      <span>本页为只读视图：普通订单由各店铺卖家独立发货，买家按店铺确认收货；管理员仅需在「积分管理 → 兑换记录」中处理积分兑换奖品的发货。</span>
     </div>
 
     <div class="fm-card admin-filter-card">
@@ -222,6 +194,16 @@ function retryDetail() {
                 <span class="price-text">{{ formatMoney(row.totalAmount) }}</span>
               </template>
             </el-table-column>
+            <el-table-column label="店铺发货进度" min-width="210">
+              <template #default="{ row }">
+                <div class="suborder-summary">
+                  <span v-for="sub in row.subOrders" :key="sub.id" class="suborder-chip">
+                    {{ sub.shopName }} · {{ orderStatusLabel(sub.status) }}
+                  </span>
+                  <span v-if="!row.subOrders?.length" class="muted">—</span>
+                </div>
+              </template>
+            </el-table-column>
             <el-table-column label="状态" width="105" align="center">
               <template #default="{ row }">
                 <span class="status-pill" :class="orderStatusClass(row.status)">
@@ -232,20 +214,9 @@ function retryDetail() {
             <el-table-column label="下单时间" min-width="170">
               <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="180" fixed="right">
+            <el-table-column label="操作" width="110" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openDetail(row as OrderView)">查看详情</el-button>
-                <el-button
-                  v-if="row.status === 'PAID'"
-                  type="primary"
-                  size="small"
-                  round
-                  :loading="shippingId === row.id"
-                  :disabled="shippingId !== null"
-                  @click="handleShip(row as OrderView)"
-                >
-                  发货
-                </el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -336,29 +307,26 @@ function retryDetail() {
         </div>
 
         <div class="drawer-block">
-          <h4>商品明细</h4>
-          <div v-for="item in detailOrder.items" :key="item.id" class="drawer-item">
-            <div class="drawer-item-thumb">
-              <ProductImage :src="item.imageUrl" :alt="item.productName" />
+          <h4>店铺发货单</h4>
+          <div v-for="sub in detailOrder.subOrders" :key="sub.id" class="drawer-suborder">
+            <div class="drawer-suborder-head">
+              <strong>{{ sub.shopName }}</strong>
+              <span class="status-pill" :class="orderStatusClass(sub.status)">
+                {{ orderStatusLabel(sub.status) }}
+              </span>
             </div>
-            <div class="drawer-item-info">
-              <strong>{{ item.productName }}</strong>
-              <span>{{ formatMoney(item.unitPrice) }} × {{ item.quantity }}</span>
+            <div class="drawer-suborder-meta">
+              <span>发货单 {{ sub.subOrderNo }}</span>
+              <span>本店实收 {{ formatMoney(sub.totalAmount) }}</span>
+              <span v-if="sub.shippedAt">发货 {{ formatDateTime(sub.shippedAt) }}</span>
+              <span v-if="sub.completedAt">完成 {{ formatDateTime(sub.completedAt) }}</span>
             </div>
-            <span class="drawer-item-subtotal">{{ formatMoney(item.subtotal) }}</span>
+            <div v-for="item in sub.items" :key="item.id" class="drawer-suborder-item">
+              <span>{{ item.productName }} × {{ item.quantity }}</span>
+              <strong>{{ formatMoney(item.subtotal) }}</strong>
+            </div>
           </div>
-        </div>
-
-        <div v-if="detailOrder.status === 'PAID'" class="drawer-actions">
-          <el-button
-            type="primary"
-            round
-            :loading="shippingId === detailOrder.id"
-            :disabled="shippingId !== null"
-            @click="handleShip(detailOrder)"
-          >
-            确认发货
-          </el-button>
+          <p v-if="!detailOrder.subOrders?.length" class="muted">暂无发货单信息</p>
         </div>
       </div>
     </el-drawer>
@@ -465,8 +433,76 @@ function retryDetail() {
   color: #3a302b;
 }
 
-.drawer-actions {
+.admin-readonly-notice {
   display: flex;
-  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: #fff8f2;
+  border: 1px solid #f5e3d6;
+  color: #8a6a55;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.suborder-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.suborder-chip {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff4ee;
+  color: #b84b1e;
+  font-size: 11.5px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.drawer-suborder {
+  padding: 8px 0;
+  border-bottom: 1px solid #f1e8e2;
+}
+
+.drawer-suborder:last-child {
+  border-bottom: none;
+}
+
+.drawer-suborder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: #3a302b;
+}
+
+.drawer-suborder-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0;
+  color: #9a8f88;
+  font-size: 11.5px;
+}
+
+.drawer-suborder-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  color: #5f544e;
+  font-size: 12px;
+}
+
+.drawer-suborder-item strong {
+  color: #3a302b;
 }
 </style>

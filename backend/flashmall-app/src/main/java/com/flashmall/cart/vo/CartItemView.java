@@ -6,6 +6,8 @@ public record CartItemView(
         Long id,
         Long productId,
         Long skuId,
+        Long shopId,
+        String shopName,
         String name,
         String skuName,
         String imageUrl,

@@ -27,5 +27,6 @@ public record OrderView(
         LocalDateTime cancelledAt,
         String cancelReason,
         List<OrderItemView> items,
-        List<OrderCouponView> coupons) {
+        List<OrderCouponView> coupons,
+        List<OrderSubOrderView> subOrders) {
 }

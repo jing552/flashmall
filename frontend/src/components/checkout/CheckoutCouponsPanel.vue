@@ -3,12 +3,14 @@ import type { CheckoutCouponView } from '../../types'
 import { formatDateTime, formatMoney } from '../../utils/format'
 
 defineProps<{
+  shopName: string
+  shopSubtotal: number
+  shopDiscount: number
   coupons: CheckoutCouponView[]
   selectedUserCouponIds: number[]
   loading: boolean
   applying: boolean
   maxStackable: number
-  previewError: string
 }>()
 
 const emit = defineEmits<{
@@ -24,24 +26,22 @@ function formatCouponDate(value?: string): string {
 <template>
   <section class="fm-card checkout-card coupon-card">
     <div class="card-head">
-      <h2>优惠券</h2>
+      <div class="coupon-shop-title">
+        <h2>{{ shopName }} · 优惠券</h2>
+        <span class="coupon-shop-subtotal">
+          本店小计 {{ formatMoney(shopSubtotal) }}
+          <template v-if="shopDiscount > 0">，已优惠 {{ formatMoney(shopDiscount) }}</template>
+        </span>
+      </div>
       <router-link :to="{ name: 'campaign-year-end' }" class="manage-address">去领券中心</router-link>
     </div>
     <p class="coupon-rule-tip">
-      可叠加券最多同享 {{ maxStackable }} 张，不可叠加券仅可单独使用；每张券按各自的适用范围和门槛独立计算。
+      每个店铺订单独立用券：可叠加券最多同享 {{ maxStackable }} 张，不可叠加券仅可单独使用；每张券按各自的适用范围和门槛独立计算。
     </p>
-    <el-alert
-      v-if="previewError"
-      type="warning"
-      :closable="false"
-      show-icon
-      :title="previewError"
-      class="coupon-preview-alert"
-    />
 
     <div v-if="loading && coupons.length === 0" class="coupon-empty">优惠券加载中...</div>
     <div v-else-if="coupons.length === 0" class="coupon-empty">
-      暂无可用优惠券，
+      本店暂无可用优惠券，
       <router-link :to="{ name: 'campaign-year-end' }" class="coupon-link">去领券中心看看</router-link>
     </div>
     <div v-else class="coupon-options">
@@ -54,7 +54,7 @@ function formatCouponDate(value?: string): string {
       >
         <span class="option-radio"></span>
         <span class="coupon-option-main">
-          <strong>不使用优惠券</strong>
+          <strong>本店不使用优惠券</strong>
           <small>保留优惠券，下次下单再用</small>
         </span>
       </button>
@@ -84,9 +84,9 @@ function formatCouponDate(value?: string): string {
             · {{ coupon.scopeName }}
             · 有效期至 {{ formatCouponDate(coupon.validEnd) }}
           </small>
-          <small>本单适用商品金额 {{ formatMoney(coupon.eligibleAmount) }}</small>
+          <small>本店适用商品金额 {{ formatMoney(coupon.eligibleAmount) }}</small>
           <small v-if="!coupon.usable" class="coupon-unusable-tip">
-            {{ coupon.unusableReason || '当前订单暂不可用' }}
+            {{ coupon.unusableReason || '当前店铺订单暂不可用' }}
           </small>
         </span>
         <span class="coupon-option-amount">
@@ -106,10 +106,23 @@ function formatCouponDate(value?: string): string {
   margin-bottom: 12px;
 }
 
+.coupon-shop-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
 .card-head h2 {
   margin: 0;
   font-size: 18px;
   color: #2c2320;
+}
+
+.coupon-shop-subtotal {
+  color: #9a8f88;
+  font-size: 12px;
 }
 
 .manage-address {
@@ -128,11 +141,6 @@ function formatCouponDate(value?: string): string {
   color: #a39891;
   font-size: 12px;
   line-height: 1.6;
-}
-
-.coupon-preview-alert {
-  margin-bottom: 12px;
-  border-radius: 10px;
 }
 
 .coupon-empty {
@@ -292,6 +300,10 @@ function formatCouponDate(value?: string): string {
 @media (max-width: 620px) {
   .coupon-options {
     grid-template-columns: 1fr;
+  }
+
+  .card-head {
+    align-items: flex-start;
   }
 }
 </style>

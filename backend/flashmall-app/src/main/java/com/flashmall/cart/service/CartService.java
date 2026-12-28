@@ -64,6 +64,14 @@ public class CartService {
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
         Map<Long, ProductSku> skus = skuMapper.selectByIds(skuIds).stream()
                 .collect(Collectors.toMap(ProductSku::getId, Function.identity()));
+        List<Long> shopIds = products.values().stream()
+                .map(Product::getShopId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> shopNames = shopIds.isEmpty() ? Map.of()
+                : shopMapper.selectByIds(shopIds).stream()
+                        .collect(Collectors.toMap(Shop::getId, Shop::getName, (left, right) -> left));
 
         int totalQuantity = 0;
         BigDecimal totalAmount = ZERO_AMOUNT;
@@ -90,6 +98,8 @@ public class CartService {
                     item.getId(),
                     product.getId(),
                     item.getSkuId(),
+                    product.getShopId(),
+                    shopNames.getOrDefault(product.getShopId(), ""),
                     product.getName(),
                     skuName,
                     imageUrl,

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { API_BASE, api, applyBrowserSession, login, registerBuyer, seedCouponScenario } from './support'
 
-test('卖家后台店铺订单只读视图展示本店订单与经营统计', async ({ page }) => {
+test('卖家后台店铺订单支持查看买家收货信息并独立发货', async ({ page }) => {
   const scenario = await seedCouponScenario()
   const adminToken = scenario.adminLogin.accessToken
   const suffix = Date.now().toString(36)
@@ -11,7 +11,7 @@ test('卖家后台店铺订单只读视图展示本店订单与经营统计', as
     password: 'pass1234',
     nickname: 'E2E订单掌柜',
     shopName: `E2E订单店铺-${suffix}`,
-    description: 'E2E 卖家订单只读面板测试店铺',
+    description: 'E2E 卖家订单发货测试店铺',
   })
   const sellerLogin = await login(sellerUsername, 'pass1234')
   const sellerToken = sellerLogin.accessToken
@@ -67,9 +67,9 @@ test('卖家后台店铺订单只读视图展示本店订单与经营统计', as
   await applyBrowserSession(page, sellerLogin)
   await page.goto('/seller/orders')
   await expect(page.locator('.admin-page-head h2')).toHaveText('店铺订单')
-  await expect(page.locator('.seller-orders-notice')).toContainText('只读视图')
+  await expect(page.locator('.seller-orders-notice')).toContainText('各店铺独立发货')
   const statCards = page.locator('.seller-stat-card')
-  await expect(statCards.filter({ hasText: '全部订单' })).toContainText('1')
+  await expect(statCards.filter({ hasText: '全部发货单' })).toContainText('1')
   await expect(statCards.filter({ hasText: '待发货订单' })).toContainText('1')
   await expect(statCards.filter({ hasText: '累计销售额' })).toContainText('¥132.00')
   await expect(statCards.filter({ hasText: '今日销售额' })).toContainText('¥132.00')
@@ -79,10 +79,40 @@ test('卖家后台店铺订单只读视图展示本店订单与经营统计', as
   await expect(orderRow).toContainText(productName)
   await expect(orderRow).toContainText('已支付')
   await expect(orderRow).toContainText('¥132.00')
-  await expect(orderRow).not.toContainText('13800138000')
-  await expect(orderRow).not.toContainText('上海市测试路 3 号')
+  await expect(orderRow).toContainText('买家收货人')
+  await expect(orderRow).toContainText('13800138000')
+  await expect(orderRow).toContainText('上海市测试路 3 号')
 
-  await page.getByPlaceholder('订单号 / 本店商品名称').fill(productName)
+  await page.getByPlaceholder('发货单号 / 订单号 / 本店商品名称').fill(productName)
   await page.getByRole('button', { name: '查询' }).click()
   await expect(page.locator('.el-table__body tbody tr', { hasText: orderNo })).toHaveCount(1)
+
+  await page.locator('.el-table__body tbody tr', { hasText: orderNo }).getByRole('button', { name: '发货' }).click()
+  await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+  await expect(page.locator('.el-message').filter({ hasText: '发货成功' })).toBeVisible()
+  await expect(page.locator('.el-table__body tbody tr', { hasText: orderNo })).toContainText('已发货', {
+    timeout: 10_000,
+  })
+  await expect(statCards.filter({ hasText: '待发货订单' })).toContainText('0')
+  await expect(statCards.filter({ hasText: '累计销售额' })).toContainText('¥132.00')
+
+  const buyerOrder = await api<{
+    status: string
+    subOrders: Array<{ status: string; shippedAt?: string }>
+  }>('GET', `/api/orders/${orderId}`, buyer.login.accessToken)
+  expect(buyerOrder.status).toBe('SHIPPED')
+  expect(buyerOrder.subOrders[0].status).toBe('SHIPPED')
+  expect(buyerOrder.subOrders[0].shippedAt).toBeTruthy()
+})
+
+test('管理员订单管理为只读视图且不提供商城订单发货按钮', async ({ page }) => {
+  const scenario = await seedCouponScenario()
+  await applyBrowserSession(page, scenario.adminLogin)
+  await page.goto('/admin/orders')
+  await expect(page.locator('.admin-page-head h2')).toHaveText('订单管理')
+  await expect(page.locator('.admin-readonly-notice')).toContainText('只读视图')
+  await expect(page.locator('.admin-readonly-notice')).toContainText('积分兑换奖品的发货')
+  await expect(page.locator('.admin-table-card')).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.admin-table-card').getByRole('button', { name: '发货' })).toHaveCount(0)
+  await expect(page.locator('.admin-table-card').getByRole('button', { name: '确认发货' })).toHaveCount(0)
 })

@@ -91,6 +91,8 @@ export interface CartItemView {
   id: number
   productId: number
   skuId: number
+  shopId?: number
+  shopName?: string
   name: string
   skuName: string
   imageUrl?: string
@@ -121,6 +123,28 @@ export interface OrderItemView {
   quantity: number
   subtotal: number
   reviewed: boolean
+  subOrderId?: number
+  subOrderNo?: string
+  shopId?: number
+  shopName?: string
+  subOrderStatus?: OrderStatus | string
+}
+
+export interface OrderSubOrderView {
+  id: number
+  subOrderNo: string
+  shopId: number
+  shopName: string
+  status: OrderStatus | string
+  originalAmount: number
+  discountAmount: number
+  totalAmount: number
+  paidAt?: string
+  shippedAt?: string
+  receivedAt?: string
+  completedAt?: string
+  cancelledAt?: string
+  items: OrderItemView[]
 }
 
 export type CouponScopeType = 'ALL' | 'CATEGORY' | 'PRODUCT' | 'SHOP'
@@ -156,6 +180,7 @@ export interface OrderView {
   cancelReason?: string
   items: OrderItemView[]
   coupons?: OrderCouponView[]
+  subOrders: OrderSubOrderView[]
 }
 
 export interface SellerOrderItemView {
@@ -172,10 +197,17 @@ export interface SellerOrderItemView {
 
 export interface SellerOrderView {
   id: number
+  subOrderNo: string
+  orderId: number
   orderNo: string
   status: OrderStatus | string
+  originalAmount: number
+  discountAmount: number
   ownAmount: number
   ownQuantity: number
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
   createdAt: string
   paidAt?: string
   shippedAt?: string
@@ -404,6 +436,24 @@ export interface CheckoutCouponApplyView {
   couponId: number
   couponName: string
   discountAmount: number
+  shopId?: number
+  shopName?: string
+}
+
+export interface CheckoutShopCouponSelection {
+  shopId: number
+  userCouponIds: number[]
+}
+
+export interface CheckoutShopCouponGroupView {
+  shopId: number
+  shopName: string
+  originalAmount: number
+  discountAmount: number
+  payableAmount: number
+  coupons: CheckoutCouponView[]
+  appliedCoupons: CheckoutCouponApplyView[]
+  selectedUserCouponIds: number[]
 }
 
 export interface PointsCheckinOverview {
@@ -535,6 +585,7 @@ export interface CheckoutCouponPreviewView {
   discountAmount: number
   payableAmount: number
   maxStackable: number
+  shopGroups: CheckoutShopCouponGroupView[]
 }
 
 export interface AdminCouponView {

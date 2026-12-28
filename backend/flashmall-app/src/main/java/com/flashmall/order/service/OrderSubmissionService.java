@@ -8,6 +8,7 @@ import com.flashmall.order.mq.OrderCreateCoupon;
 import com.flashmall.order.mq.OrderCreateItem;
 import com.flashmall.order.mq.OrderCreateMessage;
 import com.flashmall.order.mq.OrderCreatePublisher;
+import com.flashmall.order.mq.OrderCreateShopDiscount;
 import com.flashmall.order.service.OrderSubmissionTracker.CreateOrderState;
 import com.flashmall.order.service.OrderSubmissionTracker.IdempotencyAcquisition;
 import com.flashmall.order.service.OrderSubmissionTracker.IdempotencyState;
@@ -19,6 +20,8 @@ import com.flashmall.product.service.StockService;
 import com.flashmall.product.service.StockService.ReserveOutcome;
 import com.flashmall.seckill.entity.SeckillActivity;
 import com.flashmall.seckill.service.SeckillService;
+import com.flashmall.shop.entity.Shop;
+import com.flashmall.shop.mapper.ShopMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -31,6 +34,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -56,12 +60,13 @@ public class OrderSubmissionService {
     private final CouponService couponService;
     private final SeckillService seckillService;
     private final CheckoutLineResolver checkoutLineResolver;
+    private final ShopMapper shopMapper;
 
     public OrderSubmissionService(OrderQueryService orderQueryService, StockService stockService,
                                   OrderSubmissionTracker submissionTracker,
                                   OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry,
                                   CouponService couponService, SeckillService seckillService,
-                                  CheckoutLineResolver checkoutLineResolver) {
+                                  CheckoutLineResolver checkoutLineResolver, ShopMapper shopMapper) {
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
         this.submissionTracker = submissionTracker;
@@ -70,6 +75,7 @@ public class OrderSubmissionService {
         this.couponService = couponService;
         this.seckillService = seckillService;
         this.checkoutLineResolver = checkoutLineResolver;
+        this.shopMapper = shopMapper;
     }
 
     public CreateOrderResponse submit(Long userId, CreateOrderRequest request, String rawIdempotencyKey) {
@@ -93,7 +99,7 @@ public class OrderSubmissionService {
             }
         }
 
-        CouponService.ReservedCoupons couponUsage = null;
+        CouponService.ReservedOrderCoupons couponUsage = null;
         SeckillService.SeckillReservation seckillUsage = null;
         try {
             submissionTracker.initSubmission(orderNo, userId, idempotencyKey,
@@ -115,8 +121,9 @@ public class OrderSubmissionService {
                 seckillQuantity = lines.get(0).quantity();
                 seckillUsage = seckillService.reserveForOrder(userId, seckillActivity, seckillQuantity, orderNo);
             }
-            List<Long> couponIds = resolveCouponIds(request);
-            if (!couponIds.isEmpty()) {
+            List<CouponService.ShopCouponSelection> couponSelections =
+                    resolveCouponSelections(request, lines);
+            if (!couponSelections.isEmpty()) {
                 List<CouponService.OrderItemContext> couponItems = new ArrayList<>();
                 for (CheckoutLineResolver.ResolvedLine line : lines) {
                     Product product = line.product();
@@ -124,7 +131,7 @@ public class OrderSubmissionService {
                             product.getId(), product.getCategoryId(), product.getShopId(), line.subtotal()));
                 }
                 couponUsage = couponService.reserveForOrder(
-                        userId, couponIds, couponItems, seckillActivity != null, orderNo);
+                        userId, couponSelections, couponItems, seckillActivity != null, orderNo);
             }
             BigDecimal discountAmount = couponUsage == null ? ZERO_AMOUNT : couponUsage.totalDiscount();
             BigDecimal payableAmount = originalAmount.subtract(discountAmount)
@@ -162,7 +169,10 @@ public class OrderSubmissionService {
                     request.receiverAddress().trim(),
                     LocalDateTime.now(),
                     idempotencyKey,
-                    idempotencyKey == null ? null : token);
+                    idempotencyKey == null ? null : token,
+                    couponUsage == null ? List.of() : couponUsage.shops().stream()
+                            .map(shop -> new OrderCreateShopDiscount(shop.shopId(), shop.totalDiscount()))
+                            .toList());
             try {
                 orderCreatePublisher.publish(message);
             } catch (RuntimeException ex) {
@@ -235,23 +245,47 @@ public class OrderSubmissionService {
         return new CreateOrderResponse(view.id(), view.orderNo(), view.status());
     }
 
-    private static List<Long> resolveCouponIds(CreateOrderRequest request) {
-        java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
+    private static List<CouponService.ShopCouponSelection> resolveCouponSelections(
+            CreateOrderRequest request, List<CheckoutLineResolver.ResolvedLine> lines) {
+        java.util.LinkedHashSet<Long> legacyIds = new java.util.LinkedHashSet<>();
         if (request.userCouponId() != null) {
-            ids.add(request.userCouponId());
+            legacyIds.add(request.userCouponId());
         }
         if (request.userCouponIds() != null) {
             for (Long id : request.userCouponIds()) {
                 if (id != null) {
-                    ids.add(id);
+                    legacyIds.add(id);
                 }
             }
         }
-        if (ids.size() > CouponService.MAX_STACKABLE_COUPONS) {
+        List<CouponService.ShopCouponSelection> shopSelections = request.shopCoupons() == null ? List.of()
+                : request.shopCoupons().stream()
+                        .map(selection -> new CouponService.ShopCouponSelection(
+                                selection.shopId(), selection.userCouponIds()))
+                        .toList();
+        boolean hasShopSelections = !shopSelections.isEmpty();
+        if (hasShopSelections && !legacyIds.isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请按店铺选择优惠券，请勿同时提交整单优惠券");
+        }
+        if (hasShopSelections) {
+            return shopSelections;
+        }
+        if (legacyIds.size() > CouponService.MAX_STACKABLE_COUPONS) {
             throw new BusinessException(ErrorCode.BAD_REQUEST,
                     "每单最多叠加使用 3 张可叠加优惠券，请减少选择");
         }
-        return new ArrayList<>(ids);
+        if (legacyIds.isEmpty()) {
+            return List.of();
+        }
+        java.util.Set<Long> shopIds = new java.util.LinkedHashSet<>();
+        for (CheckoutLineResolver.ResolvedLine line : lines) {
+            shopIds.add(line.product().getShopId());
+        }
+        if (shopIds.size() != 1) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "多店铺订单请按店铺分别选择优惠券");
+        }
+        return List.of(new CouponService.ShopCouponSelection(
+                shopIds.iterator().next(), new ArrayList<>(legacyIds)));
     }
 
     private OrderSnapshot buildSnapshot(List<CheckoutLineResolver.ResolvedLine> lines) {
@@ -259,6 +293,10 @@ public class OrderSubmissionService {
         Map<Long, String> displayNames = new HashMap<>();
         TreeMap<Long, Integer> quantities = new TreeMap<>();
         BigDecimal totalAmount = ZERO_AMOUNT;
+        Map<Long, String> shopNames = shopMapper.selectByIds(lines.stream()
+                        .map(line -> line.product().getShopId())
+                        .collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(Shop::getId, Shop::getName, (left, right) -> left));
         for (CheckoutLineResolver.ResolvedLine line : lines) {
             Product product = line.product();
             ProductSku sku = line.sku();
@@ -278,7 +316,9 @@ public class OrderSubmissionService {
                     imageUrl,
                     unitPrice,
                     quantity,
-                    subtotal));
+                    subtotal,
+                    product.getShopId(),
+                    shopNames.getOrDefault(product.getShopId(), "")));
             displayNames.put(sku.getId(), checkoutLineResolver.displayName(line));
             quantities.put(sku.getId(), quantity);
         }

@@ -49,7 +49,7 @@ const statCards = computed(() => {
     {
       label: '今日订单',
       value: String(data.todayOrders),
-      sub: `累计 ${data.totalOrders} 单 · 待发货 ${data.waitingShipOrders} 单`,
+      sub: `累计 ${data.totalOrders} 单 · 待卖家发货 ${data.waitingShipOrders} 单`,
       icon: '🧾',
       tone: 'blue',
     },
@@ -171,7 +171,7 @@ function goProducts() {
           <strong>待处理事项</strong>
           <div class="todo-items">
             <span v-if="overview.waitingShipOrders > 0">
-              🚚 {{ overview.waitingShipOrders }} 笔已支付订单待发货
+              🚚 {{ overview.waitingShipOrders }} 笔已支付订单待卖家发货
             </span>
             <span v-if="overview.pendingReplyReviews > 0">
               💬 {{ overview.pendingReplyReviews }} 条评价待回复
@@ -181,12 +181,11 @@ function goProducts() {
         <div class="todo-actions">
           <el-button
             v-if="overview.waitingShipOrders > 0"
-            type="primary"
             round
             size="small"
             @click="goOrders('PAID')"
           >
-            去发货
+            查看订单
           </el-button>
           <el-button
             v-if="overview.pendingReplyReviews > 0"

@@ -135,10 +135,6 @@ export function adminGetOrderApi(id: number): Promise<OrderView> {
   return apiRequest<OrderView>({ url: `/admin/orders/${id}`, method: 'get' })
 }
 
-export function adminShipOrderApi(id: number): Promise<OrderView> {
-  return apiRequest<OrderView>({ url: `/admin/orders/${id}/ship`, method: 'post' })
-}
-
 export function adminListReviewsApi(params: AdminReviewQuery): Promise<PageResult<AdminReview>> {
   return apiRequest<PageResult<AdminReview>>({ url: '/admin/reviews', method: 'get', params })
 }

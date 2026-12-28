@@ -2,15 +2,15 @@
 
 > 接口全量契约见 [`docs/api.md`](../../docs/api.md)；实现以代码与测试为准。本文件记录改功能时最容易踩坑的领域不变量。
 
-## 数据表与迁移（V1–V18）
+## 数据表与迁移（V1–V19）
 
 - 用户与权限：`users`（`username` 唯一、`phone` 可空唯一、`nickname`、`role`、`password_hash`）；V13 新增 `phone`。
 - 商品：`categories`、`shops`、`products`（`category_id`、`shop_id`、`price`=启用 SKU 最低价、`status`、`sales_count`）、`product_skus`（V12：`spec_values` JSON 文本、`spec_summary`、`price`、`stock`、`image_url`、`enabled`）、`inventory`（`stock`=启用 SKU 汇总）。
-- 交易：`cart_items`（唯一 `(user_id, sku_id)`）、`orders`（保留 `original_amount/discount_amount/user_coupon_id/total_amount` 兼容字段；`coupon_name` 在 V15 扩为 `VARCHAR(320)`，容纳最多 3 个 100 字券名拼接）、`order_items`（唯一 `(order_id, sku_id)`，保存 `product_id/sku_id/product_name/sku_name/unit_price/quantity/subtotal` 快照）、`order_coupons`（V14：每单多券快照，唯一 `(order_id, user_coupon_id)`，含 `coupon_id/coupon_name/discount_amount`）、`payments`、`reviews`（订单项唯一，含商家回复字段）。
+- 交易：`cart_items`（唯一 `(user_id, sku_id)`）、`orders`（保留 `original_amount/discount_amount/user_coupon_id/total_amount` 兼容字段；`coupon_name` 在 V15 扩为 `VARCHAR(320)`，容纳最多 3 个 100 字券名拼接）、`order_sub_orders`（V19：每个父订单按店铺拆分的独立发货单，唯一 `(order_id, shop_id)` 与 `sub_order_no`；含 `shop_id/shop_name/status/original_amount/discount_amount/total_amount/paid_at/shipped_at/received_at/completed_at/cancelled_at`）、`order_items`（唯一 `(order_id, sku_id)`，保存 `product_id/sku_id/product_name/sku_name/unit_price/quantity/subtotal` 快照与 V19 `sub_order_id` 外键）、`order_coupons`（V14：每单多券快照，唯一 `(order_id, user_coupon_id)`，含 `coupon_id/coupon_name/discount_amount`）、`payments`、`reviews`（订单项唯一，含商家回复字段）。
 - 营销：`coupons`（V14 新增 `scope_type/scope_id/stackable/exclude_seckill`，默认 `ALL/null/0/0`）、`user_coupons`（V18 唯一键 `(user_id, coupon_id, claim_token)`：`claim_token` 可空，领券中心写入 `'CLAIM'` 限领 1 张，积分兑换为 NULL 可持有多张同款；状态 `UNUSED/LOCKED/USED/EXPIRED`）；`seckill_activities`（绑定 `product_id + sku_id`、`seckill_price/total_quantity/claimed_count/per_user_limit`）、`seckill_user_quotas`、`seckill_orders`（`RESERVED/CONFIRMED/RELEASED`）。
 - 积分（V16/V17）：`points_accounts`（`user_id` 主键、`balance/total_earned/total_spent` 非负）、`points_ledger`（只追加：`change_amount` 正负、`balance_after`、`biz_type`、`biz_id`、`description`，唯一 `(user_id,biz_type,biz_id)` 幂等）、`points_checkins`（`checkin_date`、`streak_days`、`points`，唯一 `(user_id,checkin_date)`）；V17 新增 `points_rewards`（`reward_type` `COUPON`/`PRODUCT`、`coupon_id`/`product_id` 外键、`points_cost`、`stock`、`exchanged_count`、`per_user_limit`（V18 起为周期内次数）、`limit_period`（V18：`NONE`/`DAILY`/`WEEKLY`，默认 `DAILY`）、`sort_order`、`status`）、`points_redemptions`（用户/奖励快照、状态 `COMPLETED`/`PENDING_SHIPMENT`/`SHIPPED`、收货信息、`shipped_at`；V18 增加 `(user_id, reward_id, created_at)` 索引）、`points_rules`（单行 `id=1` 覆盖规则，`updated_by` 管理员外键）。
 - 互动与运营：`product_favorites`、`user_addresses`、`chat_conversations`（买家+店铺+商品唯一）、`chat_messages`、`notifications`、`site_contents`、`seller_applications`。
-- 迁移历史摘要：V1 基础表→V2 交易→V3 用户中心→V4 销量→V5 评价回复→V6 店铺/聊天→V7 通知/内容→V8 开店申请→V9 优惠券→V10 年终活动→V11 秒杀→V12 SKU→V13 手机号→V14 优惠券范围/叠加与订单券快照→V15 扩宽 `orders.coupon_name`→V16 积分系统→V17 积分兑换奖励/兑换记录/积分规则→V18 同款券多张（`user_coupons.claim_token`）与兑换周期限次（`points_rewards.limit_period`）。
+- 迁移历史摘要：V1 基础表→V2 交易→V3 用户中心→V4 销量→V5 评价回复→V6 店铺/聊天→V7 通知/内容→V8 开店申请→V9 优惠券→V10 年终活动→V11 秒杀→V12 SKU→V13 手机号→V14 优惠券范围/叠加与订单券快照→V15 扩宽 `orders.coupon_name`→V16 积分系统→V17 积分兑换奖励/兑换记录/积分规则→V18 同款券多张（`user_coupons.claim_token`）与兑换周期限次（`points_rewards.limit_period`）→V19 淘式父子订单（`order_sub_orders` 与 `order_items.sub_order_id`，历史订单按商品当前店铺回填子单）。
 
 ## 账号、手机号与权限
 
@@ -30,18 +30,21 @@
 - 不传 `skus` 的旧商品创建/编辑请求保持单默认规格/单 SKU 改价兼容；不传 `skuId` 的加购/下单自动用首个启用 SKU。
 - 商品列表/详情：`price` 取启用 SKU 最低价，`stock` 取启用 SKU 库存之和，`skus[]` 只返回启用规格。
 - 演示商品「机械键盘 Pro」4 个 SKU：86键/68键 × 黑色/白色，价格 299/309/279/289，库存 30/24/28/20；其余商品目前是默认单规格。
-- **店铺主页与公开店铺接口**：`GET /api/shops/{id}` 仅返回启用（`status=ACTIVE`）店铺的 `id/name/description/productCount`（`productCount` 为在售商品数），不存在或非启用返回 404「店铺不存在」，不泄露 `sellerUserId/status`；`GET /api/shops?keyword=` 返回启用店铺公开列表（按在售商品数倒序、id 升序，`keyword` 匹配名称/简介）；`GET /api/products` 支持 `shopId`+`categoryId`+`keyword` 过滤，仅返回该店铺 `ON_SALE` 商品（列表缓存 key 含这些筛选维度）；买家端 `/shops` 店铺列表页与 `/shops/:id` 店铺主页（分类筛选、店内搜索、排序分页）可用，商品详情店铺标签与销量榜店铺名均可点击进入店铺主页。
+- **店铺主页与公开店铺接口**：`GET /api/shops/{id}` 仅返回启用（`status=ACTIVE`）店铺的 `id/name/description/productCount`（`productCount` 为在售商品数），不存在或非启用返回 404「店铺不存在」，不泄露 `sellerUserId/status`；`GET /api/shops?keyword=` 返回启用店铺公开列表（按在售商品数倒序、id 升序，`keyword` 匹配名称/简介）；`GET /api/products` 支持 `shopId`+`categoryId`+`keyword` 过滤，仅返回该店铺 `ON_SALE` 商品（列表缓存 key 含这些筛选维度）；买家端 `/shops` 店铺列表页与 `/shops/:id` 店铺主页（分类筛选、店内搜索、排序分页）保留；顶部导航不再展示「店铺」链接，商品详情店铺标签与销量榜店铺名仍可点击进入 `/shops/:id`。
+- **后台新建商品归属**：管理员通过 `/api/admin/products` 新建商品时归入 `flashmall.seller.username` 对应的平台默认卖家店铺（`ShopService.requireDefaultSellerShop()`），使商品订单可由卖家履约发货；管理员仍可查看/编辑全部店铺商品。
 - **销量档位展示**：商品展示卡不直接显示 `salesCount`，统一通过前端 `salesTierLabel` 转成「已售 N+」（每 10 件一档，1–19→10+，20–29→20+；0 销量「新品」；缺货「暂时缺货」）；`FavoriteView` 也返回 `salesCount` 供收藏卡片使用；商品详情仍展示库存状态与已售件数。
 
 ## 购物车与订单
 
 - 购物车按 SKU 分行，上限数量 9999；加购校验商品在售、SKU 归属并启用、库存足够、不能购买自己店铺商品（按用户所属店铺判断）。
 - 下单请求 `items[{productId, skuId?, quantity}]`：同一商品不同 SKU 可同时下单；重复 SKU 需合并；一次最多 50 行。
-- 下单只接受服务端价格快照（绝不信任前端价格）；订单项保存规格名/图片/单价/小计快照。
-- 订单状态机：`PENDING_PAYMENT → PAID → SHIPPED → COMPLETED`；`PENDING_PAYMENT → CANCELLED`（用户取消或 30 分钟超时）。已支付订单不支持取消/退款（模拟支付）。
-- 支付成功：写模拟流水、优惠券 `LOCKED → USED`、按订单实付发放购物积分（幂等）、按订单项数量累计商品 `sales_count`、发通知；重复支付幂等返回原流水。
-- 取消/超时取消：条件更新抢取消权 → 回补 SKU 库存 + 同步商品汇总库存 + Redis → 释放优惠券 `LOCKED → UNUSED` → 释放秒杀名额 → 通知；重复取消幂等。
-- 售后评价仅 `COMPLETED` 订单可提交，每订单项一次，1–5 星 + 文本（≤500 字）；公开评价只展示昵称与商家回复。
+- 下单只接受服务端价格快照（绝不信任前端价格）；订单项保存规格名/图片/单价/小计快照与 `sub_order_id`。
+- **淘式父子订单（V19）**：一次结算生成一个父订单 + 按店铺拆分的 `order_sub_orders` 发货单；父订单优惠按店铺商品原价比例分摊到子单（分到分、最大余数法，子单优惠合计=父订单优惠、子单实收合计=父订单实付）；MQ 消息项携带 `shopId/shopName` 快照。
+- 父订单状态机：`PENDING_PAYMENT → PAID → SHIPPED（全部子单 SHIPPED/COMPLETED）→ COMPLETED（全部子单 COMPLETED）`；`PENDING_PAYMENT → CANCELLED`（用户取消或 30 分钟超时，全部子单同步 CANCELLED）。已支付订单不支持取消/退款（模拟支付）。
+- 子单状态机：`PENDING_PAYMENT → PAID → SHIPPED → COMPLETED`；`PENDING_PAYMENT → CANCELLED`。卖家仅能发自己店铺的子单（`PAID → SHIPPED`），部分发货时父订单保持 `PAID`；买家按子单确认收货（`SHIPPED → COMPLETED`），全部子单完成后父订单 `COMPLETED`。
+- 支付成功：父订单与全部子单转 `PAID`（记录 `paid_at`）→ 写模拟流水、优惠券 `LOCKED → USED`、按父订单实付发放购物积分（幂等）、累计商品 `sales_count`、通知买家并通知各店铺卖家新订单；重复支付幂等返回原流水。
+- 取消/超时取消：条件更新抢父订单取消权 → 同步子单 `CANCELLED` → 回补 SKU 库存 + 同步商品汇总库存 + Redis → 释放优惠券 `LOCKED → UNUSED` → 释放秒杀名额 → 通知；重复取消幂等。
+- 售后评价按订单项所属子单判断：子单 `COMPLETED`（或父订单 `COMPLETED`）可评价，每订单项一次，1–5 星 + 文本（≤500 字）；公开评价只展示昵称与商家回复。
 
 ## 积分系统（M19/M20 / V16–V18）
 
@@ -53,7 +56,7 @@
 - 兑换（M20/V18）：`PointsMallService.redeem` 锁用户积分账户 → 校验奖励启用/当前周期次数（`limit_period`：`NONE` 不限、`DAILY` 当天 00:00 起、`WEEKLY` 周一 00:00 起，按 `Asia/Shanghai`）/余额 → 校验目标（优惠券存在启用未过期，**允许用户已拥有同款、不拦截重复拥有；每次兑换创建独立用户券**；实物需 `addressId` 属于本人或完整收货人/电话/地址，电话 6–20 位数字 `+ - 空格`）→ 原子扣减奖励库存（`status='ENABLED' AND stock >= 1`）→ 写兑换记录 → 优惠券奖励核销券模板库存并创建 `UNUSED` 用户券（`claim_token=NULL`，事务提交后删除 `flashmall:coupon:stock:{couponId}` 缓存），实物默认 `PENDING_SHIPMENT` → 扣积分并写 `POINTS_EXCHANGE` 流水（`biz_id=redemptionId`）。库存不足/积分不足/周期次数用完返回 409 中文提示（每日「该奖励今日兑换次数已用完，请明天再来」，每周「该奖励本周兑换次数已用完，请下周再来」）。
 - 实物确认收货：`POST /api/points/redemptions/{id}/confirm` 仅本人可操作，仅 `SHIPPED` 条件更新为 `RECEIVED`（已完成）并更新 `updated_at`；非本人/不存在 404「兑换记录不存在，请刷新后重试」，非已发货或重复确认 409「该兑换记录当前不可确认收货，请刷新后重试」；优惠券兑换保持 `COMPLETED`；后台兑换记录筛选支持 `RECEIVED`。
 - 优惠券领取与积分兑换状态隔离：`CouponService.listCampaign` / `claim` 仅按 `claim_token='CLAIM'` 判断活动券已领取/重复领取；积分兑换的同款券（`claim_token=NULL`）不改变领券中心「未领取/可领取」状态、也不阻止领券中心再领 1 张；`user_coupons` 可存在多张同款记录（不同 id 独立核销）。
-- 卖家订单面板：`SellerOrderService`/`SellerOrderController` 提供 `/api/seller/orders`（按当前卖家店铺过滤包含本店商品的订单，`items` 仅本店商品，返回 `ownAmount/ownQuantity/节点时间`，不返回买家收货信息；`keyword` 匹配订单号或本店商品名称）与 `/api/seller/orders/stats`（各状态订单数、累计销售额、今日销售额，基于已支付/已发货/已完成订单的本店商品金额，今日按 `Asia/Shanghai` 支付日期）；只读，发货仍由平台管理员操作。
+- 卖家订单与发货：`SellerOrderService`/`SellerOrderController` 按当前卖家店铺的 `order_sub_orders` 提供 `/api/seller/orders`（发货单分页：`id` 为子单 ID，`subOrderNo/orderId/orderNo/status/originalAmount/discountAmount/ownAmount/ownQuantity/receiverName/receiverPhone/receiverAddress/节点时间/本店 items`；`keyword` 匹配发货单号、父订单号或本店商品名称）、`POST /api/seller/orders/{id}/ship`（仅本店 `PAID` 子单可发货，跨店/不存在 404「发货单不存在」，重复发货幂等，发货后同步父订单并在全部子单发完时变 `SHIPPED`，通知买家）与 `/api/seller/orders/stats`（发货单状态数、累计/今日实收金额=子单 `total_amount` 之和，今日按 `Asia/Shanghai` 支付日期）。管理员仅保留积分兑换奖品发货（`POST /api/admin/points/redemptions/{id}/ship`）；`POST /api/admin/orders/{id}/ship` 固定返回 403。
 - 后台管理：`/api/admin/points/**` 仅 `ADMIN`。奖励已有兑换（`exchangedCount > 0`）后不可更换奖励类型或兑换目标；`limitPeriod` 支持 `NONE/DAILY/WEEKLY`（缺省 `DAILY`，非法 400「请选择正确的兑换频率（不限制、每日或每周）」），`perUserLimit` 为每周期次数；实物兑换记录 `PENDING_SHIPMENT → SHIPPED` 条件更新防重复发货；手动调账写入 `ADMIN_ADJUST` 流水（`biz_id=UUID`），`points` 不可为 0、原因必填、扣减不可超过余额。
 - 并发/一致性：所有积分账户写操作同一事务内 `INSERT ... ON DUPLICATE KEY UPDATE user_id=user_id` 确保账户存在 + `SELECT ... FOR UPDATE` 锁账户行，再更新账户余额/累计与插入流水；`points_ledger` 只追加不改，积分整数且不过期；发放/兑换的 `biz_id` 唯一键兜底幂等。
 - 权限/页面：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；顶部头像菜单与个人中心侧边栏均有「我的积分」入口（M20 按用户要求把入口加回侧边栏）；`/account/points` 含「赚积分」与「积分兑换」标签；`GET /api/points/rewards` 返回顺序为未达当前周期上限奖励在前、`limitReached=true` 已达上限奖励在后（稳定排序，同组保持 `sortOrder`/`id`）；`/admin/points` 含兑换奖励、兑换记录、积分规则、积分调整四个标签；签到/抽奖/兑换后原地更新概览与流水，不切整块骨架屏。
@@ -66,6 +69,7 @@
 - **金额**：每张券适用商品金额 `eligibleAmount` 为其范围内商品小计之和（秒杀单按秒杀价），独立判断 `eligibleAmount >= threshold_amount`（不扣其他券）；`estimatedDiscount = min(discount_amount, eligibleAmount)`；多券按用户券 ID 升序依次受剩余商品金额封顶，总优惠不超过商品金额，实付不小于 0；`threshold_amount=0` 即无门槛。
 - **并发与状态**：每人每券限领 1 张；Redis Lua 原子校验库存/限领 + DB `claimed_count < total_quantity` 条件更新 + 唯一索引兜底；下单锁定 `UNUSED → LOCKED` 并绑定订单号/订单 ID；落库失败/取消/超时释放所有锁定券回 `UNUSED`；支付成功全部转 `USED`；过期展示 `EXPIRED`。
 - **订单快照与兼容**：`order_coupons` 逐张保存 `user_coupon_id/coupon_id/coupon_name/discount_amount`；订单接口返回 `coupons[]`；`orders.coupon_name`（V15 扩为 `VARCHAR(320)`）为券名顿号拼接、`user_coupon_id` 为首张券 ID、`discount_amount` 为总优惠；旧请求 `userCouponId` 与新 `userCouponIds`（≤3，合并去重）并存；旧结算接口 `GET /api/coupons/checkout?amount=` 仅全场券按总额估算。
+- **按店铺选券（Checkout 2026-12-28）**：`POST /api/coupons/checkout/preview` 与 `POST /api/orders` 支持 `shopCoupons[{shopId, userCouponIds[]}]`，按商品所属店铺分组独立评估/叠加/封顶（每店最多 3 张可叠加券；不可叠加券在店内独占；`SHOP` 券仅作用于所属店铺且不展示到其他店；同券不能跨店使用；旧 `selectedUserCouponIds`/`userCouponId(s)` 仅兼容单店铺订单）；`CheckoutCouponPreviewView.shopGroups[]` 返回每店 `originalAmount/discountAmount/payableAmount/coupons/appliedCoupons/selectedUserCouponIds`；`OrderCreateMessage.shopDiscounts[]` 传递每店优惠，`OrderPersistenceService` 直接写入子单 `discount_amount`（旧消息回退比例分摊）；`CartItemView` 返回 `shopId/shopName` 供结算分组。
 - **试算/下单一致性与规则锁定**：`CheckoutLineResolver` 统一校验商品在售/SKU/自有店铺/秒杀活动与限购/用户剩余配额/SKU 库存并统一秒杀价与行小计，`previewCheckout` 与 `OrderSubmissionService` 共用；优惠券一旦被领取（`claimed_count > 0`），`scopeType/scopeId/stackable/excludeSeckill` 不可再修改（400 提示新建优惠券），未领取券可自由修改。
 - **后台筛选与结构**：`CouponAdminService` 负责后台分页/新建/编辑/启停/锁定校验，`CouponScopeSupport` 负责范围解析、名称解析与请求校验；`GET /api/admin/coupons` 支持 `scopeType`（ALL/CATEGORY/PRODUCT/SHOP）与 `stackable`（true/false）筛选，非法范围返回 400「不支持的优惠券适用范围，请刷新后重试」；公开接口不返回发行/已领数字。
 - **孤儿预留对账**：`StaleReservationReconciler` 默认每 5 分钟（启动后延迟 60 秒）扫描超过 `staleAfter=30m` 且无订单的 `LOCKED` 券（`order_id IS NULL`、`locked_order_no` 查无订单）与 `RESERVED` 秒杀单（`order_id IS NULL`），按订单号释放并记录 `flashmall.reconcile.runs/released` 指标；若提交状态为 `QUEUED` 则标记失败「订单创建超时，请重新下单」并释放 `CreateOrderState` 中保存的幂等键；正常待支付订单/已支付订单不处理。配置前缀 `flashmall.reconcile`（`RECONCILE_*` 环境变量）。

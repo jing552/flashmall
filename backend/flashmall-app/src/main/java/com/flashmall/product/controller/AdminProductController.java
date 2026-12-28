@@ -55,7 +55,7 @@ public class AdminProductController {
     @PostMapping
     public ApiResponse<ProductView> create(@AuthenticationPrincipal AuthenticatedUser currentUser,
                                            @Valid @RequestBody ProductCreateRequest request) {
-        Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
+        Long shopId = shopService.requireDefaultSellerShop().getId();
         return ApiResponse.ok(productService.create(request, shopId));
     }
 

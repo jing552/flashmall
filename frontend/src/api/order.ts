@@ -69,8 +69,11 @@ export async function cancelOrderApi(id: number): Promise<OrderView> {
   return result
 }
 
-export async function confirmOrderApi(id: number): Promise<OrderView> {
-  const result = await apiRequest<OrderView>({ url: `/orders/${id}/confirm`, method: 'post' })
+export async function confirmSubOrderApi(orderId: number, subOrderId: number): Promise<OrderView> {
+  const result = await apiRequest<OrderView>({
+    url: `/orders/${orderId}/sub-orders/${subOrderId}/confirm`,
+    method: 'post',
+  })
   notifyOrdersChanged()
   return result
 }

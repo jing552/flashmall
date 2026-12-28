@@ -10,13 +10,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.fasterxml.jackson.databind.JsonNode;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
+import com.flashmall.order.entity.OrderSubOrder;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.mapper.OrderSubOrderMapper;
 import com.flashmall.order.mq.OrderCreatePublisher;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
-import com.flashmall.order.service.OrderCancellationService;
-import com.flashmall.order.service.OrderService;
-import com.flashmall.payment.service.PaymentService;
 import com.flashmall.product.entity.ProductSku;
 import com.flashmall.product.mapper.ProductSkuMapper;
 import com.flashmall.support.ApiTestSupport;
@@ -74,16 +73,10 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
     private OrderItemMapper orderItemMapper;
 
     @Autowired
+    private OrderSubOrderMapper orderSubOrderMapper;
+
+    @Autowired
     private ProductSkuMapper productSkuMapper;
-
-    @Autowired
-    private PaymentService paymentService;
-
-    @Autowired
-    private OrderService orderService;
-
-    @Autowired
-    private OrderCancellationService orderCancellationService;
 
     @Test
     void siteContentAdminAndPublicFlowWorks() throws Exception {
@@ -204,13 +197,37 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
                 .isZero();
 
         // 订单支付 / 发货 / 完成 / 取消通知
-        Order order = insertOrder(buyerId, "PENDING_PAYMENT", "66.00", LocalDateTime.now());
-        paymentService.pay(buyerId, order.getId());
-        orderService.ship(order.getId());
-        orderService.confirm(buyerId, order.getId());
+        JsonNode seller = okData(post("/api/admin/sellers"), adminToken,
+                sellerBody("notify_seller_" + suffix, "通知测试店铺-" + suffix));
+        long sellerUserId = seller.get("userId").asLong();
+        String sellerToken = loginToken("notify_seller_" + suffix, "pass1234");
+        long categoryId = okData(post("/api/admin/categories"), adminToken,
+                Map.of("name", "通知分类-" + suffix, "sortOrder", 1)).get("id").asLong();
+        JsonNode product = okData(post("/api/seller/products"), sellerToken,
+                productBody(categoryId, "通知测试商品-" + suffix, "66.00", 5));
+        long productId = product.get("id").asLong();
+        okData(patch("/api/seller/products/" + productId + "/status"), sellerToken, Map.of("status", "ON_SALE"));
 
-        Order cancelledOrder = insertOrder(buyerId, "PENDING_PAYMENT", "18.00", LocalDateTime.now());
-        orderCancellationService.cancelByUser(buyerId, cancelledOrder.getId());
+        JsonNode productDetail = okData(get("/api/products/" + productId), null, null);
+        long shopId = productDetail.get("shopId").asLong();
+        String shopName = productDetail.get("shopName").asText();
+        LocalDateTime now = LocalDateTime.now();
+        Order order = insertOrder(buyerId, "PENDING_PAYMENT", "66.00", now);
+        OrderSubOrder subOrder = insertSubOrder(order.getId(), shopId, shopName, "66.00", "PENDING_PAYMENT", now);
+        insertOrderItem(order.getId(), productId, "通知测试商品-" + suffix, "66.00", subOrder.getId());
+        long orderId = order.getId();
+        long subOrderId = subOrder.getId();
+        okData(post("/api/orders/" + orderId + "/pay"), buyerToken, null);
+        okData(post("/api/seller/orders/" + subOrderId + "/ship"), sellerToken, null);
+        okData(post("/api/orders/" + orderId + "/sub-orders/" + subOrderId + "/confirm"), buyerToken, null);
+        Order cancelledOrder = insertOrder(buyerId, "PENDING_PAYMENT", "18.00", now);
+        okData(post("/api/orders/" + cancelledOrder.getId() + "/cancel"), buyerToken, null);
+
+        JsonNode sellerPaidNotices = okData(get("/api/notifications?page=1&size=20"), sellerToken, null);
+        JsonNode sellerPaidNotice = findNotice(sellerPaidNotices.get("records"), "SELLER_ORDER_PAID");
+        assertThat(sellerPaidNotice.get("title").asText()).isEqualTo("收到新订单");
+        assertThat(sellerPaidNotice.get("content").asText()).contains("通知测试店铺-" + suffix);
+        assertThat(sellerPaidNotice.get("link").asText()).isEqualTo("/seller/orders");
 
         assertThat(okData(get("/api/notifications/unread-count"), buyerToken, null).get("count").asLong())
                 .isEqualTo(4);
@@ -221,7 +238,7 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
         JsonNode paidNotice = buyerNotifications.get("records").get(3);
         assertThat(paidNotice.get("title").asText()).isEqualTo("订单支付成功");
         assertThat(paidNotice.get("read").asBoolean()).isFalse();
-        assertThat(paidNotice.get("link").asText()).isEqualTo("/orders/" + order.getId());
+        assertThat(paidNotice.get("link").asText()).isEqualTo("/orders/" + orderId);
         assertThat(okData(get("/api/notifications?unreadOnly=true"), buyerToken, null).get("total").asLong())
                 .isEqualTo(4);
 
@@ -241,18 +258,6 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
                 .isZero();
 
         // 评价与回复通知
-        JsonNode seller = okData(post("/api/admin/sellers"), adminToken,
-                sellerBody("notify_seller_" + suffix, "通知测试店铺-" + suffix));
-        long sellerUserId = seller.get("userId").asLong();
-        String sellerToken = loginToken("notify_seller_" + suffix, "pass1234");
-        long categoryId = okData(post("/api/admin/categories"), adminToken,
-                Map.of("name", "通知分类-" + suffix, "sortOrder", 1)).get("id").asLong();
-        JsonNode product = okData(post("/api/seller/products"), sellerToken,
-                productBody(categoryId, "通知测试商品-" + suffix, "88.00", 5));
-        long productId = product.get("id").asLong();
-        okData(patch("/api/seller/products/" + productId + "/status"), sellerToken, Map.of("status", "ON_SALE"));
-
-        LocalDateTime now = LocalDateTime.now();
         Order completedOrder = insertOrder(buyerId, "COMPLETED", "88.00", now);
         long itemId = insertOrderItem(completedOrder.getId(), productId, "通知测试商品-" + suffix, "88.00");
         JsonNode review = okData(post("/api/orders/" + completedOrder.getId() + "/items/" + itemId + "/review"),
@@ -379,6 +384,8 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
         order.setUserId(userId);
         order.setStatus(status);
         order.setTotalAmount(new BigDecimal(totalAmount));
+        order.setOriginalAmount(new BigDecimal(totalAmount));
+        order.setDiscountAmount(new BigDecimal("0.00"));
         order.setReceiverName("通知测试");
         order.setReceiverPhone("13800138000");
         order.setReceiverAddress("上海市测试路 1 号");
@@ -392,10 +399,33 @@ class NotificationContentIntegrationTest extends ApiTestSupport {
         return order;
     }
 
+    private OrderSubOrder insertSubOrder(long orderId, long shopId, String shopName, String amount,
+                                         String status, LocalDateTime now) {
+        OrderSubOrder subOrder = new OrderSubOrder();
+        subOrder.setOrderId(orderId);
+        subOrder.setSubOrderNo("FM-SUB-" + UUID.randomUUID().toString().substring(0, 12));
+        subOrder.setShopId(shopId);
+        subOrder.setShopName(shopName);
+        subOrder.setStatus(status);
+        subOrder.setOriginalAmount(new BigDecimal(amount));
+        subOrder.setDiscountAmount(new BigDecimal("0.00"));
+        subOrder.setTotalAmount(new BigDecimal(amount));
+        subOrder.setCreatedAt(now);
+        subOrder.setUpdatedAt(now);
+        orderSubOrderMapper.insert(subOrder);
+        return subOrder;
+    }
+
     private long insertOrderItem(long orderId, long productId, String productName, String price) {
+        return insertOrderItem(orderId, productId, productName, price, null);
+    }
+
+    private long insertOrderItem(long orderId, long productId, String productName, String price,
+                                 Long subOrderId) {
         ProductSku defaultSku = defaultSkuOf(productId);
         OrderItem item = new OrderItem();
         item.setOrderId(orderId);
+        item.setSubOrderId(subOrderId);
         item.setProductId(productId);
         item.setSkuId(defaultSku.getId());
         item.setSkuName(defaultSku.getSpecSummary());

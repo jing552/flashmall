@@ -19,6 +19,8 @@ import type { AddressView, Product, SeckillActivityView } from '../types'
 interface CheckoutLine {
   productId: number
   skuId: number
+  shopId: number
+  shopName: string
   name: string
   skuName: string
   imageUrl?: string
@@ -83,11 +85,36 @@ const totalAmount = computed(
 const invalidLines = computed(() => lines.value.filter((line) => !line.valid))
 const canSubmit = computed(() => lines.value.length > 0 && invalidLines.value.length === 0)
 
+interface CheckoutShopGroup {
+  shopId: number
+  shopName: string
+  lines: CheckoutLine[]
+  subtotal: number
+}
+
+const shopGroups = computed<CheckoutShopGroup[]>(() => {
+  const groups = new Map<number, CheckoutShopGroup>()
+  for (const line of lines.value) {
+    let group = groups.get(line.shopId)
+    if (!group) {
+      group = {
+        shopId: line.shopId,
+        shopName: line.shopName || '店铺',
+        lines: [],
+        subtotal: 0,
+      }
+      groups.set(line.shopId, group)
+    }
+    group.lines.push(line)
+    group.subtotal = Math.round((group.subtotal + lineSubtotal(line)) * 100) / 100
+  }
+  return Array.from(groups.values())
+})
+
 const {
-  coupons,
   couponsLoading,
   couponApplying,
-  selectedUserCouponIds,
+  selectedSelections,
   appliedCoupons,
   previewMaxStackable,
   previewError,
@@ -98,17 +125,19 @@ const {
   loadCoupons,
   clearCoupons,
   toggleCoupon,
+  selectedIdsForShop,
+  couponGroupFor,
 } = useCheckoutCoupons({
   totalAmount: () => totalAmount.value,
   canSubmit: () => canSubmit.value,
-  buildPayload: (selectedIds) => ({
+  buildPayload: (selections) => ({
     items: lines.value.map((line) => ({
       productId: line.productId,
       skuId: line.skuId,
       quantity: line.quantity,
     })),
     ...(seckillId.value !== null ? { seckillId: seckillId.value } : {}),
-    selectedUserCouponIds: selectedIds,
+    shopCoupons: selections,
   }),
 })
 
@@ -150,6 +179,8 @@ function lineSubtotal(line: CheckoutLine): number {
 function buildCartLine(item: {
   productId: number
   skuId: number
+  shopId?: number
+  shopName?: string
   name: string
   skuName?: string
   imageUrl?: string
@@ -166,6 +197,8 @@ function buildCartLine(item: {
   return {
     productId: item.productId,
     skuId: item.skuId,
+    shopId: item.shopId ?? 0,
+    shopName: item.shopName || '店铺',
     name: item.name,
     skuName: normalizeSkuName(item.skuName),
     imageUrl: item.imageUrl,
@@ -212,6 +245,8 @@ async function load(silent = false) {
         {
           productId: activity.productId,
           skuId: activity.skuId,
+          shopId: activity.shopId ?? 0,
+          shopName: activity.shopName ?? '店铺',
           name: activity.productName,
           skuName: normalizeSkuName(activity.skuName),
           imageUrl: activity.productImage,
@@ -250,6 +285,8 @@ async function load(silent = false) {
         {
           productId: product.id,
           skuId: sku?.id ?? 0,
+          shopId: product.shopId ?? 0,
+          shopName: product.shopName ?? '店铺',
           name: product.name,
           skuName: normalizeSkuName(sku?.specSummary),
           imageUrl: sku?.imageUrl || product.imageUrl,
@@ -413,8 +450,13 @@ async function submitOrder() {
         receiverName: form.receiverName,
         receiverPhone: form.receiverPhone,
         receiverAddress: form.receiverAddress,
-        ...(selectedUserCouponIds.value.length > 0
-          ? { userCouponIds: [...selectedUserCouponIds.value] }
+        ...(selectedSelections.value.length > 0
+          ? {
+              shopCoupons: selectedSelections.value.map((selection) => ({
+                shopId: selection.shopId,
+                userCouponIds: [...selection.userCouponIds],
+              })),
+            }
           : {}),
         ...(seckillId.value !== null ? { seckillId: seckillId.value } : {}),
       },
@@ -505,32 +547,42 @@ async function submitOrder() {
           </div>
 
           <div
-            v-for="line in lines"
-            :key="`${line.productId}-${line.skuId}`"
-            class="checkout-line"
-            :class="{ 'is-invalid': !line.valid }"
+            v-for="group in shopGroups"
+            :key="`shop-${group.shopId}`"
+            class="checkout-shop-group"
           >
-            <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-thumb">
-              <ProductImage :src="line.imageUrl" :alt="line.name" />
-            </router-link>
-            <div class="line-info">
-              <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-name">
-                {{ line.name }}
-              </router-link>
-              <span v-if="line.skuName" class="line-sku">规格：{{ line.skuName }}</span>
-              <span class="line-meta">
-                <span v-if="seckillActivity" class="seckill-pill">秒杀价</span>
-                {{ formatMoney(line.price) }} × {{ line.quantity }}
-                <span v-if="seckillActivity" class="line-origin">
-                  {{ formatMoney(seckillActivity.productPrice) }}
-                </span>
-              </span>
-              <span v-if="seckillActivity" class="seckill-note">
-                {{ seckillActivity.name }} · 每人限购 {{ seckillActivity.perUserLimit }} 件
-              </span>
-              <span v-if="!line.valid" class="warn-tag">{{ line.invalidReason }}</span>
+            <div class="checkout-shop-head">
+              <strong>🏪 {{ group.shopName }}</strong>
+              <span>本店小计 {{ formatMoney(group.subtotal) }}</span>
             </div>
-            <div class="line-subtotal">{{ formatMoney(lineSubtotal(line)) }}</div>
+            <div
+              v-for="line in group.lines"
+              :key="`${line.productId}-${line.skuId}`"
+              class="checkout-line"
+              :class="{ 'is-invalid': !line.valid }"
+            >
+              <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-thumb">
+                <ProductImage :src="line.imageUrl" :alt="line.name" />
+              </router-link>
+              <div class="line-info">
+                <router-link :to="{ name: 'product-detail', params: { id: String(line.productId) } }" class="line-name">
+                  {{ line.name }}
+                </router-link>
+                <span v-if="line.skuName" class="line-sku">规格：{{ line.skuName }}</span>
+                <span class="line-meta">
+                  <span v-if="seckillActivity" class="seckill-pill">秒杀价</span>
+                  {{ formatMoney(line.price) }} × {{ line.quantity }}
+                  <span v-if="seckillActivity" class="line-origin">
+                    {{ formatMoney(seckillActivity.productPrice) }}
+                  </span>
+                </span>
+                <span v-if="seckillActivity" class="seckill-note">
+                  {{ seckillActivity.name }} · 每人限购 {{ seckillActivity.perUserLimit }} 件
+                </span>
+                <span v-if="!line.valid" class="warn-tag">{{ line.invalidReason }}</span>
+              </div>
+              <div class="line-subtotal">{{ formatMoney(lineSubtotal(line)) }}</div>
+            </div>
           </div>
 
           <el-alert
@@ -544,15 +596,28 @@ async function submitOrder() {
           />
         </section>
 
+        <el-alert
+          v-if="previewError"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="previewError"
+          class="coupon-preview-alert"
+        />
+
         <CheckoutCouponsPanel
-          :coupons="coupons"
-          :selected-user-coupon-ids="selectedUserCouponIds"
+          v-for="group in shopGroups"
+          :key="`coupon-${group.shopId}`"
+          :shop-name="group.shopName"
+          :shop-subtotal="couponGroupFor(group.shopId)?.originalAmount ?? group.subtotal"
+          :shop-discount="couponGroupFor(group.shopId)?.discountAmount ?? 0"
+          :coupons="couponGroupFor(group.shopId)?.coupons ?? []"
+          :selected-user-coupon-ids="selectedIdsForShop(group.shopId)"
           :loading="couponsLoading"
           :applying="couponApplying"
           :max-stackable="previewMaxStackable"
-          :preview-error="previewError"
-          @toggle="toggleCoupon"
-          @clear="clearCoupons"
+          @toggle="(coupon) => toggleCoupon(group.shopId, coupon)"
+          @clear="clearCoupons(group.shopId)"
         />
 
         <section class="fm-card checkout-card">
@@ -655,6 +720,7 @@ async function submitOrder() {
               :key="coupon.userCouponId"
               class="summary-applied-row"
             >
+              <span class="summary-applied-shop">{{ coupon.shopName }}</span>
               <span class="summary-applied-name" :title="coupon.couponName">{{ coupon.couponName }}</span>
               <span class="discount-text">-{{ formatMoney(coupon.discountAmount) }}</span>
             </div>
@@ -732,6 +798,30 @@ async function submitOrder() {
   margin: 0;
   font-size: 18px;
   color: #2c2320;
+}
+
+.checkout-shop-group + .checkout-shop-group {
+  margin-top: 10px;
+}
+
+.checkout-shop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0 4px;
+  color: #3a302b;
+  font-size: 13px;
+  border-bottom: 1px dashed #f0e2d8;
+}
+
+.checkout-shop-head span {
+  color: #9a8f88;
+  font-size: 12px;
+}
+
+.coupon-preview-alert {
+  border-radius: 10px;
 }
 
 .manage-address {
@@ -1040,7 +1130,18 @@ async function submitOrder() {
   font-size: 12.5px;
 }
 
+.summary-applied-shop {
+  flex: 0 0 auto;
+  max-width: 78px;
+  overflow: hidden;
+  color: #a39891;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .summary-applied-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

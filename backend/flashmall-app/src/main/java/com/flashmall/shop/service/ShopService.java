@@ -8,6 +8,7 @@ import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.product.entity.Product;
 import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.ProductMapper;
+import com.flashmall.shop.SellerProperties;
 import com.flashmall.shop.dto.SellerCreateRequest;
 import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
@@ -36,13 +37,27 @@ public class ShopService {
     private final UserMapper userMapper;
     private final ProductMapper productMapper;
     private final PasswordEncoder passwordEncoder;
+    private final SellerProperties sellerProperties;
 
     public ShopService(ShopMapper shopMapper, UserMapper userMapper, ProductMapper productMapper,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder, SellerProperties sellerProperties) {
         this.shopMapper = shopMapper;
         this.userMapper = userMapper;
         this.productMapper = productMapper;
         this.passwordEncoder = passwordEncoder;
+        this.sellerProperties = sellerProperties;
+    }
+
+    public Shop requireDefaultSellerShop() {
+        String username = sellerProperties.username();
+        User seller = username == null || username.isBlank() ? null
+                : userMapper.selectOne(Wrappers.<User>lambdaQuery().eq(User::getUsername, username.trim()));
+        Shop shop = seller == null ? null
+                : shopMapper.selectOne(Wrappers.<Shop>lambdaQuery().eq(Shop::getSellerUserId, seller.getId()));
+        if (shop == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "平台默认卖家店铺不存在");
+        }
+        return shop;
     }
 
     public Shop requireShopBySellerId(Long sellerUserId) {

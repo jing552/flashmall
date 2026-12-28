@@ -12,6 +12,7 @@ public class OrderItem {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long orderId;
+    private Long subOrderId;
     private Long productId;
     private Long skuId;
     private String productName;
@@ -36,6 +37,14 @@ public class OrderItem {
 
     public void setOrderId(Long orderId) {
         this.orderId = orderId;
+    }
+
+    public Long getSubOrderId() {
+        return subOrderId;
+    }
+
+    public void setSubOrderId(Long subOrderId) {
+        this.subOrderId = subOrderId;
     }
 
     public Long getProductId() {

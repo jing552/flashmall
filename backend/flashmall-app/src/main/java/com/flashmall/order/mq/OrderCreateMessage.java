@@ -21,5 +21,6 @@ public record OrderCreateMessage(
         String receiverAddress,
         LocalDateTime createdAt,
         String idempotencyKey,
-        String idempotencyToken) {
+        String idempotencyToken,
+        List<OrderCreateShopDiscount> shopDiscounts) {
 }

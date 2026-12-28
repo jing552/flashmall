@@ -12,5 +12,10 @@ public record OrderItemView(
         BigDecimal unitPrice,
         int quantity,
         BigDecimal subtotal,
-        boolean reviewed) {
+        boolean reviewed,
+        Long subOrderId,
+        String subOrderNo,
+        Long shopId,
+        String shopName,
+        String subOrderStatus) {
 }

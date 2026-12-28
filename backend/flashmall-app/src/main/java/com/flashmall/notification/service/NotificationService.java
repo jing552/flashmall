@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationService {
 
     public static final String TYPE_ORDER_PAID = "ORDER_PAID";
+    public static final String TYPE_SELLER_ORDER_PAID = "SELLER_ORDER_PAID";
     public static final String TYPE_ORDER_SHIPPED = "ORDER_SHIPPED";
     public static final String TYPE_ORDER_CANCELLED = "ORDER_CANCELLED";
     public static final String TYPE_ORDER_COMPLETED = "ORDER_COMPLETED";
@@ -41,6 +42,20 @@ public class NotificationService {
         create(userId, TYPE_ORDER_SHIPPED, "订单已发货",
                 "订单 " + orderNo + " 已发货，收到商品后请及时确认收货。",
                 "/orders/" + orderId, orderId);
+    }
+
+    public void notifySellerOrderPaid(Long sellerUserId, String shopName, String orderNo, Long subOrderId) {
+        create(sellerUserId, TYPE_SELLER_ORDER_PAID, "收到新订单",
+                "店铺「" + shopName + "」收到新订单 " + orderNo + "，请及时处理发货。",
+                "/seller/orders", subOrderId);
+    }
+
+    public void notifySubOrderShipped(Long userId, Long orderId, String orderNo, String shopName,
+                                      String subOrderNo, Long subOrderId) {
+        create(userId, TYPE_ORDER_SHIPPED, "包裹已发货",
+                "订单 " + orderNo + " 中「" + shopName + "」的商品已发货（发货单 " + subOrderNo
+                        + "），收到商品后请及时确认收货。",
+                "/orders/" + orderId, subOrderId);
     }
 
     public void notifyOrderCancelled(Long userId, Long orderId, String orderNo, boolean timeout) {

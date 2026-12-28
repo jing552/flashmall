@@ -7,9 +7,11 @@ import com.flashmall.coupon.service.CouponService;
 import com.flashmall.notification.service.NotificationService;
 import com.flashmall.order.entity.Order;
 import com.flashmall.order.entity.OrderItem;
+import com.flashmall.order.entity.OrderSubOrder;
 import com.flashmall.order.enums.OrderStatus;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.mapper.OrderSubOrderMapper;
 import com.flashmall.order.vo.OrderView;
 import com.flashmall.product.mapper.ProductSkuMapper;
 import com.flashmall.product.service.ProductSkuService;
@@ -30,6 +32,7 @@ public class OrderCancellationService {
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final OrderSubOrderMapper orderSubOrderMapper;
     private final ProductSkuMapper skuMapper;
     private final ProductSkuService skuService;
     private final OrderQueryService orderQueryService;
@@ -39,12 +42,14 @@ public class OrderCancellationService {
     private final SeckillService seckillService;
 
     public OrderCancellationService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
+                                    OrderSubOrderMapper orderSubOrderMapper,
                                     ProductSkuMapper skuMapper, ProductSkuService skuService,
                                     OrderQueryService orderQueryService,
                                     StockService stockService, NotificationService notificationService,
                                     CouponService couponService, SeckillService seckillService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
+        this.orderSubOrderMapper = orderSubOrderMapper;
         this.skuMapper = skuMapper;
         this.skuService = skuService;
         this.orderQueryService = orderQueryService;
@@ -97,6 +102,12 @@ public class OrderCancellationService {
         if (updated == 0) {
             return false;
         }
+        orderSubOrderMapper.update(null, Wrappers.<OrderSubOrder>lambdaUpdate()
+                .eq(OrderSubOrder::getOrderId, orderId)
+                .eq(OrderSubOrder::getStatus, OrderStatus.PENDING_PAYMENT.name())
+                .set(OrderSubOrder::getStatus, OrderStatus.CANCELLED.name())
+                .set(OrderSubOrder::getCancelledAt, now)
+                .set(OrderSubOrder::getUpdatedAt, now));
         List<OrderItem> items = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
                 .eq(OrderItem::getOrderId, orderId));
         Set<Long> productIds = new LinkedHashSet<>();

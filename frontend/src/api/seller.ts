@@ -42,6 +42,10 @@ export function sellerOrderStatsApi(): Promise<SellerOrderStatsView> {
   return apiRequest<SellerOrderStatsView>({ url: '/seller/orders/stats', method: 'get' })
 }
 
+export function sellerShipOrderApi(subOrderId: number): Promise<SellerOrderView> {
+  return apiRequest<SellerOrderView>({ url: `/seller/orders/${subOrderId}/ship`, method: 'post' })
+}
+
 export function sellerListProductsApi(params: SellerProductQuery): Promise<PageResult<Product>> {
   return apiRequest<PageResult<Product>>({ url: '/seller/products', method: 'get', params })
 }

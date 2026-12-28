@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { getErrorMessage } from '../../api/http'
-import { sellerListOrdersApi, sellerOrderStatsApi } from '../../api/seller'
+import { ElMessage } from 'element-plus'
+import { ApiError, getErrorMessage } from '../../api/http'
+import { sellerListOrdersApi, sellerOrderStatsApi, sellerShipOrderApi } from '../../api/seller'
+import { confirmDialog } from '../../utils/dialog'
 import { formatDateTime, formatMoney, ORDER_STATUS_OPTIONS, orderStatusClass, orderStatusLabel } from '../../utils/format'
 import type { SellerOrderStatsView, SellerOrderView } from '../../types'
 
@@ -20,6 +22,7 @@ const errorMessage = ref('')
 const stats = ref<SellerOrderStatsView | null>(null)
 const statsLoading = ref(false)
 const statsError = ref('')
+const shippingId = ref<number | null>(null)
 let requestSeq = 0
 let statsSeq = 0
 
@@ -96,6 +99,29 @@ function changePage(nextPage: number) {
   void loadOrders()
 }
 
+async function handleShip(row: SellerOrderView) {
+  if (shippingId.value !== null) return
+  const ok = await confirmDialog(
+    `确认发货单 ${row.subOrderNo} 已发出吗？发货后买家可确认收货。`,
+    '订单发货',
+    'info',
+  )
+  if (!ok) return
+  shippingId.value = row.id
+  try {
+    await sellerShipOrderApi(row.id)
+    ElMessage.success('发货成功')
+    await Promise.all([loadOrders(), loadStats()])
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '发货失败，请稍后重试'))
+    if (error instanceof ApiError && error.status === 409) {
+      await Promise.all([loadOrders(), loadStats()])
+    }
+  } finally {
+    shippingId.value = null
+  }
+}
+
 onMounted(() => {
   void loadStats()
   void loadOrders()
@@ -107,13 +133,13 @@ onMounted(() => {
     <div class="admin-page-head">
       <div>
         <h2>店铺订单</h2>
-        <p>查看包含本店商品的订单与销售统计，订单由平台统一发货</p>
+        <p>处理本店发货单、查看买家收货信息与销售统计</p>
       </div>
     </div>
 
     <div class="seller-orders-notice">
       <span>ℹ️</span>
-      <span>本页为只读视图：仅展示包含本店商品的订单明细、订单状态与本店商品金额，不展示买家收货信息，也不提供发货操作。</span>
+      <span>买家支付后由各店铺独立发货，买家按店铺分别确认收货；同一订单包含多个店铺商品时，各店铺只处理自己的发货单与金额。</span>
     </div>
 
     <div v-if="statsError" class="state-card error-state compact">
@@ -124,30 +150,30 @@ onMounted(() => {
     </div>
     <div v-else class="seller-stats-grid" v-loading="statsLoading">
       <div class="fm-card seller-stat-card primary">
-        <span>全部订单</span>
+        <span>全部发货单</span>
         <strong>{{ stats?.totalOrders ?? 0 }}</strong>
         <small>待支付 {{ stats?.pendingPaymentOrders ?? 0 }} · 已取消 {{ stats?.cancelledOrders ?? 0 }}</small>
       </div>
       <div class="fm-card seller-stat-card">
         <span>待发货订单</span>
         <strong>{{ stats?.pendingShipmentOrders ?? 0 }}</strong>
-        <small>已支付待平台发货</small>
+        <small>买家已支付，等待本店发货</small>
       </div>
       <div class="fm-card seller-stat-card">
         <span>累计销售额</span>
         <strong>{{ formatMoney(stats?.totalSalesAmount ?? 0) }}</strong>
-        <small>已支付/已发货/已完成订单的本店商品金额</small>
+        <small>已支付/已发货/已完成发货单的实收金额（优惠分摊后）</small>
       </div>
       <div class="fm-card seller-stat-card">
         <span>今日销售额</span>
         <strong>{{ formatMoney(stats?.todaySalesAmount ?? 0) }}</strong>
-        <small>按支付时间统计的本店商品金额</small>
+        <small>按支付时间统计的本店实收金额</small>
       </div>
     </div>
 
     <div class="fm-card admin-filter-card">
       <el-form :inline="true" class="filter-form" @submit.prevent>
-        <el-form-item label="订单状态">
+        <el-form-item label="发货状态">
           <el-select v-model="filterStatus" placeholder="全部状态" clearable style="width: 150px">
             <el-option v-for="option in statusOptions" :key="option.value" :label="option.label" :value="option.value" />
           </el-select>
@@ -155,9 +181,9 @@ onMounted(() => {
         <el-form-item label="关键字">
           <el-input
             v-model="keyword"
-            placeholder="订单号 / 本店商品名称"
+            placeholder="发货单号 / 订单号 / 本店商品名称"
             clearable
-            style="width: 220px"
+            style="width: 240px"
             @keyup.enter="searchOrders"
           />
         </el-form-item>
@@ -180,16 +206,17 @@ onMounted(() => {
       </div>
       <template v-else>
         <div class="table-scroll">
-          <el-table v-loading="loading" :data="orders" empty-text="暂无包含本店商品的订单" style="width: 100%">
-            <el-table-column label="订单信息" width="190">
+          <el-table v-loading="loading" :data="orders" empty-text="暂无本店发货单" style="width: 100%">
+            <el-table-column label="发货单信息" width="200">
               <template #default="{ row }">
                 <div class="order-info-cell">
-                  <strong>{{ row.orderNo }}</strong>
+                  <strong>{{ row.subOrderNo }}</strong>
+                  <span>订单 {{ row.orderNo }}</span>
                   <span>{{ shortTime(row.createdAt) }}</span>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="本店商品" min-width="290">
+            <el-table-column label="本店商品" min-width="260">
               <template #default="{ row }">
                 <div class="seller-order-products">
                   <div v-for="item in row.items" :key="item.id" class="seller-order-product">
@@ -204,22 +231,31 @@ onMounted(() => {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="本店金额" width="120" align="right">
+            <el-table-column label="本店实收" width="125" align="right">
               <template #default="{ row }">
                 <div class="order-info-cell">
                   <strong class="own-amount">{{ formatMoney(row.ownAmount) }}</strong>
                   <span>共 {{ row.ownQuantity }} 件</span>
+                  <span v-if="Number(row.discountAmount ?? 0) > 0">优惠 {{ formatMoney(row.discountAmount) }}</span>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="订单状态" width="100" align="center">
+            <el-table-column label="买家收货信息" width="200">
+              <template #default="{ row }">
+                <div class="receiver-cell">
+                  <strong>{{ row.receiverName }} {{ row.receiverPhone }}</strong>
+                  <span>{{ row.receiverAddress }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="100" align="center">
               <template #default="{ row }">
                 <span class="status-pill" :class="orderStatusClass(row.status)">
                   {{ orderStatusLabel(row.status) }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="节点时间" width="170">
+            <el-table-column label="节点时间" width="165">
               <template #default="{ row }">
                 <div class="order-time-cell">
                   <span v-if="row.paidAt">支付 {{ shortTime(row.paidAt) }}</span>
@@ -229,10 +265,26 @@ onMounted(() => {
                 </div>
               </template>
             </el-table-column>
+            <el-table-column label="操作" width="110" fixed="right" align="center">
+              <template #default="{ row }">
+                <el-button
+                  v-if="row.status === 'PAID'"
+                  type="primary"
+                  size="small"
+                  round
+                  :loading="shippingId === row.id"
+                  :disabled="shippingId !== null"
+                  @click="handleShip(row as SellerOrderView)"
+                >
+                  发货
+                </el-button>
+                <span v-else class="muted">—</span>
+              </template>
+            </el-table-column>
           </el-table>
         </div>
         <div v-if="total > 0" class="admin-pagination">
-          <span class="muted">共 {{ total }} 条订单</span>
+          <span class="muted">共 {{ total }} 条发货单</span>
           <el-pagination
             background
             layout="prev, pager, next"
@@ -366,6 +418,25 @@ onMounted(() => {
   color: #3a302b;
   font-size: 13px;
   font-weight: 600;
+  word-break: break-word;
+}
+
+.receiver-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: #6f645d;
+  line-height: 1.5;
+}
+
+.receiver-cell strong {
+  color: #3a302b;
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.receiver-cell span {
   word-break: break-word;
 }
 

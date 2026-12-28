@@ -2,8 +2,9 @@ package com.flashmall.order.controller;
 
 import com.flashmall.common.api.ApiResponse;
 import com.flashmall.common.api.PageResult;
+import com.flashmall.common.exception.BusinessException;
+import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.order.service.OrderQueryService;
-import com.flashmall.order.service.OrderService;
 import com.flashmall.order.vo.OrderView;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -21,11 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminOrderController {
 
     private final OrderQueryService orderQueryService;
-    private final OrderService orderService;
 
-    public AdminOrderController(OrderQueryService orderQueryService, OrderService orderService) {
+    public AdminOrderController(OrderQueryService orderQueryService) {
         this.orderQueryService = orderQueryService;
-        this.orderService = orderService;
     }
 
     @GetMapping
@@ -45,6 +44,6 @@ public class AdminOrderController {
 
     @PostMapping("/{id}/ship")
     public ApiResponse<OrderView> ship(@PathVariable Long id) {
-        return ApiResponse.ok(orderService.ship(id));
+        throw new BusinessException(ErrorCode.FORBIDDEN, "商城订单由卖家负责发货，管理员仅管理积分兑换奖品发货");
     }
 }

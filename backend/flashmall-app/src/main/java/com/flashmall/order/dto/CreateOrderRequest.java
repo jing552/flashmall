@@ -1,5 +1,6 @@
 package com.flashmall.order.dto;
 
+import com.flashmall.coupon.dto.ShopCouponSelectionRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -25,5 +26,7 @@ public record CreateOrderRequest(
         Long userCouponId,
         @Size(max = 3, message = "每单最多叠加使用 3 张可叠加优惠券，请减少选择")
         List<@NotNull(message = "优惠券不能为空") Long> userCouponIds,
+        @Valid
+        List<ShopCouponSelectionRequest> shopCoupons,
         Long seckillId) {
 }

@@ -3,13 +3,13 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../api/http'
-import { cancelOrderApi, confirmOrderApi, getOrderApi, payOrderApi } from '../api/order'
+import { cancelOrderApi, confirmSubOrderApi, getOrderApi, payOrderApi } from '../api/order'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
 import { useCartStore } from '../stores/cart'
 import { confirmDialog } from '../utils/dialog'
 import { formatDateTime, formatMoney, orderStatusClass, orderStatusLabel } from '../utils/format'
-import type { OrderItemView, OrderView } from '../types'
+import type { OrderItemView, OrderSubOrderView, OrderView } from '../types'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,7 +20,7 @@ const order = ref<OrderView | null>(null)
 const loading = ref(true)
 const errorMessage = ref('')
 const notFound = ref(false)
-const acting = ref<'' | 'pay' | 'cancel' | 'confirm'>('')
+const acting = ref<string>('')
 const reordering = ref(false)
 const reviewVisible = ref(false)
 const reviewItem = ref<OrderItemView | null>(null)
@@ -49,6 +49,22 @@ const isCancelled = computed(() => order.value?.status === 'CANCELLED')
 const canReorder = computed(
   () => order.value?.status === 'COMPLETED' || order.value?.status === 'CANCELLED',
 )
+const hasPartialShipment = computed(
+  () =>
+    order.value?.status === 'PAID' &&
+    (order.value?.subOrders ?? []).some(
+      (sub) => sub.status === 'SHIPPED' || sub.status === 'COMPLETED',
+    ),
+)
+const headStatusLabel = computed(() =>
+  hasPartialShipment.value ? '部分发货' : orderStatusLabel(order.value?.status ?? ''),
+)
+const headStatusClass = computed(() =>
+  hasPartialShipment.value ? 'status-shipped' : orderStatusClass(order.value?.status ?? ''),
+)
+function canReviewItem(item: OrderItemView): boolean {
+  return item.subOrderStatus === 'COMPLETED' || order.value?.status === 'COMPLETED'
+}
 const totalQuantity = computed(() =>
   (order.value?.items ?? []).reduce((sum, item) => sum + item.quantity, 0),
 )
@@ -141,18 +157,18 @@ async function handleCancel() {
   }
 }
 
-async function handleConfirm() {
+async function handleConfirmSubOrder(subOrder: OrderSubOrderView) {
   if (!order.value || acting.value) return
   const current = order.value
   const ok = await confirmDialog(
-    '确认已收到商品吗？确认后订单将完成。',
+    `确认已收到「${subOrder.shopName}」的商品吗？确认后该店铺的发货单将完成。`,
     '确认收货',
     'info',
   )
   if (!ok) return
-  acting.value = 'confirm'
+  acting.value = `confirm-${subOrder.id}`
   try {
-    const result = await confirmOrderApi(current.id)
+    const result = await confirmSubOrderApi(current.id, subOrder.id)
     order.value = result
     ElMessage.success('确认收货成功')
   } catch (error) {
@@ -255,12 +271,12 @@ async function handleReviewed() {
             <strong class="head-no">{{ order.orderNo }}</strong>
             <span class="head-time">下单时间：{{ formatDateTime(order.createdAt) }}</span>
           </div>
-          <span class="status-pill" :class="orderStatusClass(order.status)">
-            {{ orderStatusLabel(order.status) }}
+          <span class="status-pill" :class="headStatusClass">
+            {{ headStatusLabel }}
           </span>
         </div>
         <div
-          v-if="order.status === 'PENDING_PAYMENT' || order.status === 'SHIPPED' || canReorder"
+          v-if="order.status === 'PENDING_PAYMENT' || canReorder"
           class="head-actions"
         >
           <template v-if="order.status === 'PENDING_PAYMENT'">
@@ -277,16 +293,6 @@ async function handleReviewed() {
               去支付 {{ formatMoney(order.totalAmount) }}
             </el-button>
           </template>
-          <el-button
-            v-else-if="order.status === 'SHIPPED'"
-            type="primary"
-            round
-            :loading="acting === 'confirm'"
-            :disabled="acting !== ''"
-            @click="handleConfirm"
-          >
-            确认收货
-          </el-button>
           <el-button
             v-else-if="canReorder"
             type="primary"
@@ -314,7 +320,13 @@ async function handleReviewed() {
           />
           <el-step
             title="商家发货"
-            :description="order.shippedAt ? formatDateTime(order.shippedAt) : '待发货'"
+            :description="
+              order.shippedAt
+                ? formatDateTime(order.shippedAt)
+                : hasPartialShipment
+                  ? '部分店铺已发货'
+                  : '待发货'
+            "
           />
           <el-step
             title="确认收货"
@@ -351,7 +363,7 @@ async function handleReviewed() {
             </div>
             <div>
               <dt>订单状态</dt>
-              <dd>{{ orderStatusLabel(order.status) }}</dd>
+              <dd>{{ headStatusLabel }}</dd>
             </div>
             <div v-if="order.seckillName">
               <dt>秒杀活动</dt>
@@ -388,44 +400,86 @@ async function handleReviewed() {
       <section class="fm-card items-card">
         <div class="items-head">
           <h2>商品明细</h2>
-          <span class="muted">共 {{ totalQuantity }} 件</span>
+          <span class="muted">
+            共 {{ totalQuantity }} 件 · {{ order.subOrders.length }} 个店铺包裹
+          </span>
         </div>
 
-        <div v-for="item in order.items" :key="item.id" class="detail-item">
-          <router-link
-            :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
-            class="detail-thumb"
-          >
-            <ProductImage :src="item.imageUrl" :alt="item.productName" />
-          </router-link>
-          <div class="detail-item-info">
+        <div v-for="sub in order.subOrders" :key="sub.id" class="detail-suborder">
+          <div class="detail-suborder-head">
+            <div class="detail-suborder-shop">
+              <strong>{{ sub.shopName }}</strong>
+              <span class="detail-sub-no">发货单 {{ sub.subOrderNo }}</span>
+            </div>
+            <div class="detail-suborder-side">
+              <span class="status-pill" :class="orderStatusClass(sub.status)">
+                {{ orderStatusLabel(sub.status) }}
+              </span>
+              <el-button
+                v-if="sub.status === 'SHIPPED'"
+                type="primary"
+                round
+                size="small"
+                :loading="acting === `confirm-${sub.id}`"
+                :disabled="acting !== ''"
+                @click="handleConfirmSubOrder(sub)"
+              >
+                确认收货
+              </el-button>
+            </div>
+          </div>
+          <div class="detail-suborder-meta">
+            <span v-if="sub.paidAt">支付时间：{{ formatDateTime(sub.paidAt) }}</span>
+            <span v-if="sub.shippedAt">发货时间：{{ formatDateTime(sub.shippedAt) }}</span>
+            <span v-if="sub.completedAt">完成时间：{{ formatDateTime(sub.completedAt) }}</span>
+            <span v-if="sub.status === 'PAID'" class="muted">等待商家发货</span>
+          </div>
+
+          <div v-for="item in sub.items" :key="item.id" class="detail-item">
             <router-link
               :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
-              class="detail-item-name"
+              class="detail-thumb"
             >
-              {{ item.productName }}
+              <ProductImage :src="item.imageUrl" :alt="item.productName" />
             </router-link>
-            <span v-if="item.skuName && item.skuName !== '默认规格'" class="detail-item-sku">
-              规格：{{ item.skuName }}
-            </span>
-            <span class="detail-item-meta">{{ formatMoney(item.unitPrice) }} × {{ item.quantity }}</span>
-          </div>
-          <div class="detail-item-side">
-            <span class="detail-item-subtotal">{{ formatMoney(item.subtotal) }}</span>
-            <template v-if="order.status === 'COMPLETED'">
-              <span v-if="item.reviewed" class="reviewed-tag">已评价</span>
-              <el-button
-                v-else
-                size="small"
-                round
-                plain
-                type="primary"
-                :disabled="acting !== ''"
-                @click="openReview(item)"
+            <div class="detail-item-info">
+              <router-link
+                :to="{ name: 'product-detail', params: { id: String(item.productId) } }"
+                class="detail-item-name"
               >
-                去评价
-              </el-button>
-            </template>
+                {{ item.productName }}
+              </router-link>
+              <span v-if="item.skuName && item.skuName !== '默认规格'" class="detail-item-sku">
+                规格：{{ item.skuName }}
+              </span>
+              <span class="detail-item-meta">{{ formatMoney(item.unitPrice) }} × {{ item.quantity }}</span>
+            </div>
+            <div class="detail-item-side">
+              <span class="detail-item-subtotal">{{ formatMoney(item.subtotal) }}</span>
+              <template v-if="canReviewItem(item)">
+                <span v-if="item.reviewed" class="reviewed-tag">已评价</span>
+                <el-button
+                  v-else
+                  size="small"
+                  round
+                  plain
+                  type="primary"
+                  :disabled="acting !== ''"
+                  @click="openReview(item)"
+                >
+                  去评价
+                </el-button>
+              </template>
+            </div>
+          </div>
+
+          <div class="detail-suborder-total">
+            <span>
+              本店小计 <strong>{{ formatMoney(sub.totalAmount) }}</strong>
+            </span>
+            <span v-if="Number(sub.discountAmount ?? 0) > 0" class="total-discount">
+              已优惠 {{ formatMoney(sub.discountAmount) }}
+            </span>
           </div>
         </div>
 
@@ -597,6 +651,71 @@ async function handleReviewed() {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 6px;
+}
+
+.detail-suborder {
+  margin-top: 10px;
+  padding: 4px 14px 10px;
+  border: 1px solid #f3e7de;
+  border-radius: 14px;
+  background: #fffdfb;
+}
+
+.detail-suborder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0 6px;
+  border-bottom: 1px dashed #efe2da;
+}
+
+.detail-suborder-shop {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #2c2320;
+  font-size: 14px;
+}
+
+.detail-sub-no {
+  color: #9a8f88;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.detail-suborder-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.detail-suborder-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 0 0;
+  color: #9a8f88;
+  font-size: 12px;
+}
+
+.detail-suborder-total {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 0 2px;
+  color: #6f645d;
+  font-size: 13px;
+}
+
+.detail-suborder-total strong {
+  color: #e24a17;
+  font-size: 15px;
 }
 
 .detail-item {

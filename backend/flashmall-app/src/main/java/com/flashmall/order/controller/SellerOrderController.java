@@ -12,6 +12,8 @@ import jakarta.validation.constraints.Min;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -45,5 +47,12 @@ public class SellerOrderController {
     public ApiResponse<SellerOrderStatsView> stats(@AuthenticationPrincipal AuthenticatedUser currentUser) {
         Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
         return ApiResponse.ok(sellerOrderService.statsForShop(shopId));
+    }
+
+    @PostMapping("/{id}/ship")
+    public ApiResponse<SellerOrderView> ship(@AuthenticationPrincipal AuthenticatedUser currentUser,
+                                             @PathVariable Long id) {
+        Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
+        return ApiResponse.ok(sellerOrderService.ship(shopId, id));
     }
 }

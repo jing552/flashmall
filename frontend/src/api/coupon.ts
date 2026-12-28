@@ -29,10 +29,15 @@ export function listCheckoutCouponsApi(amount: number): Promise<CheckoutCouponVi
   })
 }
 
+export interface ShopCouponSelectionPayload {
+  shopId: number
+  userCouponIds: number[]
+}
+
 export interface CheckoutCouponPreviewPayload {
   items: { productId: number; skuId: number; quantity: number }[]
   seckillId?: number
-  selectedUserCouponIds: number[]
+  shopCoupons?: ShopCouponSelectionPayload[]
 }
 
 export function previewCheckoutCouponsApi(

@@ -53,6 +53,15 @@ export async function login(username: string, password: string): Promise<AuthRes
   return api<AuthResult>('POST', '/api/auth/login', undefined, { username, password })
 }
 
+let cachedAdminLogin: AuthResult | null = null
+
+export async function getAdminLogin(): Promise<AuthResult> {
+  if (!cachedAdminLogin) {
+    cachedAdminLogin = await login('admin', process.env.E2E_ADMIN_PASSWORD ?? 'admin123')
+  }
+  return cachedAdminLogin
+}
+
 export interface RegisteredBuyer {
   username: string
   password: string
@@ -164,7 +173,7 @@ export interface CouponScenario {
 }
 
 export async function seedCouponScenario(): Promise<CouponScenario> {
-  const adminLogin = await login('admin', process.env.E2E_ADMIN_PASSWORD ?? 'admin123')
+  const adminLogin = await getAdminLogin()
   const product = await findSuitableProduct(adminLogin.accessToken)
   const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`
   const names = {
