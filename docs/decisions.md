@@ -586,7 +586,7 @@
 - **积分实物确认收货**：不新增迁移，状态机扩展 `PENDING_SHIPMENT → SHIPPED → RECEIVED`（优惠券仍为 `COMPLETED`）；`POST /api/points/redemptions/{id}/confirm` 仅本人且 `SHIPPED` 时条件更新为 `RECEIVED`，重复/非法状态 409、非本人 404；管理端筛选、买家积分页与订单页的兑换分区同步展示「已完成」与确认按钮；继续保持兑换记录不生成商城订单、不影响销售统计。
 - **店铺列表与店内筛选**：`ShopPublicView` 增加 `productCount` 并在 `GET /api/shops` 返回启用店铺列表（可在售商品数排序、关键词搜索名称/简介）；新增顶部导航「店铺」与 `/shops` 列表页；`ShopHomeView` 增加分类筛选/店内关键词搜索/重置；销量榜店铺名链接到店铺主页。继续不暴露卖家内部账号/店铺状态/精确库存，列表页仅展示店铺公开信息。
 - **卖家订单只读面板**：新增 `/api/seller/orders` 与 `/api/seller/orders/stats`（仅 `SELLER`，按当前卖家店铺隔离）：订单按“包含本店商品”筛选，只返回本店商品项、本店金额/数量与订单节点时间，不返回买家收货人/电话/地址（隐私隔离，发货仍由平台管理员操作）；统计返回各状态订单数、累计销售额（已支付/已发货/已完成本店商品金额）与今日销售额（`Asia/Shanghai` 支付日期）。前端新增 `/seller/orders` 与菜单「店铺订单」。
-- **验证与部署**：定向测试 `PointsIntegrationTest` 7、`SellerApplicationIntegrationTest` 3、`CouponIntegrationTest` 8、`TradeApiIntegrationTest` 6 通过；后端全量 51 个测试待最终确认；`pnpm build` 通过（入口 `index-HLcCl6JL.js`）；`pnpm test:e2e` **10 个用例通过**（新增积分确认收货、卖家订单面板 E2E）；云端部署与冒烟见 `docs/progress.md`。
+- **验证与部署**：定向测试 `PointsIntegrationTest` 7、`SellerApplicationIntegrationTest` 3、`CouponIntegrationTest` 8、`TradeApiIntegrationTest` 6 通过；后端全量 **51 个测试通过**；`pnpm build` 通过（入口 `index-HLcCl6JL.js`）；`pnpm test:e2e` **10 个用例通过**（新增积分确认收货、卖家订单面板 E2E）。2026-12-28 21:04 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261228210355`），无新迁移（Flyway v18）、健康 `UP`、入口 `index-HLcCl6JL.js`；云端冒烟：先积分兑换券后领券中心仍可领取并持有 2 张同款券；实物兑换发货后买家确认收货 `RECEIVED`、重复 409、后台筛选命中；店铺列表 8 个按在售数倒序、关键词搜索与店内筛选/计数一致；卖家订单面板按店铺隔离且无买家隐私字段、买家/管理员 403；53 商品/6 活动券不变，静态资源与 SPA 路由 200（详见 `docs/progress.md`）。
 
 ## 2026-12-27：积分兑换列表将已达上限奖励排到最后
 
