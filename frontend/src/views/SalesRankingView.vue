@@ -126,7 +126,15 @@ async function quickAdd(product: Product) {
         <div class="ranking-info">
           <div class="ranking-meta">
             <span class="ranking-cat">{{ product.categoryName || '未分类' }}</span>
-            <span v-if="product.shopName" class="ranking-shop">🏪 {{ product.shopName }}</span>
+            <router-link
+              v-if="product.shopId && product.shopName"
+              :to="{ name: 'shop-home', params: { id: String(product.shopId) } }"
+              class="ranking-shop ranking-shop-link"
+              @click.stop
+            >
+              🏪 {{ product.shopName }}
+            </router-link>
+            <span v-else-if="product.shopName" class="ranking-shop">🏪 {{ product.shopName }}</span>
           </div>
           <h2>{{ product.name }}</h2>
           <p>{{ product.description || '暂无商品描述' }}</p>
@@ -316,6 +324,16 @@ async function quickAdd(product: Product) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ranking-shop-link {
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.ranking-shop-link:hover {
+  color: #d9531e;
 }
 
 .ranking-info h2 {

@@ -250,3 +250,57 @@ test('管理员在积分管理创建奖励、保存规则、调整积分并发�
   await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
   await expect(redemptionRow).toContainText('已发货', { timeout: 10_000 })
 })
+
+test('积分兑换实物发货后买家可确认收货并在积分页与订单页显示已完成', async ({ page }) => {
+  const scenario = await seedCouponScenario()
+  const adminToken = scenario.adminLogin.accessToken
+  const buyer = await registerBuyer('E2E确认收货买家')
+  const suffix = Date.now().toString(36)
+  const rewardName = `E2E确认收货奖励-${suffix}`
+  const reward = await api<{ id: number }>('POST', '/api/admin/points/rewards', adminToken, {
+    name: rewardName,
+    rewardType: 'PRODUCT',
+    productId: scenario.product.id,
+    pointsCost: 10,
+    stock: 2,
+    perUserLimit: 1,
+    limitPeriod: 'DAILY',
+    sortOrder: 0,
+  })
+  await api('POST', '/api/admin/points/adjust', adminToken, {
+    username: buyer.username,
+    points: 50,
+    reason: 'E2E确认收货',
+  })
+  const redeemed = await api<{ redemption: { id: number; status: string } }>(
+    'POST',
+    '/api/points/redemptions',
+    buyer.login.accessToken,
+    {
+      rewardId: reward.id,
+      receiverName: '确认收货人',
+      receiverPhone: '13800138000',
+      receiverAddress: '上海市测试路 2 号',
+    },
+  )
+  expect(redeemed.redemption.status).toBe('PENDING_SHIPMENT')
+  await api('POST', `/api/admin/points/redemptions/${redeemed.redemption.id}/ship`, adminToken)
+
+  await applyBrowserSession(page, buyer.login)
+  await page.goto('/account/points')
+  await page.locator('.points-tab', { hasText: '积分兑换' }).click()
+  const row = page.locator('.redemption-row', { hasText: rewardName })
+  await expect(row).toBeVisible({ timeout: 15_000 })
+  await expect(row).toContainText('已发货')
+  await row.getByRole('button', { name: '确认收货' }).click()
+  await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+  await expect(page.locator('.el-message').filter({ hasText: '确认收货成功' })).toBeVisible()
+  await expect(row).toContainText('已完成', { timeout: 10_000 })
+  await expect(row.getByRole('button', { name: '确认收货' })).toHaveCount(0)
+
+  await page.goto('/orders')
+  await page.locator('.order-section-tab', { hasText: '积分兑换' }).click()
+  const orderCard = page.locator('.redemption-order-card', { hasText: rewardName })
+  await expect(orderCard).toBeVisible({ timeout: 10_000 })
+  await expect(orderCard).toContainText('已完成')
+})

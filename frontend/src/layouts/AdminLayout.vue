@@ -19,6 +19,7 @@ const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.m
 
 const sellerMenuItems = [
   { path: '/seller/products', label: '商品管理' },
+  { path: '/seller/orders', label: '店铺订单' },
   { path: '/seller/reviews', label: '评价回复' },
   { path: '/seller/chat', label: '聊天消息' },
   { path: '/seller/notifications', label: '消息通知' },

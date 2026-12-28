@@ -439,6 +439,41 @@ class PointsIntegrationTest extends ApiTestSupport {
         expectError(post("/api/admin/points/rewards"), adminToken, 400, 40000,
                 "请选择正确的兑换频率（不限制、每日或每周）",
                 rewardBody("非法频率-" + suffix, "COUPON", couponId, null, 10, 1, 1, 4, "MONTHLY"));
+
+        // 先积分兑换同款券，不影响领券中心的活动券领取资格与已领取状态
+        long campaignCouponId = okData(post("/api/admin/coupons"), adminToken,
+                couponBody("先积分后领券-" + suffix, "100.00", "10.00", 20)).get("id").asLong();
+        long reverseRewardId = okData(post("/api/admin/points/rewards"), adminToken,
+                rewardBody("先积分后领券奖励-" + suffix, "COUPON", campaignCouponId, null,
+                        10, 5, 1, 5, "DAILY")).get("id").asLong();
+        okData(post("/api/points/redemptions"), userToken, Map.of("rewardId", reverseRewardId));
+        JsonNode campaignBeforeClaim = okData(get("/api/coupons"), userToken, null);
+        boolean claimedInCampaign = false;
+        for (JsonNode item : campaignBeforeClaim) {
+            if (item.get("id").asLong() == campaignCouponId) {
+                claimedInCampaign = item.get("claimed").asBoolean();
+                assertThat(item.get("claimState").asText()).isEqualTo("AVAILABLE");
+            }
+        }
+        assertThat(claimedInCampaign).isFalse();
+        JsonNode campaignClaimed = okData(post("/api/coupons/" + campaignCouponId + "/claim"), userToken, null);
+        assertThat(campaignClaimed.get("couponId").asLong()).isEqualTo(campaignCouponId);
+        JsonNode campaignAfterClaim = okData(get("/api/coupons"), userToken, null);
+        for (JsonNode item : campaignAfterClaim) {
+            if (item.get("id").asLong() == campaignCouponId) {
+                assertThat(item.get("claimed").asBoolean()).isTrue();
+                assertThat(item.get("claimState").asText()).isEqualTo("CLAIMED");
+            }
+        }
+        long reverseHeld = 0;
+        for (JsonNode item : okData(get("/api/coupons/mine"), userToken, null)) {
+            if (item.get("couponId").asLong() == campaignCouponId) {
+                reverseHeld++;
+            }
+        }
+        assertThat(reverseHeld).isEqualTo(2);
+        expectError(post("/api/coupons/" + campaignCouponId + "/claim"), userToken, 409, 40900,
+                "你已经领取过这张优惠券了，请勿重复领取");
     }
 
     @Test
@@ -517,6 +552,19 @@ class PointsIntegrationTest extends ApiTestSupport {
                 409, 40900, "该兑换记录当前不可发货，请刷新后重试");
         expectError(post("/api/admin/points/redemptions/99999999/ship"), adminToken,
                 404, 40400, "兑换记录不存在，请刷新后重试");
+        // 买家确认收货：仅本人已发货记录可确认一次
+        String otherToken = loginToken(registerUser(), "pass1234");
+        expectError(post("/api/points/redemptions/" + redemptionId + "/confirm"), otherToken,
+                404, 40400, "兑换记录不存在，请刷新后重试");
+        JsonNode confirmed = okData(post("/api/points/redemptions/" + redemptionId + "/confirm"),
+                userToken, null);
+        assertThat(confirmed.get("status").asText()).isEqualTo("RECEIVED");
+        expectError(post("/api/points/redemptions/" + redemptionId + "/confirm"), userToken,
+                409, 40900, "该兑换记录当前不可确认收货，请刷新后重试");
+        JsonNode receivedPage = okData(get("/api/admin/points/redemptions?page=1&size=10&status=RECEIVED&keyword=积分兑换实物-"
+                + suffix), adminToken, null);
+        assertThat(receivedPage.get("total").asLong()).isEqualTo(1);
+        assertThat(receivedPage.get("records").get(0).get("id").asLong()).isEqualTo(redemptionId);
     }
 
     @Test

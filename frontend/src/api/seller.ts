@@ -1,4 +1,12 @@
-import type { AdminReview, InventoryView, PageResult, Product, SkuStockView } from '../types'
+import type {
+  AdminReview,
+  InventoryView,
+  PageResult,
+  Product,
+  SellerOrderStatsView,
+  SellerOrderView,
+  SkuStockView,
+} from '../types'
 import type { ProductCreatePayload, ProductUpdatePayload } from './admin'
 import { apiRequest } from './http'
 
@@ -17,6 +25,21 @@ export interface SellerReviewQuery {
   rating?: number
   keyword?: string
   replied?: boolean
+}
+
+export interface SellerOrderQuery {
+  page: number
+  size: number
+  status?: string
+  keyword?: string
+}
+
+export function sellerListOrdersApi(params: SellerOrderQuery): Promise<PageResult<SellerOrderView>> {
+  return apiRequest<PageResult<SellerOrderView>>({ url: '/seller/orders', method: 'get', params })
+}
+
+export function sellerOrderStatsApi(): Promise<SellerOrderStatsView> {
+  return apiRequest<SellerOrderStatsView>({ url: '/seller/orders/stats', method: 'get' })
 }
 
 export function sellerListProductsApi(params: SellerProductQuery): Promise<PageResult<Product>> {

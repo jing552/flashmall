@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   checkInPointsApi,
+  confirmPointsRedemptionApi,
   getPointsOverviewApi,
   listMyPointsRedemptionsApi,
   listPointsLedgerApi,
@@ -12,6 +13,7 @@ import {
 } from '../../api/points'
 import { getErrorMessage } from '../../api/http'
 import { listAddressesApi } from '../../api/user'
+import { confirmDialog } from '../../utils/dialog'
 import { formatDateTime } from '../../utils/format'
 import type {
   AddressView,
@@ -59,6 +61,7 @@ let redemptionsSeq = 0
 const redeemDialogVisible = ref(false)
 const redeemReward = ref<PointsRewardView | null>(null)
 const redeemSubmitting = ref(false)
+const confirmingRedemptionId = ref<number | null>(null)
 const addresses = ref<AddressView[]>([])
 const addressesLoaded = ref(false)
 const redeemForm = reactive({
@@ -138,6 +141,7 @@ function redemptionStatusLabel(status: string): string {
   if (status === 'COMPLETED') return '已发放'
   if (status === 'PENDING_SHIPMENT') return '待发货'
   if (status === 'SHIPPED') return '已发货'
+  if (status === 'RECEIVED') return '已完成'
   return status
 }
 
@@ -364,6 +368,27 @@ async function submitRedeem() {
     await Promise.allSettled([loadOverview(true), loadRewards(true), loadRedemptions(1, true)])
   } finally {
     redeemSubmitting.value = false
+  }
+}
+
+async function confirmReceipt(item: PointsRedemptionView) {
+  if (confirmingRedemptionId.value !== null) return
+  const ok = await confirmDialog(
+    `确认已收到「${item.rewardName}」吗？确认后兑换记录将标记为已完成。`,
+    '确认收货',
+    'info',
+  )
+  if (!ok) return
+  confirmingRedemptionId.value = item.id
+  try {
+    await confirmPointsRedemptionApi(item.id)
+    ElMessage.success('确认收货成功')
+    await loadRedemptions(redemptionPage.value, true)
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '确认收货失败，请稍后重试'))
+    await loadRedemptions(redemptionPage.value, true)
+  } finally {
+    confirmingRedemptionId.value = null
   }
 }
 
@@ -735,7 +760,21 @@ onMounted(() => {
                     发货时间：{{ formatDateTime(item.shippedAt) }}
                   </span>
                 </div>
-                <div class="redemption-cost">-{{ item.pointsCost }} 积分</div>
+                <div class="redemption-side">
+                  <div class="redemption-cost">-{{ item.pointsCost }} 积分</div>
+                  <el-button
+                    v-if="item.rewardType === 'PRODUCT' && item.status === 'SHIPPED'"
+                    size="small"
+                    round
+                    type="primary"
+                    plain
+                    :loading="confirmingRedemptionId === item.id"
+                    :disabled="confirmingRedemptionId !== null"
+                    @click="confirmReceipt(item)"
+                  >
+                    确认收货
+                  </el-button>
+                </div>
               </div>
             </div>
             <div v-if="redemptionTotal > REDEMPTION_PAGE_SIZE" class="points-pagination">
@@ -1492,6 +1531,19 @@ onMounted(() => {
   color: #e24a17;
   font-size: 14px;
   font-weight: 800;
+}
+
+.redemption-side {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.redemption-status.status-received {
+  background: #eef8f1;
+  color: #2e8b57;
 }
 
 .redeem-summary {

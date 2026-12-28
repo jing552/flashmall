@@ -20,6 +20,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '商品详情' },
       },
       {
+        path: 'shops',
+        name: 'shop-list',
+        component: () => import('../views/ShopListView.vue'),
+        meta: { title: '店铺列表' },
+      },
+      {
         path: 'shops/:id',
         name: 'shop-home',
         component: () => import('../views/ShopHomeView.vue'),
@@ -168,6 +174,12 @@ const routes: RouteRecordRaw[] = [
         name: 'seller-products',
         component: () => import('../views/admin/AdminProductsView.vue'),
         meta: { title: '商品管理', requiresSeller: true },
+      },
+      {
+        path: 'orders',
+        name: 'seller-orders',
+        component: () => import('../views/admin/SellerOrdersView.vue'),
+        meta: { title: '店铺订单', requiresSeller: true },
       },
       {
         path: 'reviews',

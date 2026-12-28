@@ -60,6 +60,13 @@ export function listMyPointsRedemptionsApi(params: {
   })
 }
 
+export function confirmPointsRedemptionApi(id: number): Promise<PointsRedemptionView> {
+  return apiRequest<PointsRedemptionView>({
+    url: `/points/redemptions/${id}/confirm`,
+    method: 'post',
+  })
+}
+
 export interface AdminPointsRewardQuery {
   page: number
   size: number

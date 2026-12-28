@@ -125,7 +125,8 @@ public class PointsAdminService {
         if (!normalizedStatus.isEmpty()
                 && !PointsMallService.REDEMPTION_COMPLETED.equals(normalizedStatus)
                 && !PointsMallService.REDEMPTION_PENDING_SHIPMENT.equals(normalizedStatus)
-                && !PointsMallService.REDEMPTION_SHIPPED.equals(normalizedStatus)) {
+                && !PointsMallService.REDEMPTION_SHIPPED.equals(normalizedStatus)
+                && !PointsMallService.REDEMPTION_RECEIVED.equals(normalizedStatus)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的兑换记录状态，请刷新后重试");
         }
         String normalizedKeyword = keyword == null ? "" : keyword.trim();

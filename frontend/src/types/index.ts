@@ -72,6 +72,7 @@ export interface ShopPublicView {
   id: number
   name: string
   description: string
+  productCount: number
 }
 
 export interface InventoryView {
@@ -155,6 +156,43 @@ export interface OrderView {
   cancelReason?: string
   items: OrderItemView[]
   coupons?: OrderCouponView[]
+}
+
+export interface SellerOrderItemView {
+  id: number
+  productId: number
+  skuId?: number
+  productName: string
+  skuName: string
+  imageUrl?: string
+  unitPrice: number
+  quantity: number
+  subtotal: number
+}
+
+export interface SellerOrderView {
+  id: number
+  orderNo: string
+  status: OrderStatus | string
+  ownAmount: number
+  ownQuantity: number
+  createdAt: string
+  paidAt?: string
+  shippedAt?: string
+  completedAt?: string
+  cancelledAt?: string
+  items: SellerOrderItemView[]
+}
+
+export interface SellerOrderStatsView {
+  totalOrders: number
+  pendingPaymentOrders: number
+  pendingShipmentOrders: number
+  shippedOrders: number
+  completedOrders: number
+  cancelledOrders: number
+  totalSalesAmount: number
+  todaySalesAmount: number
 }
 
 export interface CreateOrderResponse {
@@ -433,7 +471,7 @@ export interface PointsRedemptionView {
   rewardName: string
   rewardType: 'COUPON' | 'PRODUCT' | string
   pointsCost: number
-  status: 'COMPLETED' | 'PENDING_SHIPMENT' | 'SHIPPED' | string
+  status: 'COMPLETED' | 'PENDING_SHIPMENT' | 'SHIPPED' | 'RECEIVED' | string
   receiverName: string
   receiverPhone: string
   receiverAddress: string

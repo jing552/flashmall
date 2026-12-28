@@ -483,6 +483,131 @@ class TradeApiIntegrationTest extends ApiTestSupport {
         assertThat(stockOf(productId)).isEqualTo(5);
     }
 
+    @Test
+    void sellerOrderReadOnlyPanelShowsOwnShopOrdersAndStats() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        long categoryId = createCategory(adminToken, "卖家订单分类-" + suffix);
+
+        String seller1Username = "ord_s1_" + suffix;
+        String seller1Shop = "卖家订单店-" + suffix;
+        okData(post("/api/admin/sellers"), adminToken,
+                sellerBody(seller1Username, seller1Shop));
+        String seller1Token = loginToken(seller1Username, "pass1234");
+        long ownProductId = createSellerPublishedProduct(seller1Token, categoryId,
+                "本店订单商品-" + suffix, "30.00", 10);
+
+        String seller2Username = "ord_s2_" + suffix;
+        okData(post("/api/admin/sellers"), adminToken,
+                sellerBody(seller2Username, "其他卖家订单店-" + suffix));
+        String seller2Token = loginToken(seller2Username, "pass1234");
+        long otherProductId = createSellerPublishedProduct(seller2Token, categoryId,
+                "其他店铺订单商品-" + suffix, "50.00", 10);
+
+        String buyerToken = loginToken(registerUser(), "pass1234");
+        JsonNode order = createOrderAndAwait(buyerToken,
+                orderBody(List.of(cartItem(ownProductId, 2), cartItem(otherProductId, 1))));
+        long orderId = order.get("id").asLong();
+        String orderNo = order.get("orderNo").asText();
+        okData(post("/api/orders/" + orderId + "/pay"), buyerToken, null);
+
+        JsonNode page = okData(get("/api/seller/orders?page=1&size=10"), seller1Token, null);
+        assertThat(page.get("total").asLong()).isEqualTo(1);
+        JsonNode record = page.get("records").get(0);
+        assertThat(record.get("id").asLong()).isEqualTo(orderId);
+        assertThat(record.get("orderNo").asText()).isEqualTo(orderNo);
+        assertThat(record.get("status").asText()).isEqualTo("PAID");
+        assertThat(record.get("ownAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(record.get("ownQuantity").asInt()).isEqualTo(2);
+        assertThat(record.get("items")).hasSize(1);
+        assertThat(record.get("items").get(0).get("productName").asText())
+                .isEqualTo("本店订单商品-" + suffix);
+        assertThat(record.get("items").get(0).get("quantity").asInt()).isEqualTo(2);
+        assertThat(record.has("receiverPhone")).isFalse();
+        assertThat(record.has("receiverAddress")).isFalse();
+        assertThat(record.get("items").toString()).doesNotContain("其他店铺订单商品-" + suffix);
+
+        JsonNode stats = okData(get("/api/seller/orders/stats"), seller1Token, null);
+        assertThat(stats.get("totalOrders").asLong()).isEqualTo(1);
+        assertThat(stats.get("pendingPaymentOrders").asLong()).isZero();
+        assertThat(stats.get("pendingShipmentOrders").asLong()).isEqualTo(1);
+        assertThat(stats.get("shippedOrders").asLong()).isZero();
+        assertThat(stats.get("totalSalesAmount").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(stats.get("todaySalesAmount").decimalValue()).isEqualByComparingTo("60.00");
+
+        assertThat(okData(get("/api/seller/orders?status=PAID"), seller1Token, null)
+                .get("total").asLong()).isEqualTo(1);
+        assertThat(okData(get("/api/seller/orders?status=SHIPPED"), seller1Token, null)
+                .get("total").asLong()).isZero();
+        assertThat(okData(get("/api/seller/orders?keyword=本店订单商品-" + suffix), seller1Token, null)
+                .get("total").asLong()).isEqualTo(1);
+        assertThat(okData(get("/api/seller/orders?keyword=" + orderNo), seller1Token, null)
+                .get("total").asLong()).isEqualTo(1);
+        assertThat(okData(get("/api/seller/orders?keyword=不存在商品-" + suffix), seller1Token, null)
+                .get("total").asLong()).isZero();
+
+        JsonNode otherPage = okData(get("/api/seller/orders?page=1&size=10"), seller2Token, null);
+        assertThat(otherPage.get("total").asLong()).isEqualTo(1);
+        JsonNode otherRecord = otherPage.get("records").get(0);
+        assertThat(otherRecord.get("ownAmount").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(otherRecord.get("ownQuantity").asInt()).isEqualTo(1);
+        assertThat(otherRecord.get("items")).hasSize(1);
+        assertThat(otherRecord.get("items").get(0).get("productName").asText())
+                .isEqualTo("其他店铺订单商品-" + suffix);
+        assertThat(otherRecord.get("items").toString()).doesNotContain("本店订单商品-" + suffix);
+        assertThat(otherRecord.has("receiverPhone")).isFalse();
+        JsonNode otherStats = okData(get("/api/seller/orders/stats"), seller2Token, null);
+        assertThat(otherStats.get("totalOrders").asLong()).isEqualTo(1);
+        assertThat(otherStats.get("pendingShipmentOrders").asLong()).isEqualTo(1);
+        assertThat(otherStats.get("totalSalesAmount").decimalValue()).isEqualByComparingTo("50.00");
+        String noOrderSeller = "ord_s3_" + suffix;
+        okData(post("/api/admin/sellers"), adminToken, sellerBody(noOrderSeller, "无订单卖家店-" + suffix));
+        JsonNode noOrderPage = okData(get("/api/seller/orders?page=1&size=10"),
+                loginToken(noOrderSeller, "pass1234"), null);
+        assertThat(noOrderPage.get("total").asLong()).isZero();
+        JsonNode noOrderStats = okData(get("/api/seller/orders/stats"),
+                loginToken(noOrderSeller, "pass1234"), null);
+        assertThat(noOrderStats.get("totalOrders").asLong()).isZero();
+        assertThat(noOrderStats.get("totalSalesAmount").decimalValue()).isEqualByComparingTo("0.00");
+        expectError(get("/api/seller/orders"), buyerToken, 403, 40300, "无权限执行该操作");
+        expectError(get("/api/seller/orders"), adminToken, 403, 40300, "无权限执行该操作");
+
+        okData(post("/api/admin/orders/" + orderId + "/ship"), adminToken, null);
+        JsonNode shippedPage = okData(get("/api/seller/orders?status=SHIPPED"), seller1Token, null);
+        assertThat(shippedPage.get("total").asLong()).isEqualTo(1);
+        assertThat(shippedPage.get("records").get(0).get("status").asText()).isEqualTo("SHIPPED");
+        assertThat(shippedPage.get("records").get(0).get("shippedAt").isNull()).isFalse();
+        JsonNode statsAfterShip = okData(get("/api/seller/orders/stats"), seller1Token, null);
+        assertThat(statsAfterShip.get("pendingShipmentOrders").asLong()).isZero();
+        assertThat(statsAfterShip.get("shippedOrders").asLong()).isEqualTo(1);
+        assertThat(statsAfterShip.get("totalSalesAmount").decimalValue()).isEqualByComparingTo("60.00");
+    }
+
+    private long createSellerPublishedProduct(String sellerToken, long categoryId, String name,
+                                              String price, int stock) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("categoryId", categoryId);
+        body.put("name", name);
+        body.put("description", name + " 描述");
+        body.put("imageUrl", "https://example.com/" + UUID.randomUUID() + ".jpg");
+        body.put("price", new BigDecimal(price));
+        body.put("stock", stock);
+        long productId = okData(post("/api/seller/products"), sellerToken, body).get("id").asLong();
+        okData(patch("/api/seller/products/" + productId + "/status"), sellerToken,
+                Map.of("status", "ON_SALE"));
+        return productId;
+    }
+
+    private Map<String, Object> sellerBody(String username, String shopName) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("username", username);
+        body.put("password", "pass1234");
+        body.put("nickname", username + "掌柜");
+        body.put("shopName", shopName);
+        body.put("description", shopName + "简介");
+        return body;
+    }
+
     private JsonNode awaitOrderStatus(String userToken, long orderId, String expectedStatus, long timeoutMillis)
             throws Exception {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);

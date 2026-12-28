@@ -129,6 +129,7 @@ public class CouponService {
                 ? Set.of()
                 : userCouponMapper.selectList(Wrappers.<UserCoupon>lambdaQuery()
                                 .eq(UserCoupon::getUserId, userId)
+                                .eq(UserCoupon::getClaimToken, CLAIM_TOKEN)
                                 .in(UserCoupon::getCouponId, coupons.stream().map(Coupon::getId).toList()))
                         .stream()
                         .map(UserCoupon::getCouponId)
@@ -189,7 +190,8 @@ public class CouponService {
         }
         Long existing = userCouponMapper.selectCount(Wrappers.<UserCoupon>lambdaQuery()
                 .eq(UserCoupon::getUserId, userId)
-                .eq(UserCoupon::getCouponId, couponId));
+                .eq(UserCoupon::getCouponId, couponId)
+                .eq(UserCoupon::getClaimToken, CLAIM_TOKEN));
         if (existing != null && existing > 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "你已经领取过这张优惠券了，请勿重复领取");
         }

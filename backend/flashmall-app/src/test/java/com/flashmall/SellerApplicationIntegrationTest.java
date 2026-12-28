@@ -239,9 +239,23 @@ class SellerApplicationIntegrationTest extends ApiTestSupport {
         assertThat(shop.get("id").asLong()).isEqualTo(shopId);
         assertThat(shop.get("name").asText()).isEqualTo(shopName);
         assertThat(shop.get("description").asText()).isEqualTo(shopName + "简介");
+        assertThat(shop.get("productCount").asInt()).isEqualTo(1);
         assertThat(shop.has("sellerUserId")).isFalse();
         assertThat(shop.has("status")).isFalse();
         expectError(get("/api/shops/99999999"), null, 404, 40400, "店铺不存在");
+
+        JsonNode shopList = okData(get("/api/shops"), null, null);
+        assertThat(shopList).anySatisfy(item -> {
+            assertThat(item.get("id").asLong()).isEqualTo(shopId);
+            assertThat(item.get("name").asText()).isEqualTo(shopName);
+            assertThat(item.get("productCount").asInt()).isEqualTo(1);
+            assertThat(item.has("sellerUserId")).isFalse();
+            assertThat(item.has("status")).isFalse();
+        });
+        JsonNode filteredShops = okData(get("/api/shops?keyword=" + shopName), null, null);
+        assertThat(filteredShops).hasSize(1);
+        assertThat(filteredShops.get(0).get("id").asLong()).isEqualTo(shopId);
+        assertThat(okData(get("/api/shops?keyword=不存在店铺-" + suffix), null, null)).isEmpty();
 
         JsonNode shopProducts = okData(get("/api/products?shopId=" + shopId + "&page=1&size=10"), null, null);
         assertThat(shopProducts.get("total").asLong()).isEqualTo(1);
@@ -249,6 +263,12 @@ class SellerApplicationIntegrationTest extends ApiTestSupport {
         assertThat(onlyProduct.get("id").asLong()).isEqualTo(onSaleId);
         assertThat(onlyProduct.get("shopId").asLong()).isEqualTo(shopId);
         assertThat(onlyProduct.get("shopName").asText()).isEqualTo(shopName);
+        JsonNode shopCategoryProducts = okData(get("/api/products?shopId=" + shopId + "&categoryId=" + categoryId),
+                null, null);
+        assertThat(shopCategoryProducts.get("total").asLong()).isEqualTo(1);
+        assertThat(shopCategoryProducts.get("records").get(0).get("id").asLong()).isEqualTo(onSaleId);
+        assertThat(okData(get("/api/products?shopId=" + shopId + "&categoryId=99999999"), null, null)
+                .get("total").asLong()).isZero();
 
         // 店铺过滤与关键字查询互不串缓存
         JsonNode filteredMiss = okData(get("/api/products?shopId=" + shopId + "&keyword=其他店铺商品-" + suffix),

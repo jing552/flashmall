@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getShopApi, listProductsApi } from '../api/catalog'
+import { getShopApi, listCategoriesApi, listProductsApi } from '../api/catalog'
 import type { ProductSort } from '../api/catalog'
 import { getErrorMessage } from '../api/http'
 import ProductCard from '../components/ProductCard.vue'
-import type { Product, ShopPublicView } from '../types'
+import type { Category, Product, ShopPublicView } from '../types'
 
 const PAGE_SIZE = 12
 const SORT_OPTIONS: Array<{ value: ProductSort; label: string }> = [
@@ -33,10 +33,29 @@ const products = ref<Product[]>([])
 const total = ref(0)
 const page = ref(1)
 const sort = ref<ProductSort>('default')
+const categories = ref<Category[]>([])
+const categoryId = ref<number | null>(null)
+const keywordInput = ref('')
+const keyword = ref('')
+const hasFilters = computed(
+  () => categoryId.value !== null || keyword.value !== '' || sort.value !== 'default',
+)
 const productsLoading = ref(false)
 const productsLoaded = ref(false)
 const productsError = ref('')
 let productSeq = 0
+
+async function loadCategories() {
+  try {
+    categories.value = await listCategoriesApi()
+  } catch {
+    categories.value = []
+  }
+}
+
+onMounted(() => {
+  void loadCategories()
+})
 
 async function loadShop(id: number) {
   const seq = ++shopSeq
@@ -64,6 +83,8 @@ async function loadProducts(id: number, targetPage: number) {
       page: targetPage,
       size: PAGE_SIZE,
       shopId: id,
+      ...(categoryId.value !== null ? { categoryId: categoryId.value } : {}),
+      ...(keyword.value ? { keyword: keyword.value } : {}),
       ...(sort.value !== 'default' ? { sort: sort.value } : {}),
     })
     if (seq !== productSeq) return
@@ -100,6 +121,9 @@ function refreshAll() {
     return
   }
   sort.value = 'default'
+  categoryId.value = null
+  keywordInput.value = ''
+  keyword.value = ''
   products.value = []
   total.value = 0
   page.value = 1
@@ -113,6 +137,26 @@ watch(shopId, refreshAll, { immediate: true })
 function handleSortChange(value: ProductSort) {
   if (value === sort.value) return
   sort.value = value
+  const id = shopId.value
+  if (id !== null) void loadProducts(id, 1)
+}
+
+function handleCategoryChange() {
+  const id = shopId.value
+  if (id !== null) void loadProducts(id, 1)
+}
+
+function searchProducts() {
+  keyword.value = keywordInput.value.trim()
+  const id = shopId.value
+  if (id !== null) void loadProducts(id, 1)
+}
+
+function resetFilters() {
+  sort.value = 'default'
+  categoryId.value = null
+  keywordInput.value = ''
+  keyword.value = ''
   const id = shopId.value
   if (id !== null) void loadProducts(id, 1)
 }
@@ -171,6 +215,32 @@ function reloadProducts() {
           <h2>店铺商品</h2>
           <p>共 {{ productsLoaded ? total : '...' }} 件在售商品</p>
         </div>
+      </div>
+
+      <div class="shop-toolbar fm-card">
+        <div class="shop-filter-group">
+          <span class="sort-label">分类</span>
+          <el-select
+            v-model="categoryId"
+            clearable
+            placeholder="全部分类"
+            style="width: 150px"
+            @change="handleCategoryChange"
+          >
+            <el-option v-for="category in categories" :key="category.id" :label="category.name" :value="category.id" />
+          </el-select>
+          <span class="sort-label">搜索</span>
+          <el-input
+            v-model="keywordInput"
+            class="shop-search-input"
+            placeholder="搜索店内商品"
+            clearable
+            @keyup.enter="searchProducts"
+            @clear="searchProducts"
+          />
+          <el-button type="primary" round @click="searchProducts">查询</el-button>
+          <el-button v-if="hasFilters" round @click="resetFilters">重置</el-button>
+        </div>
         <div class="shop-sort">
           <span class="sort-label">排序</span>
           <el-select :model-value="sort" style="width: 150px" @change="handleSortChange">
@@ -209,9 +279,10 @@ function reloadProducts() {
 
       <div v-else-if="products.length === 0" class="state-card empty-state">
         <div class="state-icon">📦</div>
-        <h3>店铺暂无在售商品</h3>
-        <p>可以先看看其他店铺的好物，或稍后再来逛逛</p>
-        <el-button type="primary" round @click="router.push({ name: 'home' })">去逛逛</el-button>
+        <h3>{{ hasFilters ? '没有找到符合条件的商品' : '店铺暂无在售商品' }}</h3>
+        <p>{{ hasFilters ? '换个分类或关键词再试试，或重置筛选查看全部商品' : '可以先看看其他店铺的好物，或稍后再来逛逛' }}</p>
+        <el-button v-if="hasFilters" type="primary" round @click="resetFilters">重置筛选</el-button>
+        <el-button v-else type="primary" round @click="router.push({ name: 'home' })">去逛逛</el-button>
       </div>
 
       <template v-else>
@@ -344,6 +415,28 @@ function reloadProducts() {
   margin: 0;
   color: #9a8f88;
   font-size: 12.5px;
+}
+
+.shop-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+}
+
+.shop-filter-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shop-search-input {
+  width: 220px;
+  max-width: 100%;
 }
 
 .shop-sort {

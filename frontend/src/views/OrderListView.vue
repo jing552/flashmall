@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../api/http'
 import { cancelOrderApi, confirmOrderApi, listOrdersApi, payOrderApi } from '../api/order'
-import { listMyPointsRedemptionsApi } from '../api/points'
+import { confirmPointsRedemptionApi, listMyPointsRedemptionsApi } from '../api/points'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
 import { useCartStore } from '../stores/cart'
@@ -57,6 +57,7 @@ const pointPage = ref(1)
 const pointLoading = ref(false)
 const pointLoaded = ref(false)
 const pointError = ref('')
+const confirmingRedemptionId = ref<number | null>(null)
 let pointRequestSeq = 0
 
 function redemptionTypeLabel(type: string): string {
@@ -67,6 +68,7 @@ function redemptionStatusLabel(status: string): string {
   if (status === 'COMPLETED') return '已发放'
   if (status === 'PENDING_SHIPMENT') return '待发货'
   if (status === 'SHIPPED') return '已发货'
+  if (status === 'RECEIVED') return '已完成'
   return status
 }
 
@@ -162,6 +164,27 @@ async function loadPointRedemptions(page = pointPage.value) {
     pointError.value = getErrorMessage(error, '兑换记录加载失败，请稍后重试')
   } finally {
     if (seq === pointRequestSeq) pointLoading.value = false
+  }
+}
+
+async function handleConfirmRedemption(item: PointsRedemptionView) {
+  if (confirmingRedemptionId.value !== null) return
+  const ok = await confirmDialog(
+    `确认已收到「${item.rewardName}」吗？确认后兑换记录将标记为已完成。`,
+    '确认收货',
+    'info',
+  )
+  if (!ok) return
+  confirmingRedemptionId.value = item.id
+  try {
+    await confirmPointsRedemptionApi(item.id)
+    ElMessage.success('确认收货成功')
+    await loadPointRedemptions(pointPage.value)
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '确认收货失败，请稍后重试'))
+    await loadPointRedemptions(pointPage.value)
+  } finally {
+    confirmingRedemptionId.value = null
   }
 }
 
@@ -560,6 +583,17 @@ async function handleReviewed() {
                   @click="router.push({ name: 'account-coupons' })"
                 >
                   查看优惠券
+                </el-button>
+                <el-button
+                  v-else-if="item.rewardType === 'PRODUCT' && item.status === 'SHIPPED'"
+                  type="primary"
+                  round
+                  size="small"
+                  :loading="confirmingRedemptionId === item.id"
+                  :disabled="confirmingRedemptionId !== null"
+                  @click="handleConfirmRedemption(item)"
+                >
+                  确认收货
                 </el-button>
                 <span v-else-if="item.status === 'PENDING_SHIPMENT'" class="waiting-text">
                   等待发货，请耐心等待

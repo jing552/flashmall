@@ -31,6 +31,14 @@ export function getShopApi(id: number): Promise<ShopPublicView> {
   return apiRequest<ShopPublicView>({ url: `/shops/${id}`, method: 'get' })
 }
 
+export function listShopsApi(keyword = ''): Promise<ShopPublicView[]> {
+  return apiRequest<ShopPublicView[]>({
+    url: '/shops',
+    method: 'get',
+    params: keyword ? { keyword } : {},
+  })
+}
+
 export function listRecommendationsApi(
   keywords: string[] = [],
   limit = 16,

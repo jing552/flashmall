@@ -6,6 +6,7 @@ import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.product.entity.Product;
+import com.flashmall.product.enums.ProductStatus;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.shop.dto.SellerCreateRequest;
 import com.flashmall.shop.entity.Shop;
@@ -15,6 +16,7 @@ import com.flashmall.shop.vo.ShopPublicView;
 import com.flashmall.user.entity.User;
 import com.flashmall.user.mapper.UserMapper;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -65,10 +67,43 @@ public class ShopService {
         if (shop == null || !STATUS_ACTIVE.equals(shop.getStatus())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "店铺不存在");
         }
+        Long productCount = productMapper.selectCount(Wrappers.<Product>lambdaQuery()
+                .eq(Product::getShopId, shopId)
+                .eq(Product::getStatus, ProductStatus.ON_SALE.name()));
         return new ShopPublicView(
                 shop.getId(),
                 shop.getName(),
-                shop.getDescription() == null ? "" : shop.getDescription());
+                shop.getDescription() == null ? "" : shop.getDescription(),
+                productCount == null ? 0 : productCount.intValue());
+    }
+
+    public List<ShopPublicView> publicList(String keyword) {
+        String normalized = keyword == null ? "" : keyword.trim();
+        List<Shop> shops = shopMapper.selectList(Wrappers.<Shop>lambdaQuery()
+                .eq(Shop::getStatus, STATUS_ACTIVE)
+                .and(!normalized.isEmpty(), wrapper -> wrapper
+                        .like(Shop::getName, normalized)
+                        .or()
+                        .like(Shop::getDescription, normalized))
+                .orderByAsc(Shop::getId));
+        if (shops.isEmpty()) {
+            return List.of();
+        }
+        List<Long> shopIds = shops.stream().map(Shop::getId).toList();
+        Map<Long, Long> counts = productMapper.selectList(Wrappers.<Product>lambdaQuery()
+                        .in(Product::getShopId, shopIds)
+                        .eq(Product::getStatus, ProductStatus.ON_SALE.name()))
+                .stream()
+                .collect(Collectors.groupingBy(Product::getShopId, Collectors.counting()));
+        return shops.stream()
+                .map(shop -> new ShopPublicView(
+                        shop.getId(),
+                        shop.getName(),
+                        shop.getDescription() == null ? "" : shop.getDescription(),
+                        counts.getOrDefault(shop.getId(), 0L).intValue()))
+                .sorted(Comparator.comparingInt(ShopPublicView::productCount).reversed()
+                        .thenComparing(ShopPublicView::id))
+                .toList();
     }
 
     /**

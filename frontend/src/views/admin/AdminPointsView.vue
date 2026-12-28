@@ -42,6 +42,7 @@ function redemptionStatusLabel(status: string): string {
   if (status === 'COMPLETED') return '已发放'
   if (status === 'PENDING_SHIPMENT') return '待发货'
   if (status === 'SHIPPED') return '已发货'
+  if (status === 'RECEIVED') return '已完成'
   return status
 }
 
@@ -717,6 +718,7 @@ onMounted(() => {
               <el-option label="已发放" value="COMPLETED" />
               <el-option label="待发货" value="PENDING_SHIPMENT" />
               <el-option label="已发货" value="SHIPPED" />
+              <el-option label="已完成" value="RECEIVED" />
             </el-select>
           </el-form-item>
           <el-form-item label="关键字">
@@ -1062,6 +1064,11 @@ onMounted(() => {
 .redemption-pill.pill-shipped {
   background: #eef4ff;
   color: #3f6fd8;
+}
+
+.redemption-pill.pill-received {
+  background: #eef8f1;
+  color: #2e8b57;
 }
 
 .cost-text {

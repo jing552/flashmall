@@ -48,6 +48,7 @@ public class PointsMallService {
     public static final String REDEMPTION_COMPLETED = "COMPLETED";
     public static final String REDEMPTION_PENDING_SHIPMENT = "PENDING_SHIPMENT";
     public static final String REDEMPTION_SHIPPED = "SHIPPED";
+    public static final String REDEMPTION_RECEIVED = "RECEIVED";
     public static final String LIMIT_NONE = "NONE";
     public static final String LIMIT_DAILY = "DAILY";
     public static final String LIMIT_WEEKLY = "WEEKLY";
@@ -262,6 +263,28 @@ public class PointsMallService {
         pointsService.applyChange(account, -cost, PointsService.BIZ_POINTS_EXCHANGE,
                 String.valueOf(redemption.getId()), "积分兑换：" + reward.getName(), now);
         return new PointsRedeemResult(toView(redemption), pointsService.overview(userId));
+    }
+
+    @Transactional
+    public PointsRedemptionView confirmReceipt(Long userId, Long id) {
+        PointsRedemption redemption = redemptionMapper.selectById(id);
+        if (redemption == null || !userId.equals(redemption.getUserId())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "兑换记录不存在，请刷新后重试");
+        }
+        if (!REDEMPTION_SHIPPED.equals(redemption.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该兑换记录当前不可确认收货，请刷新后重试");
+        }
+        LocalDateTime now = LocalDateTime.now(ZONE);
+        int updated = redemptionMapper.update(null, Wrappers.<PointsRedemption>lambdaUpdate()
+                .eq(PointsRedemption::getId, id)
+                .eq(PointsRedemption::getUserId, userId)
+                .eq(PointsRedemption::getStatus, REDEMPTION_SHIPPED)
+                .set(PointsRedemption::getStatus, REDEMPTION_RECEIVED)
+                .set(PointsRedemption::getUpdatedAt, now));
+        if (updated == 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该兑换记录当前不可确认收货，请刷新后重试");
+        }
+        return toView(redemptionMapper.selectById(id));
     }
 
     static PointsRedemptionView toView(PointsRedemption redemption) {

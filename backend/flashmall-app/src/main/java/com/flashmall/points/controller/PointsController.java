@@ -20,6 +20,7 @@ import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -86,5 +87,11 @@ public class PointsController {
             @RequestParam(defaultValue = "10") @Min(value = 1, message = "每页数量不能小于 1")
             @Max(value = 100, message = "每页数量不能超过 100") long size) {
         return ApiResponse.ok(pointsMallService.myRedemptions(currentUser.id(), page, size));
+    }
+
+    @PostMapping("/redemptions/{id}/confirm")
+    public ApiResponse<PointsRedemptionView> confirmReceipt(
+            @AuthenticationPrincipal AuthenticatedUser currentUser, @PathVariable Long id) {
+        return ApiResponse.ok(pointsMallService.confirmReceipt(currentUser.id(), id));
     }
 }

@@ -320,6 +320,14 @@ function handleUserCommand(command: string | number | object) {
             </router-link>
 
             <router-link
+              :to="{ name: 'shop-list' }"
+              class="store-nav-link"
+              :class="{ active: route.name === 'shop-list' || route.name === 'shop-home' }"
+            >
+              店铺
+            </router-link>
+
+            <router-link
               :to="{ name: 'sales-ranking' }"
               class="store-nav-link"
               :class="{ active: route.name === 'sales-ranking' }"
