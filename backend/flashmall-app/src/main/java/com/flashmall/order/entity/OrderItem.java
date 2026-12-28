@@ -20,6 +20,7 @@ public class OrderItem {
     private String imageUrl;
     private BigDecimal unitPrice;
     private Integer quantity;
+    private Integer refundedQuantity;
     private BigDecimal subtotal;
     private LocalDateTime createdAt;
 
@@ -101,6 +102,14 @@ public class OrderItem {
 
     public void setQuantity(Integer quantity) {
         this.quantity = quantity;
+    }
+
+    public Integer getRefundedQuantity() {
+        return refundedQuantity;
+    }
+
+    public void setRefundedQuantity(Integer refundedQuantity) {
+        this.refundedQuantity = refundedQuantity;
     }
 
     public BigDecimal getSubtotal() {

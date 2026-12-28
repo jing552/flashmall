@@ -39,6 +39,7 @@ public class PointsService {
     public static final String BIZ_GAME_SPIN = "GAME_SPIN";
     public static final String BIZ_POINTS_EXCHANGE = "POINTS_EXCHANGE";
     public static final String BIZ_ADMIN_ADJUST = "ADMIN_ADJUST";
+    public static final String BIZ_ORDER_REFUND = "ORDER_REFUND";
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     private final PointsAccountMapper accountMapper;
@@ -77,6 +78,38 @@ public class PointsService {
         applyChange(account, points, BIZ_ORDER_REWARD, bizId,
                 "购物返积分：订单 " + order.getOrderNo(), now);
         return points;
+    }
+
+    @Transactional(readOnly = true)
+    public int orderRewardPoints(Long userId, Long orderId) {
+        if (userId == null || orderId == null) {
+            return 0;
+        }
+        PointsLedger ledger = ledgerMapper.selectOne(Wrappers.<PointsLedger>lambdaQuery()
+                .eq(PointsLedger::getUserId, userId)
+                .eq(PointsLedger::getBizType, BIZ_ORDER_REWARD)
+                .eq(PointsLedger::getBizId, String.valueOf(orderId))
+                .last("LIMIT 1"));
+        return ledger == null || ledger.getChangeAmount() == null ? 0 : ledger.getChangeAmount();
+    }
+
+    @Transactional
+    public int deductOrderRefundPoints(Long userId, Long returnId, int points, String description) {
+        if (userId == null || returnId == null || points <= 0) {
+            return 0;
+        }
+        PointsAccount account = lockAccount(userId);
+        String bizId = String.valueOf(returnId);
+        if (ledgerExists(userId, BIZ_ORDER_REFUND, bizId)) {
+            return 0;
+        }
+        int actual = Math.min(points, value(account.getBalance()));
+        if (actual <= 0) {
+            return 0;
+        }
+        applyChange(account, -actual, BIZ_ORDER_REFUND, bizId,
+                description == null ? "售后退款扣回积分" : description, LocalDateTime.now(ZONE));
+        return actual;
     }
 
     @Transactional(readOnly = true)

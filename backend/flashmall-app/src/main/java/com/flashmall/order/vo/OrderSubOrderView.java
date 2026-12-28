@@ -13,6 +13,7 @@ public record OrderSubOrderView(
         BigDecimal originalAmount,
         BigDecimal discountAmount,
         BigDecimal totalAmount,
+        BigDecimal refundedAmount,
         LocalDateTime paidAt,
         LocalDateTime shippedAt,
         LocalDateTime receivedAt,

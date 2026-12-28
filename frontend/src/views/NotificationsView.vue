@@ -39,6 +39,11 @@ const typeMeta: Record<string, { label: string; icon: string; tone: string }> = 
   REVIEW_REPLY: { label: '评价回复', icon: '💬', tone: 'orange' },
   CHAT_MESSAGE: { label: '聊天消息', icon: '📨', tone: 'green' },
   SELLER_APPLICATION: { label: '开店申请', icon: '🏪', tone: 'orange' },
+  RETURN_APPLIED: { label: '退货申请', icon: '↩️', tone: 'orange' },
+  RETURN_APPROVED: { label: '退货通过', icon: '✅', tone: 'green' },
+  RETURN_REJECTED: { label: '退货拒绝', icon: '⛔', tone: 'gray' },
+  RETURN_SHIPPED: { label: '退货寄回', icon: '📦', tone: 'blue' },
+  RETURN_COMPLETED: { label: '退款完成', icon: '💸', tone: 'green' },
 }
 
 function metaOf(type: string) {

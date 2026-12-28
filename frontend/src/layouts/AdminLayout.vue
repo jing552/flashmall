@@ -20,6 +20,7 @@ const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.m
 const sellerMenuItems = [
   { path: '/seller/products', label: '商品管理' },
   { path: '/seller/orders', label: '店铺订单' },
+  { path: '/seller/returns', label: '退货管理' },
   { path: '/seller/reviews', label: '评价回复' },
   { path: '/seller/chat', label: '聊天消息' },
   { path: '/seller/notifications', label: '消息通知' },
@@ -28,6 +29,7 @@ const sellerMenuItems = [
 const adminMenuItems = [
   { path: '/admin/dashboard', label: '数据看板' },
   { path: '/admin/orders', label: '订单管理' },
+  { path: '/admin/returns', label: '退货管理' },
   { path: '/admin/products', label: '商品管理' },
   { path: '/admin/categories', label: '分类管理' },
   { path: '/admin/reviews', label: '评价管理' },

@@ -1,3 +1,7 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 export const API_BASE = process.env.E2E_API_URL ?? 'http://127.0.0.1:18080'
 
 interface ApiEnvelope<T> {
@@ -54,10 +58,32 @@ export async function login(username: string, password: string): Promise<AuthRes
 }
 
 let cachedAdminLogin: AuthResult | null = null
+const adminCacheDir = join(tmpdir(), 'flashmall-e2e')
+const adminCacheFile = join(
+  adminCacheDir,
+  `admin-${Buffer.from(API_BASE).toString('base64url')}.json`,
+)
 
 export async function getAdminLogin(): Promise<AuthResult> {
-  if (!cachedAdminLogin) {
-    cachedAdminLogin = await login('admin', process.env.E2E_ADMIN_PASSWORD ?? 'admin123')
+  if (cachedAdminLogin) return cachedAdminLogin
+  try {
+    const cached = JSON.parse(readFileSync(adminCacheFile, 'utf8')) as {
+      at: number
+      auth: AuthResult
+    }
+    if (cached.auth?.accessToken && Date.now() - cached.at < 15 * 60_000) {
+      cachedAdminLogin = cached.auth
+      return cachedAdminLogin
+    }
+  } catch {
+    // 首次运行或缓存不可用时重新登录
+  }
+  cachedAdminLogin = await login('admin', process.env.E2E_ADMIN_PASSWORD ?? 'admin123')
+  try {
+    mkdirSync(adminCacheDir, { recursive: true })
+    writeFileSync(adminCacheFile, JSON.stringify({ at: Date.now(), auth: cachedAdminLogin }))
+  } catch {
+    // 缓存写入失败不影响测试执行
   }
   return cachedAdminLogin
 }

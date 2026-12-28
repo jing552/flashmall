@@ -15,6 +15,7 @@ public class Order {
     private Long userId;
     private String status;
     private BigDecimal totalAmount;
+    private BigDecimal refundedAmount;
     private BigDecimal originalAmount;
     private BigDecimal discountAmount;
     private Long userCouponId;
@@ -70,6 +71,14 @@ public class Order {
 
     public void setTotalAmount(BigDecimal totalAmount) {
         this.totalAmount = totalAmount;
+    }
+
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount;
+    }
+
+    public void setRefundedAmount(BigDecimal refundedAmount) {
+        this.refundedAmount = refundedAmount;
     }
 
     public BigDecimal getOriginalAmount() {

@@ -17,5 +17,7 @@ public record OrderItemView(
         String subOrderNo,
         Long shopId,
         String shopName,
-        String subOrderStatus) {
+        String subOrderStatus,
+        int refundedQuantity,
+        int returnableQuantity) {
 }

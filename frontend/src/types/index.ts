@@ -128,6 +128,8 @@ export interface OrderItemView {
   shopId?: number
   shopName?: string
   subOrderStatus?: OrderStatus | string
+  refundedQuantity?: number
+  returnableQuantity?: number
 }
 
 export interface OrderSubOrderView {
@@ -139,6 +141,7 @@ export interface OrderSubOrderView {
   originalAmount: number
   discountAmount: number
   totalAmount: number
+  refundedAmount?: number
   paidAt?: string
   shippedAt?: string
   receivedAt?: string
@@ -181,6 +184,54 @@ export interface OrderView {
   items: OrderItemView[]
   coupons?: OrderCouponView[]
   subOrders: OrderSubOrderView[]
+  refundedAmount?: number
+}
+
+export type OrderReturnStatus =
+  | 'PENDING_REVIEW'
+  | 'APPROVED'
+  | 'RETURNING'
+  | 'COMPLETED'
+  | 'REJECTED'
+  | 'CANCELLED'
+
+export interface OrderReturnView {
+  id: number
+  returnNo: string
+  orderId: number
+  orderNo: string
+  subOrderId: number
+  subOrderNo: string
+  shopId: number
+  shopName: string
+  userId: number
+  username: string
+  orderItemId: number
+  productId: number
+  skuId: number
+  productName: string
+  skuName: string
+  imageUrl?: string
+  orderQuantity: number
+  quantity: number
+  refundAmount: number
+  status: OrderReturnStatus | string
+  reason: string
+  description: string
+  rejectReason: string
+  returnLogisticsCompany: string
+  returnLogisticsNo: string
+  pointsDeducted: number
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+  reviewedAt?: string
+  rejectedAt?: string
+  returnedAt?: string
+  completedAt?: string
+  cancelledAt?: string
+  createdAt: string
+  updatedAt: string
 }
 
 export interface SellerOrderItemView {

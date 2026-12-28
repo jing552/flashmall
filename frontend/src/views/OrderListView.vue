@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../api/http'
 import { cancelOrderApi, confirmSubOrderApi, listOrdersApi, payOrderApi } from '../api/order'
 import { confirmPointsRedemptionApi, listMyPointsRedemptionsApi } from '../api/points'
+import { cancelReturnApi, listMyReturnsApi, shipReturnApi } from '../api/returns'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
 import { useCartStore } from '../stores/cart'
@@ -15,8 +16,17 @@ import {
   ORDER_STATUS_OPTIONS,
   orderStatusClass,
   orderStatusLabel,
+  RETURN_STATUS_OPTIONS,
+  returnStatusClass,
+  returnStatusLabel,
 } from '../utils/format'
-import type { OrderItemView, OrderSubOrderView, OrderView, PointsRedemptionView } from '../types'
+import type {
+  OrderItemView,
+  OrderReturnView,
+  OrderSubOrderView,
+  OrderView,
+  PointsRedemptionView,
+} from '../types'
 
 const PAGE_SIZE = 5
 
@@ -49,8 +59,8 @@ const errorMessage = ref('')
 const actingKey = ref('')
 const reorderingId = ref<number | null>(null)
 
-type OrderSection = 'mall' | 'points'
-const activeSection = ref<OrderSection>('mall')
+type OrderSection = 'mall' | 'points' | 'returns'
+const activeSection = ref<OrderSection>(route.query.section === 'returns' ? 'returns' : 'mall')
 const pointRedemptions = ref<PointsRedemptionView[]>([])
 const pointTotal = ref(0)
 const pointPage = ref(1)
@@ -59,6 +69,24 @@ const pointLoaded = ref(false)
 const pointError = ref('')
 const confirmingRedemptionId = ref<number | null>(null)
 let pointRequestSeq = 0
+
+const returns = ref<OrderReturnView[]>([])
+const returnTotal = ref(0)
+const returnPage = ref(1)
+const returnStatusFilter = ref('')
+const returnLoading = ref(false)
+const returnLoaded = ref(false)
+const returnError = ref('')
+const returnActingId = ref<number | null>(null)
+const shipDialogVisible = ref(false)
+const shipTarget = ref<OrderReturnView | null>(null)
+const shipSubmitting = ref(false)
+const shipForm = reactive({
+  logisticsCompany: '顺丰速运',
+  logisticsNo: '',
+})
+const shipCompanyOptions = ['顺丰速运', '中通快递', '圆通速递', '韵达快递', '申通快递', '京东物流', '其他']
+let returnRequestSeq = 0
 
 function redemptionTypeLabel(type: string): string {
   return type === 'COUPON' ? '优惠券奖励' : '实物奖励'
@@ -131,10 +159,125 @@ function changeStatus(status: string) {
 }
 
 function selectSection(section: OrderSection) {
-  if (activeSection.value === section) return
+  if (activeSection.value === section) {
+    if (section === 'returns') void loadReturns(returnPage.value)
+    return
+  }
   activeSection.value = section
   if (section === 'points') {
     void loadPointRedemptions(pointPage.value)
+  } else if (section === 'returns') {
+    void loadReturns(returnPage.value)
+  }
+  if (route.query.section) {
+    void router.replace({ name: 'orders' })
+  }
+}
+
+watch(
+  () => route.query.section,
+  (value) => {
+    if (value === 'returns') {
+      const alreadyReturns = activeSection.value === 'returns'
+      activeSection.value = 'returns'
+      if (!alreadyReturns || !returnLoaded.value) {
+        void loadReturns(returnPage.value)
+      }
+    }
+  },
+  { immediate: true },
+)
+
+async function loadReturns(page = returnPage.value) {
+  const seq = ++returnRequestSeq
+  if (returns.value.length === 0) returnLoaded.value = false
+  returnLoading.value = true
+  returnError.value = ''
+  try {
+    const result = await listMyReturnsApi({
+      page,
+      size: PAGE_SIZE,
+      ...(returnStatusFilter.value ? { status: returnStatusFilter.value } : {}),
+    })
+    if (seq !== returnRequestSeq) return
+    returns.value = result.records
+    returnTotal.value = result.total
+    returnPage.value = page
+    returnLoaded.value = true
+    if (result.records.length === 0 && result.total > 0 && page > 1) {
+      const lastPage = Math.max(1, Math.ceil(result.total / PAGE_SIZE))
+      if (lastPage !== page) {
+        void loadReturns(lastPage)
+      }
+    }
+  } catch (error) {
+    if (seq !== returnRequestSeq) return
+    returns.value = []
+    returnTotal.value = 0
+    returnLoaded.value = true
+    returnError.value = getErrorMessage(error, '退货记录加载失败，请稍后重试')
+  } finally {
+    if (seq === returnRequestSeq) returnLoading.value = false
+  }
+}
+
+function changeReturnFilter() {
+  returnPage.value = 1
+  void loadReturns(1)
+}
+
+function handleReturnPageChange(page: number) {
+  if (page === returnPage.value) return
+  void loadReturns(page)
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+async function handleCancelReturn(item: OrderReturnView) {
+  if (returnActingId.value !== null) return
+  const ok = await confirmDialog(
+    `确认撤销退货申请 ${item.returnNo} 吗？撤销后需重新申请。`,
+    '撤销退货申请',
+    'warning',
+  )
+  if (!ok) return
+  returnActingId.value = item.id
+  try {
+    await cancelReturnApi(item.id)
+    ElMessage.success('退货申请已撤销')
+    await loadReturns(returnPage.value)
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '撤销退货申请失败，请稍后重试'))
+    await loadReturns(returnPage.value)
+  } finally {
+    returnActingId.value = null
+  }
+}
+
+function openShipDialog(item: OrderReturnView) {
+  shipTarget.value = item
+  shipForm.logisticsCompany = '顺丰速运'
+  shipForm.logisticsNo = ''
+  shipDialogVisible.value = true
+}
+
+async function submitShipReturn() {
+  if (!shipTarget.value || shipSubmitting.value) return
+  const company = shipForm.logisticsCompany.trim()
+  const no = shipForm.logisticsNo.trim()
+  if (!company || !no) {
+    ElMessage.warning('请填写退货物流公司和物流单号')
+    return
+  }
+  shipSubmitting.value = true
+  try {
+    await shipReturnApi(shipTarget.value.id, { logisticsCompany: company, logisticsNo: no })
+    ElMessage.success('退货物流已填写，请等待卖家确认收货退款')
+    shipDialogVisible.value = false
+    await loadReturns(returnPage.value)
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '填写退货物流失败，请稍后重试'))
+  } finally {
+    shipSubmitting.value = false
   }
 }
 
@@ -370,6 +513,14 @@ async function handleReviewed() {
       >
         积分兑换
       </button>
+      <button
+        type="button"
+        class="order-section-tab"
+        :class="{ active: activeSection === 'returns' }"
+        @click="selectSection('returns')"
+      >
+        退货记录
+      </button>
     </div>
 
     <template v-if="activeSection === 'mall'">
@@ -463,6 +614,9 @@ async function handleReviewed() {
                   </div>
                   <div class="order-item-side">
                     <span class="order-item-subtotal">{{ formatMoney(item.subtotal) }}</span>
+                    <span v-if="(item.refundedQuantity ?? 0) > 0" class="reviewed-tag refund-tag-list">
+                      已退 {{ item.refundedQuantity }} 件
+                    </span>
                     <template v-if="canReviewItem(order, item)">
                       <span v-if="item.reviewed" class="reviewed-tag">已评价</span>
                       <el-button
@@ -562,7 +716,7 @@ async function handleReviewed() {
     </template>
     </template>
 
-    <template v-else>
+    <template v-else-if="activeSection === 'points'">
       <div v-if="pointError" class="state-card error-state">
         <div class="state-icon">⚠️</div>
         <h3>兑换记录加载失败</h3>
@@ -669,6 +823,158 @@ async function handleReviewed() {
       </template>
     </template>
 
+    <template v-else>
+      <div class="return-filter-row">
+        <el-select
+          v-model="returnStatusFilter"
+          placeholder="全部退货状态"
+          clearable
+          style="width: 170px"
+          @change="changeReturnFilter"
+        >
+          <el-option
+            v-for="option in RETURN_STATUS_OPTIONS"
+            :key="option.value"
+            :label="option.label"
+            :value="option.value"
+          />
+        </el-select>
+        <el-button round :loading="returnLoading" @click="loadReturns(returnPage)">刷新</el-button>
+      </div>
+
+      <div v-if="returnError" class="state-card error-state">
+        <div class="state-icon">⚠️</div>
+        <h3>退货记录加载失败</h3>
+        <p>{{ returnError }}</p>
+        <el-button type="primary" round @click="loadReturns(returnPage)">重新加载</el-button>
+      </div>
+
+      <div v-else-if="returnLoading && !returnLoaded" class="state-card">
+        <el-skeleton animated :rows="6" style="width: 100%" />
+      </div>
+
+      <div v-else-if="returns.length === 0" class="state-card empty-state">
+        <div class="state-icon">↩️</div>
+        <h3>还没有退货记录</h3>
+        <p>在订单详情中可对已发货或已完成的商品申请退货退款</p>
+        <el-button type="primary" round @click="selectSection('mall')">查看商城订单</el-button>
+      </div>
+
+      <template v-else>
+        <div v-loading="returnLoading" class="order-list">
+          <article v-for="item in returns" :key="item.id" class="fm-card redemption-order-card return-card">
+            <header class="order-head">
+              <div class="order-head-left">
+                <span class="order-no">退货单 {{ item.returnNo }}</span>
+                <span class="order-time">申请时间：{{ formatDateTime(item.createdAt) }}</span>
+              </div>
+              <span class="status-pill" :class="returnStatusClass(item.status)">
+                {{ returnStatusLabel(item.status) }}
+              </span>
+            </header>
+
+            <div class="redemption-order-body">
+              <div class="return-product-thumb">
+                <ProductImage :src="item.imageUrl" :alt="item.productName" />
+              </div>
+              <div class="redemption-order-info">
+                <strong>{{ item.productName }}</strong>
+                <span v-if="item.skuName && item.skuName !== '默认规格'" class="redemption-order-note">
+                  规格：{{ item.skuName }}
+                </span>
+                <span class="redemption-order-note">
+                  {{ item.shopName }} · 订单 {{ item.orderNo }} · 退货 {{ item.quantity }} / {{ item.orderQuantity }} 件
+                </span>
+                <span class="redemption-order-note">退货原因：{{ item.reason }}</span>
+                <span v-if="item.description" class="redemption-order-note">补充说明：{{ item.description }}</span>
+                <span v-if="item.rejectReason" class="redemption-order-note return-reject-reason">
+                  拒绝原因：{{ item.rejectReason }}
+                </span>
+                <span
+                  v-if="item.returnLogisticsCompany || item.returnLogisticsNo"
+                  class="redemption-order-note"
+                >
+                  退货物流：{{ item.returnLogisticsCompany }} {{ item.returnLogisticsNo }}
+                  <template v-if="item.returnedAt">（{{ formatDateTime(item.returnedAt) }}）</template>
+                </span>
+                <span v-if="item.status === 'COMPLETED' && item.completedAt" class="redemption-order-note">
+                  退款完成时间：{{ formatDateTime(item.completedAt) }}
+                </span>
+              </div>
+              <div class="redemption-order-cost">退 {{ formatMoney(item.refundAmount) }}</div>
+            </div>
+
+            <footer class="order-foot">
+              <div class="order-total">
+                退款金额 <strong>{{ formatMoney(item.refundAmount) }}</strong>
+                <span v-if="item.status === 'COMPLETED'" class="return-done-note">
+                  · 已原路退回（模拟退款）
+                </span>
+              </div>
+              <div class="order-actions">
+                <el-button
+                  v-if="item.status === 'PENDING_REVIEW' || item.status === 'APPROVED'"
+                  round
+                  size="small"
+                  :loading="returnActingId === item.id"
+                  :disabled="returnActingId !== null"
+                  @click="handleCancelReturn(item)"
+                >
+                  撤销申请
+                </el-button>
+                <el-button
+                  v-if="item.status === 'APPROVED'"
+                  type="primary"
+                  round
+                  size="small"
+                  :disabled="returnActingId !== null"
+                  @click="openShipDialog(item)"
+                >
+                  填写退货物流
+                </el-button>
+                <span v-if="item.status === 'PENDING_REVIEW'" class="waiting-text">等待卖家审核</span>
+                <span v-if="item.status === 'RETURNING'" class="waiting-text">等待卖家确认收货退款</span>
+                <el-button round size="small" @click="goDetail(item.orderId)">查看订单</el-button>
+              </div>
+            </footer>
+          </article>
+        </div>
+
+        <div v-if="returnTotal > PAGE_SIZE" class="pagination-wrap">
+          <el-pagination
+            background
+            layout="prev, pager, next"
+            :total="returnTotal"
+            :page-size="PAGE_SIZE"
+            :current-page="returnPage"
+            @current-change="handleReturnPageChange"
+          />
+        </div>
+      </template>
+    </template>
+
+    <el-dialog v-model="shipDialogVisible" title="填写退货物流" width="440px">
+      <template v-if="shipTarget">
+        <p class="return-ship-tip">
+          退货单 {{ shipTarget.returnNo }} · {{ shipTarget.productName }} × {{ shipTarget.quantity }}
+        </p>
+        <el-form label-position="top">
+          <el-form-item label="物流公司">
+            <el-select v-model="shipForm.logisticsCompany" filterable allow-create style="width: 100%">
+              <el-option v-for="company in shipCompanyOptions" :key="company" :label="company" :value="company" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="物流单号">
+            <el-input v-model="shipForm.logisticsNo" maxlength="100" placeholder="请输入退货物流单号" />
+          </el-form-item>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button round :disabled="shipSubmitting" @click="shipDialogVisible = false">取消</el-button>
+        <el-button type="primary" round :loading="shipSubmitting" @click="submitShipReturn">提交</el-button>
+      </template>
+    </el-dialog>
+
     <ReviewDialog
       v-model="reviewVisible"
       :order-id="reviewOrderId"
@@ -714,6 +1020,47 @@ async function handleReviewed() {
   background: linear-gradient(135deg, #ff7a2f, #f4511e);
   color: #fff;
   box-shadow: 0 4px 10px rgba(230, 80, 30, 0.24);
+}
+
+.return-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.return-product-thumb {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff5ee;
+  font-size: 24px;
+}
+
+.return-reject-reason {
+  color: #c2410c;
+}
+
+.return-done-note {
+  color: #2e8b57;
+  font-size: 12px;
+}
+
+.return-ship-tip {
+  margin: 0 0 12px;
+  color: #6f645d;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.refund-tag-list {
+  background: #fff1e8;
+  color: #c2410c;
 }
 
 .order-tabs {

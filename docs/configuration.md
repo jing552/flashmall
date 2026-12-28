@@ -94,7 +94,7 @@
 
 > 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。积分兑换奖励的限兑频率（`NONE` 不限制 / `DAILY` 每日 / `WEEKLY` 每周）与周期次数由 `/admin/points` 奖励配置维护，不通过环境变量配置。
 
-## 八、Flyway 迁移（V1–V19）
+## 八、Flyway 迁移（V1–V20）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -119,3 +119,4 @@
 | V17 | 新增积分兑换与规则表：`points_rewards`（兑换奖励，优惠券/实物奖励、所需积分、库存、每人限兑、排序、启停）、`points_redemptions`（兑换记录快照与收货信息、状态）、`points_rules`（单行 `id=1` 规则覆盖默认值） |
 | V18 | `user_coupons` 删除旧唯一索引 `(user_id, coupon_id)`，新增 `claim_token` 并建唯一索引 `(user_id, coupon_id, claim_token)`（历史行回填 `'CLAIM'`；领券中心固定 `CLAIM` 仍限领 1 张，积分兑换为 NULL 可持有多张同款券）；`points_rewards` 新增 `limit_period`（`NONE`/`DAILY`/`WEEKLY`，默认 `DAILY`）与 CHECK 约束；`points_redemptions` 新增 `(user_id, reward_id, created_at)` 索引 |
 | V19 | 淘式父子订单：新增 `order_sub_orders`（`order_id`、`sub_order_no`、`shop_id/shop_name` 快照、状态、原价/优惠/实收、`paid_at/shipped_at/received_at/completed_at/cancelled_at`，唯一 `(order_id, shop_id)` 与 `sub_order_no`）；`order_items` 新增可空 `sub_order_id` 外键及索引；历史订单按商品所属店铺回填子单（父状态映射到子单，优惠按店铺金额比例回填）并回填订单项 `sub_order_id` |
+| V20 | 退货退款：新增 `order_returns`（退货单号、订单/子单/店铺/买家/订单项/商品快照、退货数量、退款金额、状态 `PENDING_REVIEW/APPROVED/RETURNING/COMPLETED/REJECTED/CANCELLED`、原因/说明/拒绝原因、退货物流、扣回积分与各节点时间，索引 `(user_id,created_at)`/`(shop_id,status,created_at)`/`(order_id)`/`(order_item_id)`）；`orders`/`order_sub_orders` 新增 `refunded_amount`（默认 0），`order_items` 新增 `refunded_quantity`（默认 0） |

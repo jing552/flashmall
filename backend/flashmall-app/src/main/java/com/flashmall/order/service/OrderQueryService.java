@@ -3,6 +3,9 @@ package com.flashmall.order.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.flashmall.aftersale.entity.OrderReturn;
+import com.flashmall.aftersale.enums.OrderReturnStatus;
+import com.flashmall.aftersale.mapper.OrderReturnMapper;
 import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
@@ -40,16 +43,19 @@ public class OrderQueryService {
     private final OrderCouponMapper orderCouponMapper;
     private final ReviewMapper reviewMapper;
     private final UserMapper userMapper;
+    private final OrderReturnMapper orderReturnMapper;
 
     public OrderQueryService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                              OrderSubOrderMapper orderSubOrderMapper, OrderCouponMapper orderCouponMapper,
-                             ReviewMapper reviewMapper, UserMapper userMapper) {
+                             ReviewMapper reviewMapper, UserMapper userMapper,
+                             OrderReturnMapper orderReturnMapper) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.orderSubOrderMapper = orderSubOrderMapper;
         this.orderCouponMapper = orderCouponMapper;
         this.reviewMapper = reviewMapper;
         this.userMapper = userMapper;
+        this.orderReturnMapper = orderReturnMapper;
     }
 
     public Order requireOwnedEntity(Long userId, Long orderId) {
@@ -150,6 +156,18 @@ public class OrderQueryService {
                         .stream()
                         .map(Review::getOrderItemId)
                         .collect(Collectors.toSet());
+        Map<Long, Integer> occupiedReturnQuantities = itemIds.isEmpty()
+                ? Map.of()
+                : orderReturnMapper.selectList(Wrappers.<OrderReturn>lambdaQuery()
+                                .in(OrderReturn::getOrderItemId, itemIds)
+                                .in(OrderReturn::getStatus, List.of(
+                                        OrderReturnStatus.PENDING_REVIEW.name(),
+                                        OrderReturnStatus.APPROVED.name(),
+                                        OrderReturnStatus.RETURNING.name(),
+                                        OrderReturnStatus.COMPLETED.name())))
+                        .stream()
+                        .collect(Collectors.groupingBy(OrderReturn::getOrderItemId,
+                                Collectors.summingInt(ret -> ret.getQuantity() == null ? 0 : ret.getQuantity())));
         Set<Long> userIds = orders.stream().map(Order::getUserId).collect(Collectors.toSet());
         Map<Long, String> usernames = userMapper.selectByIds(userIds).stream()
                 .collect(Collectors.toMap(User::getId, User::getUsername, (left, right) -> left));
@@ -174,7 +192,10 @@ public class OrderQueryService {
                                         subOrder == null ? null : subOrder.getSubOrderNo(),
                                         subOrder == null ? null : subOrder.getShopId(),
                                         subOrder == null ? null : subOrder.getShopName(),
-                                        subOrder == null ? null : subOrder.getStatus());
+                                        subOrder == null ? null : subOrder.getStatus(),
+                                        item.getRefundedQuantity() == null ? 0 : item.getRefundedQuantity(),
+                                        Math.max(0, (item.getQuantity() == null ? 0 : item.getQuantity())
+                                                - occupiedReturnQuantities.getOrDefault(item.getId(), 0)));
                             })
                             .toList();
                     List<OrderSubOrderView> subOrderViews = subOrdersByOrder
@@ -188,6 +209,8 @@ public class OrderQueryService {
                                     subOrder.getOriginalAmount(),
                                     subOrder.getDiscountAmount(),
                                     subOrder.getTotalAmount(),
+                                    subOrder.getRefundedAmount() == null
+                                            ? java.math.BigDecimal.ZERO : subOrder.getRefundedAmount(),
                                     subOrder.getPaidAt(),
                                     subOrder.getShippedAt(),
                                     subOrder.getReceivedAt(),
@@ -221,7 +244,9 @@ public class OrderQueryService {
                             order.getCancelReason(),
                             itemViews,
                             couponViews(order, couponsByOrder.getOrDefault(order.getId(), List.of())),
-                            subOrderViews);
+                            subOrderViews,
+                            order.getRefundedAmount() == null
+                                    ? java.math.BigDecimal.ZERO : order.getRefundedAmount());
                 })
                 .toList();
     }

@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../api/http'
 import { cancelOrderApi, confirmSubOrderApi, getOrderApi, payOrderApi } from '../api/order'
+import { applyReturnApi } from '../api/returns'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
 import { useCartStore } from '../stores/cart'
 import { confirmDialog } from '../utils/dialog'
-import { formatDateTime, formatMoney, orderStatusClass, orderStatusLabel } from '../utils/format'
+import {
+  formatDateTime,
+  formatMoney,
+  orderStatusClass,
+  orderStatusLabel,
+  RETURN_REASON_OPTIONS,
+} from '../utils/format'
 import type { OrderItemView, OrderSubOrderView, OrderView } from '../types'
 
 const route = useRoute()
@@ -24,6 +31,14 @@ const acting = ref<string>('')
 const reordering = ref(false)
 const reviewVisible = ref(false)
 const reviewItem = ref<OrderItemView | null>(null)
+const returnVisible = ref(false)
+const returnSubmitting = ref(false)
+const returnTarget = ref<{ itemId: number; productName: string; maxQuantity: number } | null>(null)
+const returnForm = reactive({
+  quantity: 1,
+  reason: RETURN_REASON_OPTIONS[0],
+  description: '',
+})
 
 let requestSeq = 0
 
@@ -64,6 +79,54 @@ const headStatusClass = computed(() =>
 )
 function canReviewItem(item: OrderItemView): boolean {
   return item.subOrderStatus === 'COMPLETED' || order.value?.status === 'COMPLETED'
+}
+
+function canApplyReturn(item: OrderItemView): boolean {
+  return (
+    (item.subOrderStatus === 'SHIPPED' || item.subOrderStatus === 'COMPLETED') &&
+    (item.returnableQuantity ?? 0) > 0
+  )
+}
+
+function openReturnDialog(item: OrderItemView) {
+  if (!order.value) return
+  returnTarget.value = {
+    itemId: item.id,
+    productName: item.productName,
+    maxQuantity: Math.max(1, item.returnableQuantity ?? item.quantity),
+  }
+  returnForm.quantity = 1
+  returnForm.reason = RETURN_REASON_OPTIONS[0]
+  returnForm.description = ''
+  returnVisible.value = true
+}
+
+async function submitReturn() {
+  if (!order.value || !returnTarget.value || returnSubmitting.value) return
+  const max = returnTarget.value.maxQuantity
+  if (returnForm.quantity < 1 || returnForm.quantity > max) {
+    ElMessage.warning(`退货数量需在 1-${max} 件之间`)
+    return
+  }
+  returnSubmitting.value = true
+  try {
+    await applyReturnApi(order.value.id, returnTarget.value.itemId, {
+      quantity: returnForm.quantity,
+      reason: returnForm.reason,
+      description: returnForm.description.trim(),
+    })
+    ElMessage.success('退货申请已提交，请等待卖家审核')
+    returnVisible.value = false
+    await loadOrder()
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '提交退货申请失败，请稍后重试'))
+  } finally {
+    returnSubmitting.value = false
+  }
+}
+
+function goReturns() {
+  void router.push({ name: 'orders', query: { section: 'returns' } })
 }
 const totalQuantity = computed(() =>
   (order.value?.items ?? []).reduce((sum, item) => sum + item.quantity, 0),
@@ -393,16 +456,23 @@ async function handleReviewed() {
               <dt>取消原因</dt>
               <dd>{{ order.cancelReason }}</dd>
             </div>
+            <div v-if="Number(order.refundedAmount ?? 0) > 0">
+              <dt>已退款</dt>
+              <dd class="refund-amount">{{ formatMoney(order.refundedAmount) }}</dd>
+            </div>
           </dl>
         </section>
       </div>
 
       <section class="fm-card items-card">
         <div class="items-head">
-          <h2>商品明细</h2>
-          <span class="muted">
-            共 {{ totalQuantity }} 件 · {{ order.subOrders.length }} 个店铺包裹
-          </span>
+          <div>
+            <h2>商品明细</h2>
+            <span class="muted">
+              共 {{ totalQuantity }} 件 · {{ order.subOrders.length }} 个店铺包裹
+            </span>
+          </div>
+          <el-button size="small" round plain type="primary" @click="goReturns">退货记录</el-button>
         </div>
 
         <div v-for="sub in order.subOrders" :key="sub.id" class="detail-suborder">
@@ -410,6 +480,9 @@ async function handleReviewed() {
             <div class="detail-suborder-shop">
               <strong>{{ sub.shopName }}</strong>
               <span class="detail-sub-no">发货单 {{ sub.subOrderNo }}</span>
+              <span v-if="Number(sub.refundedAmount ?? 0) > 0" class="refund-tag">
+                已退 {{ formatMoney(sub.refundedAmount) }}
+              </span>
             </div>
             <div class="detail-suborder-side">
               <span class="status-pill" :class="orderStatusClass(sub.status)">
@@ -456,6 +529,18 @@ async function handleReviewed() {
             </div>
             <div class="detail-item-side">
               <span class="detail-item-subtotal">{{ formatMoney(item.subtotal) }}</span>
+              <span v-if="(item.refundedQuantity ?? 0) > 0" class="refund-tag">
+                已退 {{ item.refundedQuantity }} 件
+              </span>
+              <span
+                v-else-if="
+                  (item.subOrderStatus === 'SHIPPED' || item.subOrderStatus === 'COMPLETED') &&
+                  (item.returnableQuantity ?? 0) === 0
+                "
+                class="refund-tag"
+              >
+                退货处理中
+              </span>
               <template v-if="canReviewItem(item)">
                 <span v-if="item.reviewed" class="reviewed-tag">已评价</span>
                 <el-button
@@ -470,6 +555,16 @@ async function handleReviewed() {
                   去评价
                 </el-button>
               </template>
+              <el-button
+                v-if="canApplyReturn(item)"
+                size="small"
+                round
+                plain
+                :disabled="acting !== ''"
+                @click="openReturnDialog(item)"
+              >
+                申请退货
+              </el-button>
             </div>
           </div>
 
@@ -517,6 +612,43 @@ async function handleReviewed() {
       :item="reviewItem"
       @submitted="handleReviewed"
     />
+
+    <el-dialog v-model="returnVisible" title="申请退货退款" width="460px">
+      <template v-if="returnTarget">
+        <p class="return-target-tip">
+          商品：<strong>{{ returnTarget.productName }}</strong>（最多可退 {{ returnTarget.maxQuantity }} 件）。
+          退款金额按商品实付及优惠分摊计算，卖家确认收到退货后完成模拟退款。
+        </p>
+        <el-form label-position="top">
+          <el-form-item label="退货数量">
+            <el-input-number
+              v-model="returnForm.quantity"
+              :min="1"
+              :max="returnTarget.maxQuantity"
+            />
+          </el-form-item>
+          <el-form-item label="退货原因">
+            <el-select v-model="returnForm.reason" style="width: 100%">
+              <el-option v-for="reason in RETURN_REASON_OPTIONS" :key="reason" :label="reason" :value="reason" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="补充说明">
+            <el-input
+              v-model="returnForm.description"
+              type="textarea"
+              :rows="3"
+              maxlength="500"
+              show-word-limit
+              placeholder="选填，可补充商品问题描述"
+            />
+          </el-form-item>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button round :disabled="returnSubmitting" @click="returnVisible = false">取消</el-button>
+        <el-button type="primary" round :loading="returnSubmitting" @click="submitReturn">提交申请</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -684,6 +816,30 @@ async function handleReviewed() {
   color: #9a8f88;
   font-size: 12px;
   font-weight: 400;
+}
+
+.refund-tag {
+  display: inline-flex;
+  width: fit-content;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fff1e8;
+  color: #c2410c;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.refund-amount {
+  color: #c2410c !important;
+  font-weight: 700;
+}
+
+.return-target-tip {
+  margin: 0 0 14px;
+  color: #6f645d;
+  font-size: 13px;
+  line-height: 1.7;
 }
 
 .detail-suborder-side {

@@ -12,4 +12,8 @@ public interface ProductMapper extends BaseMapper<Product> {
     @Update("UPDATE products SET sales_count = sales_count + #{quantity}, updated_at = CURRENT_TIMESTAMP(3) "
             + "WHERE id = #{productId}")
     int increaseSales(@Param("productId") Long productId, @Param("quantity") int quantity);
+
+    @Update("UPDATE products SET sales_count = GREATEST(sales_count - #{quantity}, 0), "
+            + "updated_at = CURRENT_TIMESTAMP(3) WHERE id = #{productId}")
+    int decreaseSales(@Param("productId") Long productId, @Param("quantity") int quantity);
 }

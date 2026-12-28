@@ -19,6 +19,7 @@ public class OrderSubOrder {
     private BigDecimal originalAmount;
     private BigDecimal discountAmount;
     private BigDecimal totalAmount;
+    private BigDecimal refundedAmount;
     private LocalDateTime paidAt;
     private LocalDateTime shippedAt;
     private LocalDateTime receivedAt;
@@ -45,6 +46,8 @@ public class OrderSubOrder {
     public void setDiscountAmount(BigDecimal discountAmount) { this.discountAmount = discountAmount; }
     public BigDecimal getTotalAmount() { return totalAmount; }
     public void setTotalAmount(BigDecimal totalAmount) { this.totalAmount = totalAmount; }
+    public BigDecimal getRefundedAmount() { return refundedAmount; }
+    public void setRefundedAmount(BigDecimal refundedAmount) { this.refundedAmount = refundedAmount; }
     public LocalDateTime getPaidAt() { return paidAt; }
     public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
     public LocalDateTime getShippedAt() { return shippedAt; }

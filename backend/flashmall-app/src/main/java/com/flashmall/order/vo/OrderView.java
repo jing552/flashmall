@@ -28,5 +28,6 @@ public record OrderView(
         String cancelReason,
         List<OrderItemView> items,
         List<OrderCouponView> coupons,
-        List<OrderSubOrderView> subOrders) {
+        List<OrderSubOrderView> subOrders,
+        BigDecimal refundedAmount) {
 }

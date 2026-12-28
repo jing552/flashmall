@@ -25,6 +25,11 @@ public class NotificationService {
     public static final String TYPE_REVIEW_REPLY = "REVIEW_REPLY";
     public static final String TYPE_CHAT_MESSAGE = "CHAT_MESSAGE";
     public static final String TYPE_SELLER_APPLICATION = "SELLER_APPLICATION";
+    public static final String TYPE_RETURN_APPLIED = "RETURN_APPLIED";
+    public static final String TYPE_RETURN_APPROVED = "RETURN_APPROVED";
+    public static final String TYPE_RETURN_REJECTED = "RETURN_REJECTED";
+    public static final String TYPE_RETURN_SHIPPED = "RETURN_SHIPPED";
+    public static final String TYPE_RETURN_COMPLETED = "RETURN_COMPLETED";
 
     private final NotificationMapper notificationMapper;
 
@@ -69,6 +74,42 @@ public class NotificationService {
         create(userId, TYPE_ORDER_COMPLETED, "订单已完成",
                 "订单 " + orderNo + " 已确认收货，快去评价商品分享体验吧。",
                 "/orders/" + orderId, orderId);
+    }
+
+    public void notifyReturnApplied(Long sellerUserId, String shopName, String returnNo, String orderNo,
+                                    Long returnId) {
+        create(sellerUserId, TYPE_RETURN_APPLIED, "收到新的退货申请",
+                "店铺「" + shopName + "」收到退货申请 " + returnNo + "（订单 " + orderNo + "），请及时审核。",
+                "/seller/returns", returnId);
+    }
+
+    public void notifyReturnApproved(Long buyerUserId, Long orderId, String returnNo, Long returnId) {
+        create(buyerUserId, TYPE_RETURN_APPROVED, "退货申请已通过",
+                "退货申请 " + returnNo + " 已通过审核，请将商品寄回并在退货记录中填写退货物流单号。",
+                "/orders/" + orderId, returnId);
+    }
+
+    public void notifyReturnRejected(Long buyerUserId, Long orderId, String returnNo, String reason,
+                                     Long returnId) {
+        create(buyerUserId, TYPE_RETURN_REJECTED, "退货申请未通过",
+                "退货申请 " + returnNo + " 未通过审核：" + snippet(reason, 120) + "。",
+                "/orders/" + orderId, returnId);
+    }
+
+    public void notifyReturnShipped(Long sellerUserId, String returnNo, String logisticsCompany,
+                                    String logisticsNo, Long returnId) {
+        create(sellerUserId, TYPE_RETURN_SHIPPED, "买家已寄回退货商品",
+                "退货申请 " + returnNo + " 已寄回：" + logisticsCompany + " " + logisticsNo
+                        + "，请收货后确认退款。",
+                "/seller/returns", returnId);
+    }
+
+    public void notifyReturnCompleted(Long buyerUserId, Long orderId, String returnNo,
+                                      java.math.BigDecimal refundAmount, Long returnId) {
+        create(buyerUserId, TYPE_RETURN_COMPLETED, "退货退款已完成",
+                "退货申请 " + returnNo + " 已完成，退款金额 ¥" + refundAmount.toPlainString()
+                        + " 已原路退回（模拟退款）。",
+                "/orders/" + orderId, returnId);
     }
 
     public void notifySellerApplicationApproved(Long userId, String shopName, Long applicationId) {
