@@ -30,7 +30,7 @@
 - 不传 `skus` 的旧商品创建/编辑请求保持单默认规格/单 SKU 改价兼容；不传 `skuId` 的加购/下单自动用首个启用 SKU。
 - 商品列表/详情：`price` 取启用 SKU 最低价，`stock` 取启用 SKU 库存之和，`skus[]` 只返回启用规格。
 - 演示商品「机械键盘 Pro」4 个 SKU：86键/68键 × 黑色/白色，价格 299/309/279/289，库存 30/24/28/20；其余商品目前是默认单规格。
-- **店铺主页与公开店铺接口**：`GET /api/shops/{id}` 仅返回启用（`status=ACTIVE`）店铺的 `id/name/description`，不存在或非启用返回 404「店铺不存在」，不泄露 `sellerUserId/status`；`GET /api/products` 支持 `shopId` 过滤，仅返回该店铺 `ON_SALE` 商品；买家端 `/shops/:id` 展示店铺简介、在售商品数与排序分页网格，商品详情店铺标签可点击进入。
+- **店铺主页与公开店铺接口**：`GET /api/shops/{id}` 仅返回启用（`status=ACTIVE`）店铺的 `id/name/description/productCount`（`productCount` 为在售商品数），不存在或非启用返回 404「店铺不存在」，不泄露 `sellerUserId/status`；`GET /api/shops?keyword=` 返回启用店铺公开列表（按在售商品数倒序、id 升序，`keyword` 匹配名称/简介）；`GET /api/products` 支持 `shopId`+`categoryId`+`keyword` 过滤，仅返回该店铺 `ON_SALE` 商品（列表缓存 key 含这些筛选维度）；买家端 `/shops` 店铺列表页与 `/shops/:id` 店铺主页（分类筛选、店内搜索、排序分页）可用，商品详情店铺标签与销量榜店铺名均可点击进入店铺主页。
 - **销量档位展示**：商品展示卡不直接显示 `salesCount`，统一通过前端 `salesTierLabel` 转成「已售 N+」（每 10 件一档，1–19→10+，20–29→20+；0 销量「新品」；缺货「暂时缺货」）；`FavoriteView` 也返回 `salesCount` 供收藏卡片使用；商品详情仍展示库存状态与已售件数。
 
 ## 购物车与订单
@@ -51,6 +51,9 @@
 - 游戏：每日幸运转盘默认 1 次，服务端从奖池（默认 `1,2,3,4,5,6,8,10`）等概率抽取并返回 `rewardPoints/rewardIndex`；次数用完 409「今日抽奖次数已用完，请明天再来」；账户锁 + 当日流水锁定读取 + 唯一业务键防并发超抽。
 - 规则：`points_rules` 单行（`id=1`）保存管理员可编辑规则（每元积分、签到周期列表、转盘奖池、每日抽奖次数），存在且有效时覆盖 `PointsProperties`（`POINTS_*`）默认值；签到最多 14 天、奖池最多 12 项；每元积分允许 0（关闭购物返分）。
 - 兑换（M20/V18）：`PointsMallService.redeem` 锁用户积分账户 → 校验奖励启用/当前周期次数（`limit_period`：`NONE` 不限、`DAILY` 当天 00:00 起、`WEEKLY` 周一 00:00 起，按 `Asia/Shanghai`）/余额 → 校验目标（优惠券存在启用未过期，**允许用户已拥有同款、不拦截重复拥有；每次兑换创建独立用户券**；实物需 `addressId` 属于本人或完整收货人/电话/地址，电话 6–20 位数字 `+ - 空格`）→ 原子扣减奖励库存（`status='ENABLED' AND stock >= 1`）→ 写兑换记录 → 优惠券奖励核销券模板库存并创建 `UNUSED` 用户券（`claim_token=NULL`，事务提交后删除 `flashmall:coupon:stock:{couponId}` 缓存），实物默认 `PENDING_SHIPMENT` → 扣积分并写 `POINTS_EXCHANGE` 流水（`biz_id=redemptionId`）。库存不足/积分不足/周期次数用完返回 409 中文提示（每日「该奖励今日兑换次数已用完，请明天再来」，每周「该奖励本周兑换次数已用完，请下周再来」）。
+- 实物确认收货：`POST /api/points/redemptions/{id}/confirm` 仅本人可操作，仅 `SHIPPED` 条件更新为 `RECEIVED`（已完成）并更新 `updated_at`；非本人/不存在 404「兑换记录不存在，请刷新后重试」，非已发货或重复确认 409「该兑换记录当前不可确认收货，请刷新后重试」；优惠券兑换保持 `COMPLETED`；后台兑换记录筛选支持 `RECEIVED`。
+- 优惠券领取与积分兑换状态隔离：`CouponService.listCampaign` / `claim` 仅按 `claim_token='CLAIM'` 判断活动券已领取/重复领取；积分兑换的同款券（`claim_token=NULL`）不改变领券中心「未领取/可领取」状态、也不阻止领券中心再领 1 张；`user_coupons` 可存在多张同款记录（不同 id 独立核销）。
+- 卖家订单面板：`SellerOrderService`/`SellerOrderController` 提供 `/api/seller/orders`（按当前卖家店铺过滤包含本店商品的订单，`items` 仅本店商品，返回 `ownAmount/ownQuantity/节点时间`，不返回买家收货信息；`keyword` 匹配订单号或本店商品名称）与 `/api/seller/orders/stats`（各状态订单数、累计销售额、今日销售额，基于已支付/已发货/已完成订单的本店商品金额，今日按 `Asia/Shanghai` 支付日期）；只读，发货仍由平台管理员操作。
 - 后台管理：`/api/admin/points/**` 仅 `ADMIN`。奖励已有兑换（`exchangedCount > 0`）后不可更换奖励类型或兑换目标；`limitPeriod` 支持 `NONE/DAILY/WEEKLY`（缺省 `DAILY`，非法 400「请选择正确的兑换频率（不限制、每日或每周）」），`perUserLimit` 为每周期次数；实物兑换记录 `PENDING_SHIPMENT → SHIPPED` 条件更新防重复发货；手动调账写入 `ADMIN_ADJUST` 流水（`biz_id=UUID`），`points` 不可为 0、原因必填、扣减不可超过余额。
 - 并发/一致性：所有积分账户写操作同一事务内 `INSERT ... ON DUPLICATE KEY UPDATE user_id=user_id` 确保账户存在 + `SELECT ... FOR UPDATE` 锁账户行，再更新账户余额/累计与插入流水；`points_ledger` 只追加不改，积分整数且不过期；发放/兑换的 `biz_id` 唯一键兜底幂等。
 - 权限/页面：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；顶部头像菜单与个人中心侧边栏均有「我的积分」入口（M20 按用户要求把入口加回侧边栏）；`/account/points` 含「赚积分」与「积分兑换」标签；`GET /api/points/rewards` 返回顺序为未达当前周期上限奖励在前、`limitReached=true` 已达上限奖励在后（稳定排序，同组保持 `sortOrder`/`id`）；`/admin/points` 含兑换奖励、兑换记录、积分规则、积分调整四个标签；签到/抽奖/兑换后原地更新概览与流水，不切整块骨架屏。

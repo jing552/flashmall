@@ -580,6 +580,14 @@
 - **验证（本地）**：`PointsIntegrationTest` 增至 6 个用例，新增：优惠券兑换扣分发券/限兑/重复拥有/余额不足/停用/非法奖励校验及流水；实物奖励地址簿与手填收货信息/库存清零/后台筛选与发货/重复发货 409；后台规则保存覆盖签到/转盘/返分并在恢复后回退、非法奖励校验、手动调账正负/0/扣减超额/用户不存在与流水。后端全量 `mvn -B -ntp test` **48 个测试通过**；前端 `pnpm build` 通过（入口 `index-D42YZs2q.js`，`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）；`pnpm test:e2e` **7 个用例通过**（积分页新增兑换优惠券与记录断言、个人中心侧边栏含「我的积分」；新增后台积分管理用例覆盖新建奖励/停用/保存规则/调账/发货）。
 - **云端部署与冒烟**：2026-12-27 18:33:00 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261227183300`），Flyway V17 于 18:33:05–06 执行成功（`17 - create points mall and rules`，当前 v17），systemd `active`、健康 `UP`，入口 `index-D42YZs2q.js`（`PointsView-rhcOsd7C.js`、`AdminPointsView-C24NV96a.js`）。云端冒烟通过：43 商品/6 活动券不变；创建演示奖励 id=1（优惠券，60 积分/库存 20）与 id=2（实物便签盒，120 积分/库存 5）；新买家 `m20_smoke_76238240` 调账 +200 后兑换优惠券（发券 `UNUSED`、余额 140）与实物（待发货、余额 20），重复兑换 409；后台发货 id=2 → `SHIPPED`、重复发货 409；库存/已兑 19/1 与 4/1；流水 3 条后调账 -5 余额 15；规则临时改每日 2 次并恢复 1 次生效；管理员访问用户积分接口 403、买家访问后台积分接口 403；静态资源与 SPA 路由 200；约 60s 后对账指标 `flashmall_reconcile_runs_total{result="success"} 1.0`（详见 [progress.md](progress.md)）。
 
+## 2026-12-28：四项体验与权限优化（同款券状态、确认收货、店铺列表、卖家订单面板）
+
+- **领券中心状态修复**：V18 的唯一键 `(user_id, coupon_id, claim_token)` 已允许积分兑换与领券中心各自存券，但 `CouponService` 仍按全部 `user_coupons` 判断已领取；本次在 `listCampaign`/`claim` 过滤 `claim_token='CLAIM'`，积分兑换同款券不再影响活动券的「未领取/可领取」状态，领券仍限每人每券 1 张。
+- **积分实物确认收货**：不新增迁移，状态机扩展 `PENDING_SHIPMENT → SHIPPED → RECEIVED`（优惠券仍为 `COMPLETED`）；`POST /api/points/redemptions/{id}/confirm` 仅本人且 `SHIPPED` 时条件更新为 `RECEIVED`，重复/非法状态 409、非本人 404；管理端筛选、买家积分页与订单页的兑换分区同步展示「已完成」与确认按钮；继续保持兑换记录不生成商城订单、不影响销售统计。
+- **店铺列表与店内筛选**：`ShopPublicView` 增加 `productCount` 并在 `GET /api/shops` 返回启用店铺列表（可在售商品数排序、关键词搜索名称/简介）；新增顶部导航「店铺」与 `/shops` 列表页；`ShopHomeView` 增加分类筛选/店内关键词搜索/重置；销量榜店铺名链接到店铺主页。继续不暴露卖家内部账号/店铺状态/精确库存，列表页仅展示店铺公开信息。
+- **卖家订单只读面板**：新增 `/api/seller/orders` 与 `/api/seller/orders/stats`（仅 `SELLER`，按当前卖家店铺隔离）：订单按“包含本店商品”筛选，只返回本店商品项、本店金额/数量与订单节点时间，不返回买家收货人/电话/地址（隐私隔离，发货仍由平台管理员操作）；统计返回各状态订单数、累计销售额（已支付/已发货/已完成本店商品金额）与今日销售额（`Asia/Shanghai` 支付日期）。前端新增 `/seller/orders` 与菜单「店铺订单」。
+- **验证与部署**：定向测试 `PointsIntegrationTest` 7、`SellerApplicationIntegrationTest` 3、`CouponIntegrationTest` 8、`TradeApiIntegrationTest` 6 通过；后端全量 51 个测试待最终确认；`pnpm build` 通过（入口 `index-HLcCl6JL.js`）；`pnpm test:e2e` **10 个用例通过**（新增积分确认收货、卖家订单面板 E2E）；云端部署与冒烟见 `docs/progress.md`。
+
 ## 2026-12-27：积分兑换列表将已达上限奖励排到最后
 
 - **需求**：当前周期已达到兑换上限（`limitReached=true`）的积分兑换奖励排在列表最后。

@@ -39,7 +39,8 @@
 | GET | `/api/products?page=&size=&categoryId=&shopId=&keyword=&sort=&minPrice=&maxPrice=&inStockOnly=` | 公开 | 在售商品分页；`shopId` 仅返回该店铺在售商品；`sort` 支持 `default`/`newest`/`sales_desc`/`price_asc`/`price_desc`；价格为闭区间；`price` 为启用 SKU 最低价，`stock` 为启用 SKU 库存之和，`skus` 为启用规格列表；返回含 `salesCount` |
 | GET | `/api/products/recommendations?keywords=&limit=16` | 公开 | 个性化推荐（关键词加权 + 有货优先 + 销量兜底，`limit` 1–24，不落库关键词） |
 | GET | `/api/products/{id}` | 公开 | 在售商品详情；`skus[]` 包含 `id`、`specs[{name,value}]`、`specSummary`、`price`、`stock`、`imageUrl`、`enabled`，供详情页规格选择与结算校验 |
-| GET | `/api/shops/{id}` | 公开 | 启用店铺公开信息：`{ id, name, description }`；不返回卖家用户 ID、状态等内部字段；不存在或非启用返回 404「店铺不存在」 |
+| GET | `/api/shops?keyword=` | 公开 | 启用店铺列表（按在售商品数倒序、id 升序）：`{ id, name, description, productCount }`；`keyword` 匹配店铺名称或简介；不返回卖家用户 ID、状态等内部字段 |
+| GET | `/api/shops/{id}` | 公开 | 启用店铺公开信息：`{ id, name, description, productCount }`（`productCount` 为在售商品数）；不存在或非启用返回 404「店铺不存在」 |
 | GET | `/api/products/{productId}/reviews?page=&size=` | 公开 | 商品评价分页 + 平均分/评价数（只暴露昵称） |
 | POST | `/api/orders/{orderId}/items/{itemId}/review` | 登录（仅本人已完成订单） | 评价订单商品（1–5 星 + 文本），每个订单商品仅一次 |
 
@@ -60,7 +61,7 @@
 | POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单，回补库存并释放优惠券/秒杀名额；重复取消幂等 |
 | POST | `/api/orders/{id}/confirm` | 登录（仅本人） | 已发货订单确认收货 |
 | GET | `/api/coupons` | 公开（登录后附带已领状态） | 活动优惠券列表：名称/门槛/优惠金额/有效期/`claimed`/`claimState`/`scopeType`/`scopeId`/`scopeName`/`stackable`/`excludeSeckill`；不返回发行与已领数量 |
-| POST | `/api/coupons/{id}/claim` | 登录 | 领取优惠券（领券中心每人每券限 1 张；Redis Lua 防超发限领 + 数据库条件更新/唯一索引 `(user_id, coupon_id, claim_token='CLAIM')` 兜底；与积分兑换获得的同款券互不冲突） |
+| POST | `/api/coupons/{id}/claim` | 登录 | 领取优惠券（领券中心每人每券限 1 张；仅检查 `claim_token='CLAIM'` 的领取记录，Redis Lua 防超发限领 + 数据库唯一索引 `(user_id, coupon_id, claim_token='CLAIM')` 兜底；积分兑换获得的同款券 `claim_token=NULL` 不影响领券中心「未领取」状态与领取资格） |
 | GET | `/api/coupons/mine` | 登录 | 我的优惠券（`UNUSED` / `LOCKED` / `USED` / `EXPIRED`，含使用时间、适用范围与叠加属性） |
 | GET | `/api/coupons/checkout?amount=` | 登录 | **兼容旧结算接口**：仅按总金额估算；全场券可用，指定分类/商品/店铺券因缺少商品明细返回不可用 |
 | POST | `/api/coupons/checkout/preview` | 登录 | 结算券试算：`{ items[{ productId, skuId?, quantity }], seckillId?, selectedUserCouponIds? }`；与下单共用同一套商品可售/SKU/秒杀活动与限购/库存校验（不满足返回与下单一致的 400/404/409 文案）；返回 `coupons[]`（每张券 `usable`/`unusableReason`/`scopeName`/`eligibleAmount`/`estimatedDiscount`/`stackable`）、`appliedCoupons[]`（逐张券名称与抵扣金额）、`selectedUserCouponIds`、`originalAmount`、`discountAmount`、`payableAmount`、`maxStackable`（3）；选中非法组合（不可叠加券与其他券同用、超过 3 张、范围/门槛不符）返回 400 |
@@ -70,7 +71,8 @@
 | POST | `/api/points/game/spin` | 登录（`USER` / `SELLER`） | 每日幸运转盘：服务端从当前奖池随机抽奖（默认 `1,2,3,4,5,6,8,10`，每日 1 次）；次数用完返回 409「今日抽奖次数已用完，请明天再来」；返回 `rewardPoints`、`rewardIndex`、`overview` |
 | GET | `/api/points/rewards` | 登录（`USER` / `SELLER`） | 启用中的兑换奖励列表：`id`、`name`、`rewardType`（`COUPON`/`PRODUCT`）、`description`、`imageUrl`、`pointsCost`、`perUserLimit`（周期内次数）、`limitPeriod`（`NONE` 不限 / `DAILY` 每日 / `WEEKLY` 每周）、`userRedeemedCount`（累计次数）、`periodRedeemedCount`（当前周期已兑次数）、`available`（是否有库存）、`limitReached`（当前周期是否已达上限）；排序规则：未达当前周期上限的奖励在前，已达标（`limitReached=true`）的奖励排在最后，同组保持 `sortOrder`/`id` 顺序；不返回剩余库存数字 |
 | POST | `/api/points/redemptions` | 登录（`USER` / `SELLER`） | 兑换奖励：`{ rewardId, addressId? , receiverName?, receiverPhone?, receiverAddress? }`；优惠券奖励自动发放至「我的优惠券」，**允许已拥有同款优惠券时继续兑换并同时持有多张**（每次兑换生成独立用户券）；实物奖励需选择地址簿地址或填写完整收货信息；校验奖励启用、库存、当前周期兑换次数（按 `Asia/Shanghai` 自然日 / 周一 00:00 起的自然周）与积分余额：每日用完返回 409「该奖励今日兑换次数已用完，请明天再来」，每周用完返回 409「该奖励本周兑换次数已用完，请下周再来」；返回 `redemption` 与最新 `overview` |
-| GET | `/api/points/redemptions?page=&size=` | 登录（`USER` / `SELLER`） | 我的兑换记录分页（按时间倒序）：`id`、`rewardId`、`rewardName`、`rewardType`、`pointsCost`、`status`（`COMPLETED` 已发放 / `PENDING_SHIPMENT` 待发货 / `SHIPPED` 已发货）、收货信息、`shippedAt`、`createdAt` |
+| GET | `/api/points/redemptions?page=&size=` | 登录（`USER` / `SELLER`） | 我的兑换记录分页（按时间倒序）：`id`、`rewardId`、`rewardName`、`rewardType`、`pointsCost`、`status`（`COMPLETED` 已发放 / `PENDING_SHIPMENT` 待发货 / `SHIPPED` 已发货 / `RECEIVED` 已完成）、收货信息、`shippedAt`、`createdAt` |
+| POST | `/api/points/redemptions/{id}/confirm` | 登录（仅本人） | 实物奖励兑换记录确认收货：仅本人 `SHIPPED` 状态可确认一次，成功后状态变为 `RECEIVED`（已完成）；记录不存在或非本人返回 404「兑换记录不存在，请刷新后重试」，状态不满足返回 409「该兑换记录当前不可确认收货，请刷新后重试」 |
 
 ## 四、秒杀（公开活动）
 
@@ -84,6 +86,8 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET / POST | `/api/seller/products` | 卖家 | 本店铺商品分页 / 新增商品（默认下架，归属当前卖家店铺）；请求体支持 `skus[{ specs, price, stock, imageUrl }]`，省略时按单个默认规格创建 |
+| GET | `/api/seller/orders?page=&size=&status=&keyword=` | 卖家 | 本店铺订单只读分页：仅返回包含本店商品的订单，`items` 仅含本店商品；每条返回 `orderNo`、`status`、`ownAmount`、`ownQuantity`、节点时间与本店商品明细，不返回买家收货信息；`keyword` 匹配订单号或本店商品名称；无本店订单返回空分页 |
+| GET | `/api/seller/orders/stats` | 卖家 | 本店铺经营统计：`totalOrders`、`pendingPaymentOrders`、`pendingShipmentOrders`（已支付待发货）、`shippedOrders`、`completedOrders`、`cancelledOrders`、`totalSalesAmount`、`todaySalesAmount`（已支付/已发货/已完成订单的本店商品金额；今日按 `Asia/Shanghai` 支付时间统计） |
 | GET / PUT | `/api/seller/products/{id}` | 卖家 | 查看 / 编辑自己店铺商品（跨店铺 404）；返回启用 SKU 列表；传入 `skus` 时按规格组合同步增改/停用旧规格；无手机号（账号登录） |
 | PATCH | `/api/seller/products/{id}/status` | 卖家 | 自己店铺商品上下架（上架直接生效） |
 | GET / PUT | `/api/seller/products/{id}/inventory` | 卖家 | 查看 / 按汇总值调整商品总库存（兼容接口；差额分配到启用规格并同步汇总） |
@@ -151,7 +155,7 @@
 | GET / PUT | `/api/admin/points/rules` | 查看 / 更新积分规则（`orderPointsPerYuan`、`checkinRewards[]`、`gameRewards[]`、`gameDailyLimit`）；保存后写入 `points_rules` 并立即覆盖 `POINTS_*` 默认值 |
 | GET / POST | `/api/admin/points/rewards` | 兑换奖励分页（状态/类型/关键字筛选，含库存、已兑、周期次数、兑换频率 `limitPeriod`、排序与兑换目标名称）/ 新建奖励（选择优惠券或指定商品，校验目标存在；`limitPeriod` 支持 `NONE`/`DAILY`/`WEEKLY`，省略默认 `DAILY`） |
 | PUT | `/api/admin/points/rewards/{id}` | 编辑兑换奖励（已有兑换记录时不可更换奖励类型或兑换目标；可修改 `limitPeriod` 与周期次数）；`PATCH /rewards/{id}/status` 启用/停用 |
-| GET | `/api/admin/points/redemptions?page=&size=&status=&keyword=` | 兑换记录分页（状态/关键字匹配奖励名、收货人、电话），返回用户账号、奖励快照、收货信息与状态 |
+| GET | `/api/admin/points/redemptions?page=&size=&status=&keyword=` | 兑换记录分页（状态筛选支持 `COMPLETED`/`PENDING_SHIPMENT`/`SHIPPED`/`RECEIVED`；关键字匹配奖励名、收货人、电话），返回用户账号、奖励快照、收货信息与状态 |
 | POST | `/api/admin/points/redemptions/{id}/ship` | 实物奖励兑换记录标记已发货（仅 `PENDING_SHIPMENT` 可发货，重复发货返回 409） |
 | POST | `/api/admin/points/adjust` | 管理员手动调整用户积分：`{ username, points, reason }`，`points` 不可为 0、扣减不可超过余额，写入 `ADMIN_ADJUST` 流水并返回调整后余额 |
 
