@@ -491,7 +491,6 @@ async function contactSeller() {
             <div class="detail-price">{{ formatMoney(currentPrice) }}</div>
             <span v-if="selectedSkuStock > 0" class="stock-ok">有货</span>
             <span v-else class="stock-empty">暂时缺货</span>
-            <span v-if="activeSkus.length > 1" class="sku-count">{{ activeSkus.length }} 个规格可选</span>
             <span class="sales-count">已售 {{ product.salesCount ?? 0 }} 件</span>
           </div>
 
@@ -835,15 +834,6 @@ async function contactSeller() {
   background: rgba(255, 255, 255, 0.78);
   color: #8a6a58;
   font-size: 13px;
-  font-weight: 600;
-}
-
-.sku-count {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.78);
-  color: #c2410c;
-  font-size: 12px;
   font-weight: 600;
 }
 
