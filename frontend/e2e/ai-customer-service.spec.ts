@@ -121,7 +121,14 @@ test('登录买家可使用 AI 客服查询、确认写操作并管理历史会�
   await expect(page.getByTestId('ai-messages')).toContainText('查询我的积分')
   await expect(page.getByTestId('ai-action-card')).toHaveCount(2)
 
+  // 刷新页面后再次打开，自动恢复上次关闭时的对话而不是新开对话
+  await page.reload()
+  await page.getByTestId('ai-fab').click()
+  await expect(page.getByTestId('ai-messages')).toContainText('查询我的积分')
+  await expect(page.getByTestId('ai-action-card')).toHaveCount(2)
+
   await page.getByTestId('ai-history-btn').click()
+  await expect(page.getByTestId('ai-history-item')).toHaveCount(1)
   await page.getByTestId('ai-delete-btn').click()
   await page.getByRole('button', { name: '确定' }).click()
   await expect(page.locator('.el-message').filter({ hasText: '会话已删除' })).toBeVisible()

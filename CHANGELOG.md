@@ -34,3 +34,4 @@
 - v-12.29.3 新增 AI 客服（`feature/ai-customer-service` 分支，V24，待验收后合并上线）：AgentScope Java 2.0.5 + DeepSeek 流式对话；仅登录买家/卖家可见的悬浮客服窗；14 个只读查询工具与 7 个写操作确认卡片（批量全部确认/取消、5 分钟过期、事务幂等、单店铺下单自动选最优券且仅生成待支付订单）；会话历史继续/重命名/物理删除并级联清理 AgentScope 状态；上下文工具结果占位符 + DeepSeek 摘要压缩、限流/输入限制、统一异常兜底与 traceId/OTel 埋点
 - v-12.29.4 新增 AI 知识库检索（RAG 第一阶段，`feature/ai-customer-service` 分支，V25–V26）：平台 FAQ、多份售后规则模板、商品说明文档；SQL 维护文档、自动分块与 mock 假向量、`search_knowledge_base` 只读工具返回片段与来源链接；预留店铺售后规则选择、商品下架隐藏与文档版本重建
 - v-12.29.5 接入阿里云百炼真实 Embedding（`text-embedding-v4`，512 维，OpenAI 兼容 `/compatible-mode/v1/embeddings`），Provider/模型切换自动重建知识分块；密钥只放本地忽略的 `backend/.env.local`/云端 env，已用真实 DeepSeek 验证生鲜售后规则语义检索
+- v-12.29.6 优化 AI 客服会话恢复：按用户记录上次会话，刷新页面或重新打开客服窗时自动打开上次关闭时的对话，点击「新对话」或删除当前会话时清除记录

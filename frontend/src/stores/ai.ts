@@ -18,6 +18,7 @@ import {
   type AiToolStatusPayload,
 } from '../api/ai'
 import { ApiError } from '../api/http'
+import { useAuthStore } from './auth'
 import type { AiActionView, AiConversation, AiLink, AiMessage } from '../types'
 
 export interface AiDisplayMessage {
@@ -53,6 +54,7 @@ function nextKey(prefix: string): string {
 }
 
 export const useAiStore = defineStore('ai', () => {
+  const auth = useAuthStore()
   const enabled = ref(false)
   const configLoaded = ref(false)
   const welcome = ref('')
@@ -70,8 +72,37 @@ export const useAiStore = defineStore('ai', () => {
 
   let controller: AbortController | null = null
 
-  const busy = computed(() => streaming.value || confirmingActionNo.value !== null)
+  const busy = computed(
+    () => streaming.value || confirmingActionNo.value !== null || messagesLoading.value,
+  )
   const canUse = computed(() => enabled.value)
+
+  function conversationStorageKey(): string | null {
+    const userId = auth.user?.id
+    return userId ? `flashmall_ai_last_conversation_${userId}` : null
+  }
+
+  function rememberConversation(conversationNo: string | null): void {
+    const key = conversationStorageKey()
+    if (!key) return
+    try {
+      if (conversationNo) localStorage.setItem(key, conversationNo)
+      else localStorage.removeItem(key)
+    } catch {
+      // 本地存储不可用时不影响对话
+    }
+  }
+
+  function readRememberedConversation(): string | null {
+    const key = conversationStorageKey()
+    if (!key) return null
+    try {
+      const value = localStorage.getItem(key)
+      return value && value.trim() ? value.trim() : null
+    } catch {
+      return null
+    }
+  }
 
   async function loadConfig(force = false): Promise<void> {
     if (configLoaded.value && !force) return
@@ -88,7 +119,9 @@ export const useAiStore = defineStore('ai', () => {
 
   function openPanel(): void {
     panelOpen.value = true
-    void loadConfig()
+    void loadConfig().then(() => {
+      if (enabled.value) void restoreLastConversation()
+    })
   }
 
   function closePanel(): void {
@@ -102,6 +135,7 @@ export const useAiStore = defineStore('ai', () => {
 
   function newConversation(): void {
     if (busy.value) return
+    rememberConversation(null)
     activeConversationNo.value = null
     messages.value = []
     historyOpen.value = false
@@ -162,8 +196,8 @@ export const useAiStore = defineStore('ai', () => {
     }
   }
 
-  async function loadConversation(conversationNo: string): Promise<void> {
-    if (busy.value) return
+  async function loadConversation(conversationNo: string, silentNotFound = false): Promise<void> {
+    if (streaming.value || confirmingActionNo.value !== null) return
     messagesLoading.value = true
     errorMessage.value = ''
     try {
@@ -175,11 +209,23 @@ export const useAiStore = defineStore('ai', () => {
         .map(mapServerMessage)
       toolStatus.value = ''
       historyOpen.value = false
+      rememberConversation(conversationNo)
     } catch (error) {
-      errorMessage.value = userFacingError(error)
+      if (silentNotFound && error instanceof ApiError && error.status === 404) {
+        rememberConversation(null)
+        return
+      }
+      if (!silentNotFound) errorMessage.value = userFacingError(error)
     } finally {
       messagesLoading.value = false
     }
+  }
+
+  async function restoreLastConversation(): Promise<void> {
+    if (busy.value || activeConversationNo.value || messages.value.length > 0) return
+    const saved = readRememberedConversation()
+    if (!saved) return
+    await loadConversation(saved, true)
   }
 
   async function renameConversation(conversationNo: string, title: string): Promise<void> {
@@ -197,6 +243,7 @@ export const useAiStore = defineStore('ai', () => {
       (item) => item.conversationNo !== conversationNo,
     )
     if (activeConversationNo.value === conversationNo) {
+      rememberConversation(null)
       activeConversationNo.value = null
       messages.value = []
       historyOpen.value = false
@@ -295,7 +342,10 @@ export const useAiStore = defineStore('ai', () => {
         (event, payload) => {
           if (event === 'session') {
             const data = payload as AiSessionPayload
-            if (data?.conversationNo) activeConversationNo.value = data.conversationNo
+            if (data?.conversationNo) {
+              activeConversationNo.value = data.conversationNo
+              rememberConversation(data.conversationNo)
+            }
           } else if (event === 'text_delta') {
             toolStatus.value = ''
             const data = payload as AiTextDeltaPayload
@@ -398,7 +448,10 @@ export const useAiStore = defineStore('ai', () => {
         (event, payload) => {
           if (event === 'session') {
             const data = payload as AiSessionPayload
-            if (data?.conversationNo) activeConversationNo.value = data.conversationNo
+            if (data?.conversationNo) {
+              activeConversationNo.value = data.conversationNo
+              rememberConversation(data.conversationNo)
+            }
           } else if (event === 'action_result') {
             const data = payload as AiActionResultPayload
             if (data?.action) applyActionResult(data.action)
@@ -500,6 +553,7 @@ export const useAiStore = defineStore('ai', () => {
     loadConversations,
     toggleHistory,
     loadConversation,
+    restoreLastConversation,
     renameConversation,
     deleteConversation,
     sendMessage,
