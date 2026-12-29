@@ -48,7 +48,8 @@ public class AiKnowledgeIndexer {
             return 0;
         }
         synchronized (lock) {
-            List<KnowledgeDoc> pending = store.findPendingDocs();
+            List<KnowledgeDoc> pending = store.findPendingDocs(
+                    embeddingResolver.providerName(), embeddingResolver.modelName());
             int indexed = 0;
             for (KnowledgeDoc doc : pending) {
                 try {

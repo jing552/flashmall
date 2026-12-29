@@ -178,14 +178,18 @@
 | `AI_KEEP_RECENT_TURNS` | `4` | 压缩时保留最近轮次数 |
 | `AI_SUMMARY_MAX_TOKENS` | `300` | 摘要输出最大 token |
 | `AI_KNOWLEDGE_ENABLED` | `true` | 是否启用知识库检索（`search_knowledge_base` 工具） |
-| `AI_EMBEDDING_PROVIDER` | `mock` | 向量模型供应方；首版仅 `mock`（确定性哈希假向量，用于本地/E2E），后续接入真实 Embedding API 时扩展 |
-| `AI_EMBEDDING_DIMENSIONS` | `512` | 假向量维度（真实 Provider 按其模型维度为准） |
+| `AI_EMBEDDING_PROVIDER` | `mock` | 向量模型供应方：`mock`（确定性哈希假向量，用于本地/E2E）或 `bailian`（阿里云百炼 OpenAI 兼容 Embedding） |
+| `AI_EMBEDDING_DIMENSIONS` | `512` | 向量维度；百炼 `text-embedding-v4` 支持 2048/1536/1024/768/512/256/128/64 |
+| `AI_EMBEDDING_MODEL` | `text-embedding-v4` | 百炼 Embedding 模型 |
+| `BAILIAN_BASE_URL` | 空 | 百炼工作空间 OpenAI 兼容地址：`https://{WorkspaceId}.{Region}.maas.aliyuncs.com/compatible-mode/v1` |
+| `BAILIAN_API_KEY` / `DASHSCOPE_API_KEY` | 空 | 百炼工作空间 API Key，仅通过环境变量/云端 env 注入，不入库不提交；`BAILIAN_API_KEY` 优先 |
+| `AI_EMBEDDING_TIMEOUT_SECONDS` | `20` | 百炼 Embedding 请求超时秒数 |
 | `AI_KNOWLEDGE_TOP_K` | `5` | 检索最多返回片段数 |
 | `AI_KNOWLEDGE_MIN_SCORE` | `0.08` | 相似度阈值，低于该值不返回 |
 | `AI_KNOWLEDGE_CHUNK_SIZE` | `400` | 文档分块目标字符数 |
 | `AI_KNOWLEDGE_CHUNK_OVERLAP` | `60` | 分块重叠字符数 |
 | `AI_KNOWLEDGE_MAX_SNIPPET_CHARS` | `600` | 返回给模型的单片段最大字符数 |
 
-> 知识库首版通过 SQL 录入/维护：`ai_knowledge_docs` 写入文档后，应用启动或调用 `search_knowledge_base` 时会自动增量分块并生成假向量；更新文档内容时请执行 `UPDATE ... , version = version + 1` 触发重建。`doc_type` 支持 `PLATFORM_FAQ` / `AFTER_SALES_RULE` / `PRODUCT_DESCRIPTION`；平台售后规则模板标记 `is_template=1`，店铺选择关系可写入 `ai_shop_rule_selections`（卖家选择接口留到第二阶段）；在售商品说明随商品下架自动不可检索。
+> 知识库首版通过 SQL 录入/维护：`ai_knowledge_docs` 写入文档后，应用启动或调用 `search_knowledge_base` 时会自动增量分块并生成向量；更新文档内容时请执行 `UPDATE ... , version = version + 1` 触发重建。切换 `AI_EMBEDDING_PROVIDER` / `AI_EMBEDDING_MODEL` 后，索引器检测到分块 `embedding_provider/embedding_model` 不一致会自动全量重建（本地/E2E 默认 `mock`，真实语义检索配置 `bailian` + `text-embedding-v4` + 512 维）。`doc_type` 支持 `PLATFORM_FAQ` / `AFTER_SALES_RULE` / `PRODUCT_DESCRIPTION`；平台售后规则模板标记 `is_template=1`，店铺选择关系可写入 `ai_shop_rule_selections`（卖家选择接口留到第二阶段）；在售商品说明随商品下架自动不可检索。百炼 CLI（`bl`）的登录配置由官方脚本写入用户目录 `~/.bailian/config.json`，项目运行仍需通过环境变量/`.env.local` 注入 Key 与 Base URL。
 
 > 首版可观测性实现 `traceId`、OpenTelemetry API/SDK Span 与 Prometheus 指标（`flashmall.ai.*`），暂不接导出器/Langfuse；默认脱敏手机号与地址；模型调用费用由平台承担。

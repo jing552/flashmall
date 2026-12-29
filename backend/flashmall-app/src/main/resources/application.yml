@@ -162,6 +162,10 @@ flashmall:
       enabled: ${AI_KNOWLEDGE_ENABLED:true}
       embedding-provider: ${AI_EMBEDDING_PROVIDER:mock}
       embedding-dimensions: ${AI_EMBEDDING_DIMENSIONS:512}
+      embedding-model: ${AI_EMBEDDING_MODEL:text-embedding-v4}
+      embedding-base-url: ${BAILIAN_BASE_URL:}
+      embedding-api-key: ${BAILIAN_API_KEY:${DASHSCOPE_API_KEY:}}
+      embedding-timeout-seconds: ${AI_EMBEDDING_TIMEOUT_SECONDS:20}
       top-k: ${AI_KNOWLEDGE_TOP_K:5}
       min-score: ${AI_KNOWLEDGE_MIN_SCORE:0.08}
       chunk-size: ${AI_KNOWLEDGE_CHUNK_SIZE:400}

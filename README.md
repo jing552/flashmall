@@ -54,7 +54,7 @@ FlashMall 是一套面向个人用户的轻量级电商系统，覆盖「浏览�
 | 消息队列 | RabbitMQ（异步下单削峰、publisher confirm、批量消费、TTL + 死信队列超时取消） |
 | 限流 / 幂等 | Redis 滑动窗口限流（ZSET + Lua）；`Idempotency-Key` 下单幂等 |
 | 实时通信 | WebSocket + STOMP（JWT 鉴权） |
-| AI 客服 | AgentScope Java 2.0.5 + DeepSeek（OpenAI 兼容接口）+ SSE；模拟供应商仅用于本地 E2E |
+| AI 客服 | AgentScope Java 2.0.5 + DeepSeek（OpenAI 兼容接口）+ SSE + 阿里云百炼 `text-embedding-v4` RAG（`mock` 假向量仅用于本地 E2E） |
 | 监控 | Spring Boot Actuator + Micrometer + Prometheus + Grafana + OpenTelemetry API/Span |
 | 鉴权 | Spring Security 6 + JWT Access/Refresh Token + Redis 黑名单 |
 | 前端 | Vue 3 + Vite + TypeScript + Element Plus + Vue Router + Pinia + Axios |

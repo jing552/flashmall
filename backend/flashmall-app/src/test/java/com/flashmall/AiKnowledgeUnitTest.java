@@ -13,7 +13,8 @@ class AiKnowledgeUnitTest {
     @Test
     void mockEmbeddingIsDeterministicAndChunkerSplitsLongText() {
         AiKnowledgeProperties properties = new AiKnowledgeProperties(
-                true, "mock", 512, 5, 0.08, 50, 10, 200);
+                true, "mock", 512, 5, 0.08, 50, 10, 200,
+                "text-embedding-v4", "", "", 20);
         MockAiEmbeddingProvider provider = new MockAiEmbeddingProvider(properties);
 
         float[] first = provider.embed("平台售后规则：七天无理由退货");

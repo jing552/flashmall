@@ -26,6 +26,9 @@ public class AiEmbeddingResolver {
         this.provider = resolved;
         if ("mock".equals(configured)) {
             log.info("AI knowledge uses mock embedding provider; vectors are deterministic placeholders");
+        } else {
+            log.info("AI knowledge embedding provider={}, model={}, dimensions={}",
+                    resolved.type(), resolved.model(), resolved.dimensions());
         }
     }
 

@@ -11,7 +11,11 @@ public record AiKnowledgeProperties(
         Double minScore,
         Integer chunkSize,
         Integer chunkOverlap,
-        Integer maxSnippetChars) {
+        Integer maxSnippetChars,
+        String embeddingModel,
+        String embeddingBaseUrl,
+        String embeddingApiKey,
+        Integer embeddingTimeoutSeconds) {
 
     public AiKnowledgeProperties {
         if (enabled == null) {
@@ -37,6 +41,18 @@ public record AiKnowledgeProperties(
         }
         if (maxSnippetChars == null || maxSnippetChars <= 0) {
             maxSnippetChars = 600;
+        }
+        if (embeddingModel == null || embeddingModel.isBlank()) {
+            embeddingModel = "text-embedding-v4";
+        }
+        if (embeddingBaseUrl == null) {
+            embeddingBaseUrl = "";
+        }
+        if (embeddingApiKey == null) {
+            embeddingApiKey = "";
+        }
+        if (embeddingTimeoutSeconds == null || embeddingTimeoutSeconds <= 0) {
+            embeddingTimeoutSeconds = 20;
         }
     }
 }

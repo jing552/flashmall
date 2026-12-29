@@ -36,9 +36,15 @@ public class AiKnowledgeStore {
             rs.getString("content"),
             rs.getString("embedding"));
 
-    public List<KnowledgeDoc> findPendingDocs() {
-        return jdbcTemplate.query("SELECT id, doc_type, title, content, version FROM ai_knowledge_docs "
-                + "WHERE status = 'ENABLED' AND indexed_version < version ORDER BY id", DOC_MAPPER);
+    public List<KnowledgeDoc> findPendingDocs(String provider, String model) {
+        return jdbcTemplate.query("SELECT d.id, d.doc_type, d.title, d.content, d.version "
+                        + "FROM ai_knowledge_docs d WHERE d.status = 'ENABLED' AND ("
+                        + "d.indexed_version < d.version "
+                        + "OR NOT EXISTS (SELECT 1 FROM ai_knowledge_chunks c WHERE c.doc_id = d.id "
+                        + "AND c.embedding_provider = ? AND c.embedding_model = ?) "
+                        + "OR EXISTS (SELECT 1 FROM ai_knowledge_chunks c WHERE c.doc_id = d.id "
+                        + "AND (c.embedding_provider <> ? OR c.embedding_model <> ?))) ORDER BY d.id",
+                DOC_MAPPER, provider, model, provider, model);
     }
 
     public Optional<Long> findShopRuleDocId(long shopId) {
