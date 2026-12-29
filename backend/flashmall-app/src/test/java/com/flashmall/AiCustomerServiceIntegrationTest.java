@@ -604,10 +604,10 @@ class AiCustomerServiceIntegrationTest {
                 .get("id").asLong();
 
         String recommend = chat(buyer, null, "按偏好推荐商品");
-        assertThat(recommend).contains("正在按偏好推荐商品")
+        assertThat(recommend).contains("正在为您挑选商品")
                 .contains("/products/" + productId)
                 .contains("event:message_end");
-        assertThat(streamText(recommend)).contains("已按你的偏好为你推荐商品");
+        assertThat(streamText(recommend)).contains("已按您的喜好为您推荐商品");
         Long recommendToolCalls = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM ai_tool_calls WHERE tool_name = 'recommend_products' "
                         + "AND status = 'SUCCESS'", Long.class);
@@ -713,7 +713,7 @@ class AiCustomerServiceIntegrationTest {
         String chatResponse = chat(buyer, null, "根据我的偏好推荐商品");
         assertThat(chatResponse).contains("tool_status").contains("get_user_profile")
                 .contains("message_end");
-        assertThat(streamText(chatResponse)).contains("偏好画像");
+        assertThat(streamText(chatResponse)).contains("您的喜好");
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM ai_tool_calls WHERE tool_name = 'get_user_profile' "
                         + "AND status = 'SUCCESS'", Long.class)).isGreaterThanOrEqualTo(1);

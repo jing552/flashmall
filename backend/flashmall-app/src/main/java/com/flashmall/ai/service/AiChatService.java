@@ -58,7 +58,7 @@ public class AiChatService {
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter MINUTE_KEY = DateTimeFormatter.ofPattern("yyyyMMddHHmm");
     private static final DateTimeFormatter DAY_KEY = DateTimeFormatter.ofPattern("yyyyMMdd");
-    public static final String WELCOME = "我是 FlashMall AI 客服，可以帮你查询和推荐商品、查看订单与物流、查询售后进度、积分、优惠券、收藏和收货地址；也可以在确认后帮你加入/修改购物车、领取优惠券、收藏商品、每日签到，以及提交单店铺待支付订单。请问有什么可以帮你？";
+    public static final String WELCOME = "您好，我是 FlashMall 在线客服，可以帮您找商品、查订单物流和售后，也能协助处理购物车、优惠券、收藏和签到。请问有什么可以帮您？";
     public static final String FALLBACK = "AI 客服暂时无法处理，请稍后再试";
     private static final long SSE_TIMEOUT_MS = 120_000L;
 
@@ -504,22 +504,22 @@ public class AiChatService {
 
     private static String toolLabel(String toolName) {
         return switch (toolName) {
-            case "list_categories" -> "正在查询商品分类";
-            case "search_products" -> "正在搜索商品";
+            case "list_categories" -> "正在帮您看商品分类";
+            case "search_products" -> "正在帮您挑选商品";
             case "get_product_detail" -> "正在查看商品详情";
-            case "list_claimable_coupons" -> "正在查询优惠券活动";
-            case "get_points_overview", "list_points_ledger", "list_points_redemptions" -> "正在查询积分信息";
-            case "list_my_coupons" -> "正在查询我的优惠券";
-            case "list_my_orders", "get_order_detail" -> "正在查询我的订单";
-            case "list_my_returns", "get_return_detail" -> "正在查询售后记录";
-            case "list_my_favorites" -> "正在查询我的收藏";
-            case "list_my_addresses" -> "正在查询收货地址";
-            case "search_knowledge_base" -> "正在查询知识库";
-            case "get_user_profile" -> "正在读取用户偏好";
-            case "recommend_products" -> "正在按偏好推荐商品";
-            case "cancel_order" -> "正在取消订单";
-            case "confirm_receipt" -> "正在确认收货";
-            default -> "正在处理";
+            case "list_claimable_coupons" -> "正在帮您查看优惠券";
+            case "get_points_overview", "list_points_ledger", "list_points_redemptions" -> "正在帮您查询积分";
+            case "list_my_coupons" -> "正在帮您查询优惠券";
+            case "list_my_orders", "get_order_detail" -> "正在帮您查询订单";
+            case "list_my_returns", "get_return_detail" -> "正在帮您查询售后进度";
+            case "list_my_favorites" -> "正在帮您查看收藏";
+            case "list_my_addresses" -> "正在帮您查看收货地址";
+            case "search_knowledge_base" -> "正在帮您查阅资料";
+            case "get_user_profile" -> "正在为您挑选商品";
+            case "recommend_products" -> "正在为您挑选商品";
+            case "cancel_order" -> "正在为您处理订单取消";
+            case "confirm_receipt" -> "正在为您确认收货";
+            default -> "正在为您处理";
         };
     }
 

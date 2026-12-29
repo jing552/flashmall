@@ -44,3 +44,4 @@
 - v-12.29.13 `ai-service` 分支 P1 工具效率与写工具扩展：新增 `recommend_products` 按画像预算/品牌/分类推荐商品；同轮读缓存与工具调用指标；新增 2 个确认写工具 `cancel_order` 取消待支付订单与 `confirm_receipt` 确认已发货店铺子单收货（写工具 7→9），补充预览卡片与 `subOrderId`
 - v-12.29.14 `ai-service` 分支 P2 可观测性与成本控制：管理员 `/api/admin/ai/stats` 与 `/admin/ai-knowledge` 顶部「AI 运行概览」（会话/模型调用成功率/Token/耗时/工具/确认动作/知识检索与热门工具）；新增 `AiCostGuard` 每用户每日 Token 配额（`AI_DAILY_TOKEN_LIMIT` 默认 300000，超出 429 提示，Redis 异常 fail-open）
 - v-12.29.15 合并 `ai-service` 到 `main`（`2b54b01`）并部署云端：Flyway V28 检索日志表、入口 `index-Bb6_p_ym.js`、健康 `UP`，备份 jar/env/DB `20261229182553`；53 商品/10 篇百炼知识文档/买家 AI config 与画像正常，云端未主动执行真实 Token 冒烟
+- v-12.29.16 优化 AI 客服人设与提示语：改为自然亲切的商城在线客服口吻、精简欢迎语与回答篇幅，禁止向用户暴露“画像/偏好设置/工具/确认卡片”等内部术语，没有偏好记录时直接按当前需求推荐或自然追问；工具描述/状态提示/输入框文案同步自然化

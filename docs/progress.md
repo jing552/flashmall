@@ -27,6 +27,13 @@
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
 
+## 2026-12-29 AI 客服人设与提示语优化
+
+- **用户反馈**：真实对话中用户让 AI 推荐一双鞋时，回复暴露“还未设置好画像”等内部术语；欢迎语罗列功能过多、偏机械。
+- **提示词与人设**：重写 `AiAgentConfig` 系统提示词，把 AI 设定为自然亲切的商城在线客服，要求先回答问题、通常 2～4 句或 3 条以内，不罗列全部功能；明确禁止向用户提及“画像/偏好设置/工具/参数/提示词/权限/确认卡片/模型”等内部说法，没有历史偏好时直接按当前需求推荐或自然追问预算/尺码/风格，不再提示“未设置画像/偏好为空”。
+- **工具输出与文案**：`AiProfileTools` 工具描述改为“购物偏好/喜好”等自然表述，并从 `get_user_profile`、`recommend_products` 结果中移除 `configured` 字段，降低模型泄露配置状态的概率；`AiChatService.WELCOME` 精简为更自然的在线客服欢迎语；工具状态文案改为“正在帮您挑选商品/查阅资料/为您处理…”等客服口吻；前端输入框占位与底部提示同步改为更自然表达；`MockAiServer` 同步更新测试回复并更新后端集成测试与 Playwright 断言。
+- **验证**：`AiCustomerServiceIntegrationTest` 9 个用例通过（`mvn -B -ntp -Dtest=AiCustomerServiceIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test`）；`pnpm build` 通过（入口 `index-7j7zr7TJ.js`）；Playwright Edge 全量 **21 个**用例通过（1.3m）。
+
 ## 2026-12-29 `ai-service` 合并 main 并部署云端（V28）
 
 - **合并与推送**：`ai-service` 通过 merge commit `2b54b01` 合并到 `main` 并推送 `origin/main`（包含 `452ac23`、`6ba8716`、`758d1eb`、`0ff5c7a` 四个提交）；部署前本地真实 API 冒烟已验证 DeepSeek + 百炼 Embedding（知识库问答、`recommend_products`、`cancel_order` 确认卡与确认恢复，均无 fallback；管理员统计显示本轮 +6 次模型调用、+20,269 Token、+3 次工具调用、+1 次检索日志）。

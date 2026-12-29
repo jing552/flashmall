@@ -475,7 +475,7 @@ onBeforeUnmount(() => {
               class="ai-input"
               rows="1"
               maxlength="1000"
-              placeholder="输入你的问题，例如：查询我的订单"
+              placeholder="想找点什么？可以问我商品、订单或售后问题"
               aria-label="输入消息"
               data-testid="ai-input"
               :disabled="ai.busy"
@@ -500,7 +500,7 @@ onBeforeUnmount(() => {
               发送
             </button>
           </form>
-          <div class="ai-hint">AI 生成内容仅供参考；下单后请在订单页手动完成支付</div>
+          <div class="ai-hint">以上内容仅供参考，下单后请您在订单页手动完成支付</div>
         </template>
       </template>
     </section>

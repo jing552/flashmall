@@ -148,7 +148,7 @@ test('登录买家可使用 AI 客服查询、确认写操作并管理历史会�
   await expect(page.getByTestId('ai-history')).toContainText('暂无历史会话')
 })
 
-test('AI 偏好画像保存在服务端且不在个人中心展示修改入口', async ({ page }) => {
+test('AI 购物偏好保存在服务端且不在个人中心展示修改入口', async ({ page }) => {
   const buyer = await registerBuyer('AI画像服务端E2E买家')
   const token = buyer.login.accessToken
   await applyBrowserSession(page, buyer.login)
@@ -175,10 +175,10 @@ test('AI 偏好画像保存在服务端且不在个人中心展示修改入口',
   await page.getByTestId('ai-input').fill('根据我的偏好推荐商品')
   await page.getByTestId('ai-send-btn').click()
   await expect(
-    page.locator('[data-testid="ai-message"]').filter({ hasText: '已读取你的偏好画像' }),
+    page.locator('[data-testid="ai-message"]').filter({ hasText: '已了解您的喜好' }),
   ).toBeVisible({ timeout: 15_000 })
   await expect(
-    page.locator('.ai-bubble.markdown strong').filter({ hasText: '你的偏好画像' }),
+    page.locator('.ai-bubble.markdown strong').filter({ hasText: '您的喜好' }),
   ).toBeVisible()
   await expect(page.getByTestId('ai-copy-btn').first()).toBeVisible()
   const saved = await api<{ configured: boolean; preferredBrands: string[] }>(

@@ -30,15 +30,14 @@ public class AiProfileTools {
     }
 
     @Tool(name = "get_user_profile",
-            description = "查询当前登录用户主动设置的 AI 偏好画像（偏好分类、预算区间、偏好品牌/规格、沟通风格、"
-                    + "售后偏好、常用收货地址脱敏信息）。当用户要求商品推荐、预算/品牌筛选、个性化建议或询问自己偏好时调用；"
-                    + "未设置时返回默认空画像，不要编造。",
+            description = "查看当前登录用户之前留下的购物偏好（常逛的分类、预算范围、喜欢的品牌/规格、沟通习惯、"
+                    + "售后偏好和常用收货地址的脱敏信息）。用户想找商品、要推荐或问您记得的喜好时使用；"
+                    + "没有记录时返回空信息即可，直接按用户这次的需求回答，必要时自然追问一句，不要向用户解释偏好记录状态。",
             readOnly = true, concurrencySafe = true)
     public String getUserProfile(AiTurnContext turnContext) {
         return support.readCached(turnContext, "get_user_profile", () -> {
             AiUserProfileView view = profileService.get(turnContext.userId());
             Map<String, Object> result = new LinkedHashMap<>();
-            result.put("configured", view.configured());
             result.put("preferredCategories", view.preferredCategories());
             result.put("budgetMin", view.budgetMin());
             result.put("budgetMax", view.budgetMax());
@@ -63,8 +62,8 @@ public class AiProfileTools {
     }
 
     @Tool(name = "recommend_products",
-            description = "根据当前用户的偏好画像（偏好分类、预算区间、偏好品牌）自动推荐在售商品；"
-                    + "画像为空时按销量推荐。可在用户说“按我的偏好推荐商品”或没有明确筛选条件时一次完成推荐。只读操作。",
+            description = "根据当前用户之前留下的购物偏好（常逛的分类、预算范围、喜欢的品牌）挑选在售商品；"
+                    + "没有偏好记录时按销量推荐。适合用户想找商品、要推荐或没有明确筛选条件时使用。只读操作。",
             readOnly = true, concurrencySafe = true)
     public String recommendProducts(
             @ToolParam(name = "keyword", description = "可选关键词，用于在偏好范围内进一步筛选", required = false) String keyword,
@@ -122,7 +121,6 @@ public class AiProfileTools {
             applied.put("budgetMin", profile.budgetMin());
             applied.put("budgetMax", profile.budgetMax());
             Map<String, Object> result = new LinkedHashMap<>();
-            result.put("configured", profile.configured());
             result.put("appliedPreferences", applied);
             result.put("total", products.size());
             result.put("products", products);

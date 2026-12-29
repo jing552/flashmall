@@ -175,7 +175,7 @@ public class MockAiServer {
             } else if (lastUser.contains("地址")) {
                 writeToolCall(exchange, stream, "list_my_addresses", "{}");
             } else {
-                String answer = "你好，我是 FlashMall AI 客服，可以帮你查询商品、订单、售后、积分、优惠券和收货地址，也可以在确认后帮你加入购物车、领券、收藏、签到和下单。";
+                String answer = "您好，我是 FlashMall 在线客服，找商品、查订单物流或售后问题都可以直接跟我说。";
                 if (stream) {
                     writeTextSse(exchange, answer);
                 } else {
@@ -240,10 +240,10 @@ public class MockAiServer {
         String normalizedToolContent = toolContent.replace("\\\"", "\"");
         if (normalizedToolContent.contains("\"preferredCategories\"")
                 && !normalizedToolContent.contains("\"recommendReason\"")) {
-            return "已读取**你的偏好画像**，我会按你的偏好为你提供建议。";
+            return "好的，已了解**您的喜好**，我会结合这些为您挑选。";
         }
         if (normalizedToolContent.contains("\"recommendReason\"")) {
-            return "已按你的偏好为你推荐商品，请查看下方商品链接。";
+            return "已按您的喜好为您推荐商品，看看下面这几款合不合适？";
         }
         if (toolContent.contains("已取消，库存")) {
             return "订单已取消，库存与优惠券已释放。";
