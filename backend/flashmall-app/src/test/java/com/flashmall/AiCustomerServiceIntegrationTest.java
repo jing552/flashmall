@@ -444,6 +444,75 @@ class AiCustomerServiceIntegrationTest {
     }
 
     @Test
+    void userProfileCrudAndMockAgentToolWork() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String buyer = registerBuyer("ai_profile_" + suffix);
+        JsonNode empty = data(call("GET", "/api/ai/profile", buyer, null, 200));
+        assertThat(empty.get("configured").asBoolean()).isFalse();
+        assertThat(empty.get("preferredCategories")).isEmpty();
+        assertThat(empty.get("communicationStyle").asText()).isEqualTo("BALANCED");
+        assertThat(isNullField(empty, "preferredAddress")).isTrue();
+
+        JsonNode address = data(call("POST", "/api/user/addresses", buyer, Map.of(
+                "receiverName", "画像收货人",
+                "receiverPhone", "13800138123",
+                "receiverAddress", "上海市浦东新区画像路 88 号",
+                "tag", "公司", "isDefault", true), 200));
+        long addressId = address.get("id").asLong();
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("preferredCategories", List.of("数码", "食品"));
+        body.put("budgetMin", new BigDecimal("50.00"));
+        body.put("budgetMax", new BigDecimal("300.50"));
+        body.put("preferredBrands", List.of("华为", "小米"));
+        body.put("preferredSpecs", "深色 大容量");
+        body.put("communicationStyle", "CONCISE");
+        body.put("afterSalesPreference", "优先上门取件");
+        body.put("preferredAddressId", addressId);
+
+        JsonNode updated = data(call("PUT", "/api/ai/profile", buyer, body, 200));
+        assertThat(updated.get("configured").asBoolean()).isTrue();
+        assertThat(updated.get("preferredCategories").toString()).contains("数码").contains("食品");
+        assertThat(updated.get("budgetMin").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(updated.get("budgetMax").decimalValue()).isEqualByComparingTo("300.50");
+        assertThat(updated.get("preferredBrands").toString()).contains("华为").contains("小米");
+        assertThat(updated.get("preferredSpecs").asText()).isEqualTo("深色 大容量");
+        assertThat(updated.get("communicationStyle").asText()).isEqualTo("CONCISE");
+        assertThat(updated.get("afterSalesPreference").asText()).isEqualTo("优先上门取件");
+        assertThat(updated.get("preferredAddress").get("tag").asText()).isEqualTo("公司");
+        assertThat(updated.get("preferredAddress").get("phoneMasked").asText()).isEqualTo("138****8123");
+        assertThat(updated.get("preferredAddress").get("addressMasked").asText())
+                .contains("****").doesNotContain("13800138123").doesNotContain("画像路 88 号");
+
+        Map<String, Object> badBudget = new LinkedHashMap<>(body);
+        badBudget.put("budgetMin", new BigDecimal("400"));
+        call("PUT", "/api/ai/profile", buyer, badBudget, 400);
+        Map<String, Object> badStyle = new LinkedHashMap<>(body);
+        badStyle.put("communicationStyle", "CHATTY");
+        call("PUT", "/api/ai/profile", buyer, badStyle, 400);
+        Map<String, Object> badAddress = new LinkedHashMap<>(body);
+        badAddress.put("preferredAddressId", 999_999_999L);
+        call("PUT", "/api/ai/profile", buyer, badAddress, 404);
+
+        String adminToken = login("admin", "admin123");
+        call("GET", "/api/ai/profile", adminToken, null, 403);
+
+        String chatResponse = chat(buyer, null, "根据我的偏好推荐商品");
+        assertThat(chatResponse).contains("tool_status").contains("get_user_profile")
+                .contains("message_end");
+        assertThat(streamText(chatResponse)).contains("偏好画像");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_tool_calls WHERE tool_name = 'get_user_profile' "
+                        + "AND status = 'SUCCESS'", Long.class)).isGreaterThanOrEqualTo(1);
+
+        call("DELETE", "/api/ai/profile", buyer, null, 200);
+        JsonNode cleared = data(call("GET", "/api/ai/profile", buyer, null, 200));
+        assertThat(cleared.get("configured").asBoolean()).isFalse();
+        assertThat(cleared.get("preferredCategories")).isEmpty();
+        assertThat(isNullField(cleared, "preferredAddress")).isTrue();
+    }
+
+    @Test
     void aiRateLimitAndInputLimitAreEnforced() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String buyer = registerBuyer("ai_limit_" + suffix);
@@ -470,6 +539,11 @@ class AiCustomerServiceIntegrationTest {
             Thread.sleep(200);
         }
         throw new AssertionError("AI order was not persisted in time");
+    }
+
+    private static boolean isNullField(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || value.isNull();
     }
 
     private boolean pointsCheckedToday(String token) throws Exception {

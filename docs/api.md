@@ -301,10 +301,13 @@
 | GET | `/api/ai/conversations/{conversationNo}/messages?page=&size=` | 会话消息（含 `ACTION_CARD` 与动作状态） |
 | PUT | `/api/ai/conversations/{conversationNo}` | 重命名会话，`{ title }` |
 | DELETE | `/api/ai/conversations/{conversationNo}` | 物理删除会话，并级联删除 `ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls` 与 `agentscope_sessions` 中对应状态 |
+| GET | `/api/ai/profile` | 查询当前用户服务端 AI 偏好画像（未设置返回默认空画像，`configured=false`；不在个人中心展示修改页面） |
+| PUT | `/api/ai/profile` | 服务端维护/更新 AI 偏好画像：`preferredCategories[]`、`budgetMin/budgetMax`、`preferredBrands[]`、`preferredSpecs`、`communicationStyle`（CONCISE/BALANCED/DETAILED）、`afterSalesPreference`、`preferredAddressId`；校验预算与地址归属 |
+| DELETE | `/api/ai/profile` | 清除当前用户 AI 偏好画像（服务端接口，无前端页面入口） |
 
 **SSE 事件**：`session`（会话号）、`text_delta`（流式文本）、`tool_status`（工具调用状态提示）、`action_required`（写操作确认卡片）、`action_result`（确认执行结果状态）、`fallback`（统一兜底文案，不暴露模型/供应商/HTTP 异常）、`message_end`（`status`、`links`、`traceId`）。
 
-**只读工具**：商品/分类/店铺查询、订单与物流、售后记录与进度、积分（余额/流水/兑换记录/签到状态）、优惠券（可领取/我的）、收藏、收货地址、知识库检索；手机号与地址脱敏，库存仅返回有货/缺货，不返回销量等内部数字；模型生成回答后由后端附带站内跳转链接（去重，最多 5 个）。
+**只读工具**：商品/分类/店铺查询、订单与物流、售后记录与进度、积分（余额/流水/兑换记录/签到状态）、优惠券（可领取/我的）、收藏、收货地址、知识库检索、用户偏好画像；手机号与地址脱敏，库存仅返回有货/缺货，不返回销量等内部数字；模型生成回答后由后端附带站内跳转链接（去重，最多 5 个）。其中 `get_user_profile` 只读取当前用户主动设置的偏好（偏好分类、预算、品牌/规格、沟通风格、售后偏好、常用地址脱敏标签），未设置返回空画像；不自动推断或记录敏感信息。
 
 **知识库检索（`search_knowledge_base`）**：只读工具，查询平台 FAQ、售后规则模板（`AFTER_SALES_RULE`，`is_template=1`）和商品说明（`PRODUCT_DESCRIPTION`，仅返回在售商品文档）；支持 `docType`、`productId`、`shopId` 过滤，若店铺已在 `ai_shop_rule_selections` 选择售后规则模板则只返回所选模板。返回 `total` 与 `results[]`（`docId/docType/title/snippet/sourceUrl/score`），来源链接由后端加入回答跳转链接。首版通过 SQL 维护 `ai_knowledge_docs`，向量由 `EmbeddingProvider` 生成，当前默认 `mock` 确定性假向量用于本地/E2E，后续接入外部 Embedding API 不需要改工具协议；知识文档、分块向量表结构见 `docs/configuration.md` V25/V26。
 

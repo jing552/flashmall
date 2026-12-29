@@ -119,7 +119,7 @@
 
 > 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。积分兑换奖励的限兑频率（`NONE` 不限制 / `DAILY` 每日 / `WEEKLY` 每周）与周期次数由 `/admin/points` 奖励配置维护，不通过环境变量配置。
 
-## 八、Flyway 迁移（V1–V26）
+## 八、Flyway 迁移（V1–V27）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -151,6 +151,7 @@
 | V24 | AI 客服：新增 `ai_conversations`、`ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls`、`agentscope_sessions`（会话状态存储，支持跨实例恢复） |
 | V25 | AI 知识库：新增 `ai_knowledge_docs`（知识文档，支持平台 FAQ / 售后规则模板 / 商品说明与版本）、`ai_knowledge_chunks`（分块与向量，随文档级联删除）、`ai_shop_rule_selections`（预留店铺选择的售后规则模板） |
 | V26 | AI 知识库种子：SQL 初始化 2 篇平台 FAQ、3 份平台售后规则模板，并为现有前 5 个在售商品生成初始商品说明文档（测试库无商品时仅写入平台文档） |
+| V27 | AI 用户画像（方案 A）：新增 `ai_user_profiles`（`user_id` 主键、偏好分类/预算区间/偏好品牌/偏好规格/沟通风格/售后偏好/常用收货地址 ID、时间），画像保存在服务端（不在个人中心提供修改页面），AI 通过只读工具 `get_user_profile` 读取，地址只返回脱敏信息 |
 
 ## 九、AI 客服配置
 

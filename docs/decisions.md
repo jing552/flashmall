@@ -18,6 +18,13 @@
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
+## 2026-12-29：AI 用户画像方案 A（`feature/ai-customer-service`，V27）
+
+- **范围与原则**：用户选择先实现方案 A 结构化画像，随后明确画像保存在服务端即可，不在个人中心提供用户修改入口；AI 不自动推断或记录敏感信息；手机号/地址不存明文，只存用户地址 ID，工具返回脱敏展示。
+- **数据表（V27）**：新增 `ai_user_profiles`（`user_id` 主键、`preferred_categories`/`preferred_brands` JSON 字符串、`budget_min`/`budget_max` DECIMAL(10,2)、`preferred_specs`、`communication_style`=`CONCISE`/`BALANCED`/`DETAILED`、`after_sales_preference`、`preferred_address_id`、时间），无数据时返回默认空画像（`configured=false`）。
+- **接口与 AI**：`GET/PUT/DELETE /api/ai/profile`（仅 USER/SELLER，ADMIN 403）作为服务端维护接口，不提供个人中心页面/菜单/路由；AI 侧新增只读工具 `get_user_profile`（`READ_TOOLS` ALLOW），系统提示词要求在商品推荐/个性化建议/询问偏好时读取画像，并按 `communicationStyle` 调整表达。
+- **测试**：`AiCustomerServiceIntegrationTest.userProfileCrudAndMockAgentToolWork` 覆盖默认空画像、保存与脱敏地址返回、预算/风格/地址校验、管理员 403、mock Agent 调用 `get_user_profile` 及审计、清除；Playwright 验证个人中心无「AI 偏好」入口、服务端保存画像后 AI 可读取。
+
 ## 2026-12-29：AI 知识库 RAG 第一阶段（`feature/ai-customer-service`，V25–V26）
 
 - **用户确认方案**：知识范围包括平台 FAQ、平台多份售后规则模板（供商家后续选择）和商品说明（每个商品可关联多份文档）；向量存储先走轻量自建方案 A（MySQL 存文档/分块/向量），暂不引入 Qdrant；向量先用 E2E mock 假向量，跑通后再接外部 Embedding API；知识管理首版只通过 SQL 维护，不做管理员/卖家后台页面。

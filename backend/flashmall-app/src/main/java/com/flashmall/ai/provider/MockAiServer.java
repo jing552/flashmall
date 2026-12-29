@@ -114,6 +114,9 @@ public class MockAiServer {
                 }
                 writeToolCall(exchange, stream, "search_knowledge_base",
                         objectMapper.writeValueAsString(args));
+            } else if (lastUser.contains("我的偏好") || lastUser.contains("用户画像")
+                    || lastUser.contains("偏好推荐")) {
+                writeToolCall(exchange, stream, "get_user_profile", "{}");
             } else if (lastUser.contains("批量")) {
                 long productId = extractLong(PRODUCT_ID, lastUser, 1L);
                 writeToolCalls(exchange, stream,
@@ -223,6 +226,10 @@ public class MockAiServer {
     private static String toolAnswer(String toolContent) {
         log.info("Mock AI received tool result: {}", toolContent);
         String normalizedToolContent = toolContent.replace("\\\"", "\"");
+        if (normalizedToolContent.contains("\"preferredCategories\"")
+                || normalizedToolContent.contains("\"communicationStyle\"")) {
+            return "已读取你的偏好画像，我会按你的偏好为你提供建议。";
+        }
         if (normalizedToolContent.contains("\"results\"")) {
             if (normalizedToolContent.contains("\"total\":0")) {
                 return "未查询到相关知识库资料，请补充关键词或前往对应页面查看。";

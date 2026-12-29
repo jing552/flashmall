@@ -136,6 +136,45 @@ test('登录买家可使用 AI 客服查询、确认写操作并管理历史会�
   await expect(page.getByTestId('ai-history')).toContainText('暂无历史会话')
 })
 
+test('AI 偏好画像保存在服务端且不在个人中心展示修改入口', async ({ page }) => {
+  const buyer = await registerBuyer('AI画像服务端E2E买家')
+  const token = buyer.login.accessToken
+  await applyBrowserSession(page, buyer.login)
+  const profilePayload = {
+    preferredCategories: ['数码'],
+    budgetMin: 100,
+    budgetMax: 500,
+    preferredBrands: ['华为', '小米'],
+    preferredSpecs: '深色，大容量',
+    communicationStyle: 'CONCISE',
+    afterSalesPreference: '优先上门取件',
+  }
+  await api('PUT', '/api/ai/profile', token, profilePayload)
+  await page.goto('/account/profile')
+  await expect(page.locator('.account-menu')).not.toContainText('AI 偏好')
+
+  const cleared = await api<{ configured: boolean }>('DELETE', '/api/ai/profile', token).then(() =>
+    api<{ configured: boolean }>('GET', '/api/ai/profile', token),
+  )
+  expect(cleared.configured).toBe(false)
+  await api('PUT', '/api/ai/profile', token, profilePayload)
+
+  await page.getByTestId('ai-fab').click()
+  await page.getByTestId('ai-input').fill('根据我的偏好推荐商品')
+  await page.getByTestId('ai-send-btn').click()
+  await expect(
+    page.locator('[data-testid="ai-message"]').filter({ hasText: '已读取你的偏好画像' }),
+  ).toBeVisible({ timeout: 15_000 })
+  const saved = await api<{ configured: boolean; preferredBrands: string[] }>(
+    'GET',
+    '/api/ai/profile',
+    token,
+  )
+  expect(saved.configured).toBe(true)
+  expect(saved.preferredBrands).toEqual(['华为', '小米'])
+  await page.getByTestId('ai-close-btn').click()
+})
+
 test('390px 视口下 AI 客服面板全屏展示且无横向溢出', async ({ page }) => {
   const buyer = await registerBuyer('AI客服移动端买家')
   await applyBrowserSession(page, buyer.login)
