@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAiStore } from '../../stores/ai'
 import { confirmDialog } from '../../utils/dialog'
+import { renderMarkdown } from '../../utils/markdown'
 import type { AiConversation } from '../../types'
 import AiActionCard from './AiActionCard.vue'
 
@@ -14,12 +15,59 @@ const draft = ref('')
 const scrollRef = ref<HTMLElement | null>(null)
 const editingNo = ref<string | null>(null)
 const editTitle = ref('')
+const autoScroll = ref(true)
+const historyQuery = ref('')
 
 const canSend = computed(() => !ai.busy && draft.value.trim().length > 0)
+const lastAssistantTextKey = computed(() => {
+  const list = ai.messages
+  const last = list[list.length - 1]
+  if (!last || last.role !== 'ASSISTANT' || last.type !== 'TEXT' || last.streaming) return null
+  return last.key
+})
+const filteredConversations = computed(() => {
+  const keyword = historyQuery.value.trim().toLowerCase()
+  if (!keyword) return ai.conversations
+  return ai.conversations.filter((item) =>
+    (item.title || '新对话').toLowerCase().includes(keyword),
+  )
+})
 
-function scrollToBottom(): void {
+function scrollToBottom(force = false): void {
+  if (!autoScroll.value && !force) return
   const el = scrollRef.value
   if (el) el.scrollTop = el.scrollHeight
+}
+
+function handleMessagesScroll(): void {
+  const el = scrollRef.value
+  if (!el) return
+  autoScroll.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+}
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('已复制')
+  } catch {
+    ElMessage.error('复制失败，请手动复制')
+  }
+}
+
+function openConversation(item: AiConversation): void {
+  autoScroll.value = true
+  void ai.loadConversation(item.conversationNo)
+}
+
+function formatDuration(ms?: number): string {
+  if (ms === undefined || ms === null || ms < 0) return ''
+  return `用时 ${(ms / 1000).toFixed(1)}s`
+}
+
+async function handleRegenerate(): Promise<void> {
+  autoScroll.value = true
+  await ai.regenerateLast()
+  void nextTick(() => scrollToBottom(true))
 }
 
 function openLink(url: string): void {
@@ -37,6 +85,7 @@ async function handleSend(): Promise<void> {
   if (!canSend.value) return
   const text = draft.value.trim()
   draft.value = ''
+  autoScroll.value = true
   await ai.sendMessage(text)
 }
 
@@ -100,23 +149,32 @@ watch(
   () => ai.panelOpen,
   (open) => {
     if (open) {
-      void nextTick(scrollToBottom)
+      autoScroll.value = true
+      void nextTick(() => scrollToBottom(true))
     }
+  },
+)
+
+watch(
+  () => ai.activeConversationNo,
+  () => {
+    autoScroll.value = true
+    void nextTick(() => scrollToBottom(true))
   },
 )
 
 watch(
   () => ai.messages,
   () => {
-    void nextTick(scrollToBottom)
+    void nextTick(() => scrollToBottom())
   },
   { deep: true },
 )
 
 watch(
-  () => [ai.toolStatus, ai.historyOpen, ai.messagesLoading],
+  () => [ai.toolStatus, ai.messagesLoading],
   () => {
-    void nextTick(scrollToBottom)
+    void nextTick(() => scrollToBottom())
   },
 )
 
@@ -217,9 +275,23 @@ onBeforeUnmount(() => {
           <div v-else-if="ai.conversations.length === 0" class="ai-state">
             暂无历史会话，开始和 AI 客服聊聊吧
           </div>
-          <ul v-else class="ai-history-list">
+          <template v-else>
+            <div class="ai-history-search">
+              <input
+                v-model="historyQuery"
+                class="ai-history-search-input"
+                type="search"
+                placeholder="搜索历史会话"
+                aria-label="搜索历史会话"
+                data-testid="ai-history-search"
+              />
+            </div>
+            <div v-if="filteredConversations.length === 0" class="ai-state">
+              没有匹配的历史会话
+            </div>
+            <ul v-else class="ai-history-list">
             <li
-              v-for="item in ai.conversations"
+              v-for="item in filteredConversations"
               :key="item.conversationNo"
               class="ai-history-item"
               :class="{ active: item.conversationNo === ai.activeConversationNo }"
@@ -257,7 +329,7 @@ onBeforeUnmount(() => {
                   class="ai-history-main"
                   data-testid="ai-history-open"
                   :disabled="ai.busy"
-                  @click="ai.loadConversation(item.conversationNo)"
+                  @click="openConversation(item)"
                 >
                   <span class="ai-history-title">{{ item.title || '新对话' }}</span>
                   <span class="ai-history-time">{{ formatTime(item.lastMessageAt || item.updatedAt) }}</span>
@@ -284,11 +356,17 @@ onBeforeUnmount(() => {
                 </div>
               </template>
             </li>
-          </ul>
+            </ul>
+          </template>
         </div>
 
         <template v-else>
-          <div ref="scrollRef" class="ai-messages" data-testid="ai-messages">
+          <div
+            ref="scrollRef"
+            class="ai-messages"
+            data-testid="ai-messages"
+            @scroll.passive="handleMessagesScroll"
+          >
             <div v-if="ai.messagesLoading" class="ai-state">正在加载对话...</div>
             <template v-else>
               <div v-if="ai.messages.length === 0 && ai.welcome" class="ai-msg assistant" data-testid="ai-welcome">
@@ -316,10 +394,47 @@ onBeforeUnmount(() => {
                     />
                   </template>
                   <template v-else>
-                    <div class="ai-bubble" :class="[msg.role === 'USER' ? 'user' : 'assistant', { error: msg.error }]">
+                    <div
+                      v-if="msg.role === 'USER'"
+                      class="ai-bubble user"
+                    >
                       {{ msg.content }}
                     </div>
+                    <div
+                      v-else
+                      class="ai-bubble assistant markdown"
+                      :class="{ error: msg.error }"
+                      v-html="renderMarkdown(msg.content)"
+                    ></div>
+                    <div
+                      v-if="msg.role === 'ASSISTANT' && !msg.streaming && msg.content"
+                      class="ai-msg-meta"
+                    >
+                      <span v-if="msg.elapsedMs !== undefined" class="ai-msg-elapsed">
+                        {{ formatDuration(msg.elapsedMs) }}
+                      </span>
+                      <button
+                        v-if="!msg.error"
+                        type="button"
+                        class="ai-copy-btn"
+                        data-testid="ai-copy-btn"
+                        @click="copyText(msg.content)"
+                      >
+                        复制
+                      </button>
+                      <button
+                        v-if="msg.key === lastAssistantTextKey"
+                        type="button"
+                        class="ai-copy-btn"
+                        data-testid="ai-regenerate-btn"
+                        :disabled="ai.busy"
+                        @click="handleRegenerate"
+                      >
+                        {{ msg.error ? '重试' : '重新生成' }}
+                      </button>
+                    </div>
                     <div v-if="msg.links && msg.links.length > 0" class="ai-links">
+                      <span class="ai-links-label">相关来源</span>
                       <button
                         v-for="link in msg.links"
                         :key="link.url"
@@ -367,6 +482,16 @@ onBeforeUnmount(() => {
               @keydown.enter.exact.prevent="handleSend"
             ></textarea>
             <button
+              v-if="ai.streaming"
+              type="button"
+              class="ai-stop-btn"
+              data-testid="ai-stop-btn"
+              @click="ai.stopStreaming()"
+            >
+              停止
+            </button>
+            <button
+              v-else
               type="submit"
               class="ai-send-btn"
               data-testid="ai-send-btn"
@@ -620,10 +745,127 @@ onBeforeUnmount(() => {
   color: #a33a2a;
 }
 
+.ai-bubble.markdown {
+  white-space: normal;
+}
+
+.ai-bubble.markdown :deep(p) {
+  margin: 0 0 6px;
+}
+
+.ai-bubble.markdown :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.ai-bubble.markdown :deep(ul),
+.ai-bubble.markdown :deep(ol) {
+  margin: 4px 0 6px;
+  padding-left: 20px;
+}
+
+.ai-bubble.markdown :deep(li) {
+  margin: 2px 0;
+}
+
+.ai-bubble.markdown :deep(h1),
+.ai-bubble.markdown :deep(h2),
+.ai-bubble.markdown :deep(h3),
+.ai-bubble.markdown :deep(h4) {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ai-bubble.markdown :deep(code) {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f6efe9;
+  font-size: 12px;
+}
+
+.ai-bubble.markdown :deep(pre) {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #2c2320;
+  color: #fff7f1;
+  overflow-x: auto;
+}
+
+.ai-bubble.markdown :deep(pre code) {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.ai-bubble.markdown :deep(blockquote) {
+  margin: 6px 0;
+  padding: 2px 10px;
+  border-left: 3px solid #f0c6aa;
+  color: #7b6a60;
+}
+
+.ai-bubble.markdown :deep(table) {
+  display: block;
+  margin: 6px 0;
+  border-collapse: collapse;
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.ai-bubble.markdown :deep(th),
+.ai-bubble.markdown :deep(td) {
+  padding: 4px 8px;
+  border: 1px solid #f0e0d4;
+}
+
+.ai-bubble.markdown :deep(a) {
+  color: #c24a14;
+  text-decoration: underline;
+}
+
+.ai-msg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.ai-msg-elapsed {
+  color: #a39085;
+  font-size: 11px;
+}
+
+.ai-copy-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ai-copy-btn {
+  padding: 2px 8px;
+  border: 1px solid #f0e2d8;
+  border-radius: 6px;
+  background: #fff;
+  color: #9a877c;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ai-copy-btn:hover {
+  border-color: #f2c3a4;
+  color: #c24a14;
+}
+
 .ai-links {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+.ai-links-label {
+  color: #a39085;
+  font-size: 11px;
 }
 
 .ai-link {
@@ -737,6 +979,23 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
+.ai-stop-btn {
+  flex: 0 0 auto;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #e6b4ad;
+  border-radius: 10px;
+  background: #fff;
+  color: #c0392b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ai-stop-btn:hover {
+  background: #fff3f1;
+}
+
 .ai-hint {
   flex: 0 0 auto;
   padding: 0 12px 9px;
@@ -775,6 +1034,28 @@ onBeforeUnmount(() => {
   color: #c24a14;
   font-size: 12px;
   cursor: pointer;
+}
+
+.ai-history-search {
+  flex: 0 0 auto;
+  padding: 8px 8px 0;
+}
+
+.ai-history-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid #ead8cc;
+  border-radius: 8px;
+  background: #fffdfb;
+  color: #2c2320;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.ai-history-search-input:focus {
+  border-color: #e59a6e;
 }
 
 .ai-history-list {

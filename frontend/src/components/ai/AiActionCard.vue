@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { AiActionView } from '../../types'
 
 const props = defineProps<{
@@ -12,10 +12,24 @@ const emit = defineEmits<{
   (event: 'cancel'): void
 }>()
 
+const now = ref(Date.now())
+let timer: number | undefined
+
 const status = computed(() => props.action.status || 'PENDING')
 const pending = computed(() => status.value === 'PENDING')
+const expiresAtMs = computed(() => {
+  if (!props.action.expiresAt) return null
+  const time = new Date(props.action.expiresAt).getTime()
+  return Number.isNaN(time) ? null : time
+})
+const remainingMs = computed(() => {
+  if (!pending.value || expiresAtMs.value === null) return null
+  return Math.max(0, expiresAtMs.value - now.value)
+})
+const expired = computed(() => pending.value && remainingMs.value === 0)
+const effectiveStatus = computed(() => (expired.value ? 'EXPIRED' : status.value))
 const statusLabel = computed(() => {
-  switch (status.value) {
+  switch (effectiveStatus.value) {
     case 'PENDING':
       return '待确认'
     case 'APPROVED':
@@ -29,18 +43,36 @@ const statusLabel = computed(() => {
     case 'FAILED':
       return '执行失败'
     default:
-      return status.value
+      return effectiveStatus.value
   }
 })
+const countdownText = computed(() => {
+  if (!pending.value || remainingMs.value === null || remainingMs.value <= 0) return ''
+  const totalSeconds = Math.ceil(remainingMs.value / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `剩余 ${minutes}:${String(seconds).padStart(2, '0')}`
+})
 const resultMessage = computed(() => props.action.result?.message || '')
+
+onMounted(() => {
+  timer = window.setInterval(() => {
+    now.value = Date.now()
+  }, 1000)
+})
+
+onBeforeUnmount(() => {
+  if (timer !== undefined) window.clearInterval(timer)
+})
 </script>
 
 <template>
-  <div class="ai-action-card" :class="`status-${status.toLowerCase()}`" data-testid="ai-action-card">
+  <div class="ai-action-card" :class="`status-${effectiveStatus.toLowerCase()}`" data-testid="ai-action-card">
     <div class="ai-card-head">
       <span class="ai-card-title">{{ action.card?.title || '操作确认' }}</span>
       <span class="ai-card-status" data-testid="ai-action-status">{{ statusLabel }}</span>
     </div>
+    <p v-if="countdownText" class="ai-card-countdown" data-testid="ai-action-countdown">{{ countdownText }}</p>
     <p v-if="action.card?.summary" class="ai-card-summary">{{ action.card.summary }}</p>
     <dl v-if="action.card?.fields?.length" class="ai-card-fields">
       <div v-for="field in action.card.fields" :key="field.label" class="ai-card-field">
@@ -50,7 +82,7 @@ const resultMessage = computed(() => props.action.result?.message || '')
     </dl>
     <p v-if="action.card?.warning" class="ai-card-warning">{{ action.card.warning }}</p>
     <p v-if="!pending && resultMessage" class="ai-card-result">{{ resultMessage }}</p>
-    <div v-if="pending" class="ai-card-actions">
+    <div v-if="pending && !expired" class="ai-card-actions">
       <button
         type="button"
         class="ai-btn-cancel"
@@ -120,6 +152,12 @@ const resultMessage = computed(() => props.action.result?.message || '')
 .status-failed .ai-card-status {
   background: #fdecec;
   color: #c0392b;
+}
+
+.ai-card-countdown {
+  margin: 6px 0 0;
+  color: #b05a12;
+  font-size: 12px;
 }
 
 .ai-card-summary {

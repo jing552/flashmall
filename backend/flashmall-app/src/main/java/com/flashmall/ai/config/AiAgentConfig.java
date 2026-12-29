@@ -7,6 +7,7 @@ import com.flashmall.ai.profile.AiProfileTools;
 import com.flashmall.ai.provider.AiModelResolver;
 import com.flashmall.ai.tool.AiTools;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.model.ExecutionConfig;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.permission.PermissionBehavior;
 import io.agentscope.core.permission.PermissionContextState;
@@ -16,6 +17,7 @@ import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.extensions.mysql.state.MysqlAgentStateStore;
 import io.agentscope.core.model.Model;
+import java.time.Duration;
 import java.util.List;
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
@@ -112,6 +114,12 @@ public class AiAgentConfig {
                 .generateOptions(GenerateOptions.builder()
                         .maxTokens(properties.maxOutputTokens())
                         .temperature(0.3)
+                        .executionConfig(ExecutionConfig.builder()
+                                .timeout(properties.streamIdleTimeout())
+                                .maxAttempts(2)
+                                .initialBackoff(Duration.ofSeconds(1))
+                                .maxBackoff(Duration.ofSeconds(3))
+                                .build())
                         .build())
                 .build();
     }

@@ -33,7 +33,7 @@ class AiContextCompactionMiddlewareTest {
     void replacesEarliestToolResultsWithPlaceholderBeforeSummarizing() {
         AiProperties properties = new AiProperties(true, "mock", "http://localhost", "key", "model",
                 200, 1000, 800, 6, Duration.ofMinutes(5), 30000L, 10, 200,
-                true, 0.5, 0.4, 2, 1, 100);
+                true, 0.5, 0.4, 2, 1, 100, Duration.ofSeconds(60));
         AiContextCompactionMiddleware middleware = new AiContextCompactionMiddleware(
                 properties, mock(AiModelResolver.class), mock(AiConversationService.class),
                 mock(AiStore.class), new SimpleMeterRegistry());

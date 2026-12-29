@@ -41,7 +41,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -153,10 +153,11 @@ public class AiChatService {
         sink.send("session", Map.of("conversationNo", conversation.conversationNo()));
         if (!outcome.resume()) {
             sendActionResult(state);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - state.startedNanos);
             sink.send("message_end", Map.of("conversationNo", conversation.conversationNo(),
                     "status", "action_" + action.status().toLowerCase(),
-                    "links", List.of(), "traceId", trace.traceId()));
-            endTurn(state);
+                    "links", List.of(), "traceId", trace.traceId(), "elapsedMs", elapsedMs));
+            endTurn(state, "ok");
             sink.complete();
             return sink.emitter();
         }
@@ -215,12 +216,14 @@ public class AiChatService {
         AtomicReference<Disposable> subscription = new AtomicReference<>();
         state.subscription = subscription;
         SseEmitter emitter = state.sink.emitter();
-        emitter.onTimeout(() -> dispose(subscription));
-        emitter.onError(error -> dispose(subscription));
-        Disposable disposable = events.subscribe(
-                event -> handleEvent(state, event),
-                error -> handleStreamError(state, error),
-                () -> finishStream(state));
+        emitter.onTimeout(() -> handleStreamError(state, new TimeoutException("SSE timeout")));
+        emitter.onError(error -> cancelStream(state));
+        Disposable disposable = events
+                .timeout(properties.streamIdleTimeout())
+                .subscribe(
+                        event -> handleEvent(state, event),
+                        error -> handleStreamError(state, error),
+                        () -> finishStream(state));
         subscription.set(disposable);
     }
 
@@ -259,7 +262,7 @@ public class AiChatService {
 
     private void handlePause(StreamState state, RequireUserConfirmEvent confirmEvent) {
         if (!state.text.isEmpty()) {
-            saveAssistantText(state, state.text.toString());
+            saveAssistantText(state, state.text.toString(), elapsedMs(state));
             state.text.setLength(0);
         }
         sendActionResult(state);
@@ -314,16 +317,16 @@ public class AiChatService {
     }
 
     private void finishStream(StreamState state) {
-        if (state.finished) {
+        if (!state.claimFinished()) {
             return;
         }
-        state.finished = true;
+        long elapsedMs = elapsedMs(state);
         try {
             if (!state.text.isEmpty()) {
-                saveAssistantText(state, state.text.toString());
+                saveAssistantText(state, state.text.toString(), elapsedMs);
                 state.text.setLength(0);
             } else if (!state.paused && state.lastMessageId == null) {
-                saveAssistantText(state, FALLBACK);
+                saveAssistantText(state, FALLBACK, elapsedMs);
                 state.sink.send("fallback", Map.of("message", FALLBACK));
                 state.fallback = true;
             }
@@ -334,50 +337,89 @@ public class AiChatService {
                     "messageId", state.lastMessageId == null ? 0 : state.lastMessageId,
                     "status", state.paused ? "awaiting_confirm" : "ok",
                     "links", links,
-                    "traceId", state.trace.traceId()));
+                    "traceId", state.trace.traceId(),
+                    "elapsedMs", elapsedMs));
             recordChatResult(state, state.fallback ? "fallback" : "success");
-            endTurn(state);
+            endTurn(state, state.fallback ? "fallback" : "ok");
         } finally {
             state.sink.complete();
         }
     }
 
     private void handleStreamError(StreamState state, Throwable error) {
-        if (state.finished) {
+        if (!state.claimFinished()) {
             return;
         }
-        state.finished = true;
-        log.warn("AI chat stream failed, conversation={}, traceId={}: {}",
-                state.conversation.conversationNo(), state.trace.traceId(), error.toString());
+        dispose(state.subscription);
+        long elapsedMs = elapsedMs(state);
+        boolean timeout = isTimeout(error);
+        log.warn("AI chat stream failed, conversation={}, traceId={}, timeout={}: {}",
+                state.conversation.conversationNo(), state.trace.traceId(), timeout, error.toString());
         if (state.modelSpan != null) {
-            AiTracing.error(state.modelSpan, "PROVIDER_ERROR", error);
+            AiTracing.error(state.modelSpan, timeout ? "STREAM_TIMEOUT" : "PROVIDER_ERROR", error);
             state.modelSpan.end();
             state.modelSpan = null;
         }
         if (state.modelCallStartNanos > 0) {
             int latencyMs = (int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - state.modelCallStartNanos);
+            String errorCategory = timeout ? "STREAM_TIMEOUT" : "PROVIDER_ERROR";
             store.insertModelCall(state.conversation.id(), null, state.userId, "CHAT",
                     modelResolver.providerName(), modelResolver.modelName(), null, null, null,
-                    latencyMs, "FAILED", "PROVIDER_ERROR", state.trace.traceId());
+                    latencyMs, "FAILED", errorCategory, state.trace.traceId());
             meterRegistry.counter("flashmall.ai.provider.calls", "provider", modelResolver.providerName(),
                     "model", modelResolver.modelName(), "result", "error").increment();
             state.modelCallStartNanos = 0;
         }
         try {
             state.sink.send("fallback", Map.of("message", FALLBACK));
-            saveAssistantText(state, FALLBACK);
+            saveAssistantText(state, FALLBACK, elapsedMs);
             sendActionResult(state);
             state.sink.send("message_end", Map.of(
                     "conversationNo", state.conversation.conversationNo(),
                     "messageId", state.lastMessageId == null ? 0 : state.lastMessageId,
-                    "status", "fallback",
+                    "status", timeout ? "timeout" : "fallback",
                     "links", List.of(),
-                    "traceId", state.trace.traceId()));
+                    "traceId", state.trace.traceId(),
+                    "elapsedMs", elapsedMs));
             recordChatResult(state, "fallback");
-            endTurn(state);
+            endTurn(state, "fallback");
         } finally {
             state.sink.complete();
         }
+    }
+
+    private void cancelStream(StreamState state) {
+        if (!state.claimFinished()) {
+            return;
+        }
+        dispose(state.subscription);
+        long elapsedMs = elapsedMs(state);
+        try {
+            if (!state.text.isEmpty()) {
+                String partial = state.text.toString();
+                state.text.setLength(0);
+                saveAssistantText(state, partial, elapsedMs);
+            }
+        } finally {
+            recordChatResult(state, "cancelled");
+            endTurn(state, "cancelled");
+            state.sink.complete();
+        }
+    }
+
+    private static long elapsedMs(StreamState state) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - state.startedNanos);
+    }
+
+    private static boolean isTimeout(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 5; depth++) {
+            if (current instanceof TimeoutException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private void sendActionResult(StreamState state) {
@@ -391,8 +433,8 @@ public class AiChatService {
         state.sink.send("action_result", Map.of("action", view));
     }
 
-    private void saveAssistantText(StreamState state, String content) {
-        String metadata = toJson(Map.of("links", state.turn.links()));
+    private void saveAssistantText(StreamState state, String content, long elapsedMs) {
+        String metadata = toJson(Map.of("links", state.turn.links(), "elapsedMs", elapsedMs));
         long messageId = conversationService.appendMessage(state.conversation.id(), state.userId,
                 "ASSISTANT", "TEXT", content, metadata, state.trace.traceId(), LocalDateTime.now());
         state.lastMessageId = messageId;
@@ -406,8 +448,8 @@ public class AiChatService {
                 .register(meterRegistry).record(durationMs, TimeUnit.MILLISECONDS);
     }
 
-    private void endTurn(StreamState state) {
-        tracing.endTurn(state.trace, state.fallback ? "fallback" : "ok", null);
+    private void endTurn(StreamState state, String status) {
+        tracing.endTurn(state.trace, status, null);
     }
 
     private void checkRateLimit(Long userId) {
@@ -473,6 +515,9 @@ public class AiChatService {
     }
 
     private static void dispose(AtomicReference<Disposable> ref) {
+        if (ref == null) {
+            return;
+        }
         Disposable disposable = ref.get();
         if (disposable != null && !disposable.isDisposed()) {
             disposable.dispose();
@@ -488,7 +533,7 @@ public class AiChatService {
         final long startedNanos = System.nanoTime();
         final StringBuilder text = new StringBuilder();
         AtomicReference<Disposable> subscription;
-        volatile boolean finished;
+        private boolean finished;
         boolean paused;
         boolean fallback;
         Long lastMessageId;
@@ -502,6 +547,15 @@ public class AiChatService {
             this.turn = turn;
             this.trace = trace;
             this.sink = new AiSseSink(new SseEmitter(SSE_TIMEOUT_MS), objectMapper);
+            this.sink.setOnDisconnect(() -> cancelStream(this));
+        }
+
+        synchronized boolean claimFinished() {
+            if (finished) {
+                return false;
+            }
+            finished = true;
+            return true;
         }
     }
 }

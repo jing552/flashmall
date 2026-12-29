@@ -11,7 +11,6 @@ import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.user.security.AuthenticatedUser;
 import java.util.Map;
-import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,7 +40,7 @@ public class AiController {
         return ApiResponse.ok(chatService.config());
     }
 
-    @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping("/chat")
     public SseEmitter chat(@AuthenticationPrincipal AuthenticatedUser currentUser,
                            @RequestBody ChatRequest request) {
         Long userId = requireUser(currentUser);
@@ -49,7 +48,7 @@ public class AiController {
                 request == null ? null : request.message());
     }
 
-    @PostMapping(value = "/actions/{actionNo}/confirm", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping("/actions/{actionNo}/confirm")
     public SseEmitter confirm(@AuthenticationPrincipal AuthenticatedUser currentUser,
                               @PathVariable String actionNo,
                               @RequestBody(required = false) ConfirmRequest request) {

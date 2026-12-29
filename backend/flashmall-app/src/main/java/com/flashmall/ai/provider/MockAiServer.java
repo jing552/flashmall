@@ -228,7 +228,7 @@ public class MockAiServer {
         String normalizedToolContent = toolContent.replace("\\\"", "\"");
         if (normalizedToolContent.contains("\"preferredCategories\"")
                 || normalizedToolContent.contains("\"communicationStyle\"")) {
-            return "已读取你的偏好画像，我会按你的偏好为你提供建议。";
+            return "已读取**你的偏好画像**，我会按你的偏好为你提供建议。";
         }
         if (normalizedToolContent.contains("\"results\"")) {
             if (normalizedToolContent.contains("\"total\":0")) {

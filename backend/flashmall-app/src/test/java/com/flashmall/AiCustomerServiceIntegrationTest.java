@@ -130,7 +130,8 @@ class AiCustomerServiceIntegrationTest {
         // 1. Read tool + links + conversation history
         String chat1 = chat(buyerToken, null, "查询我的积分");
         assertThat(chat1).contains("event:session").contains("event:text_delta")
-                .contains("/account/points").contains("event:message_end");
+                .contains("/account/points").contains("event:message_end")
+                .contains("\"elapsedMs\":");
         String conversationNo = extractFirst(chat1, "\"conversationNo\":\"([^\"]+)\"");
         assertThat(conversationNo).startsWith("conv");
 
@@ -227,6 +228,19 @@ class AiCustomerServiceIntegrationTest {
         String otherToken = login(otherUsername, "pass1234");
         call("GET", "/api/ai/actions/" + actionNo, otherToken, null, 404);
         call("POST", "/api/ai/chat", null, Map.of("message", "你好"), 401);
+        // SSE endpoint validation errors still return JSON instead of conflicting with text/event-stream
+        HttpResponse<String> badRequest = http.send(HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/api/ai/chat"))
+                .header("Authorization", "Bearer " + buyerToken)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"message\":\"   \"}"))
+                .build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(badRequest.statusCode()).isEqualTo(400);
+        assertThat(badRequest.headers().firstValue("Content-Type").orElse(""))
+                .startsWith("application/json");
+        assertThat(badRequest.body()).contains("请输入消息内容");
     }
 
     @Test

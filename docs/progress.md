@@ -4,7 +4,7 @@
 
 ## 快速概览
 
-- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V27**）；`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并部署 AI 客服（V24）、AI 知识库 RAG 与百炼 Embedding（V25–V26）、服务端用户画像（V27）。
+- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V27**）；`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并部署 AI 客服（V24）、AI 知识库 RAG 与百炼 Embedding（V25–V26）、服务端用户画像（V27）；后续优化在 `ai-service` 分支进行，P0 体验优化已完成（待合并 `main`）。
 - **后端质量**：`main` / AI 合并后全量 **68 个**测试通过（含 `AiCustomerServiceIntegrationTest` 5（只读查询/写操作确认/AI 下单/失败兜底/知识库/用户画像）、`AiCompactionIntegrationTest` 1、`AiContextCompactionMiddlewareTest` 1、`AiKnowledgeUnitTest` 1，以及既有 V23 正向物流/找回密码、V22 Outbox、V21 售后、V20 退货、V19 父子订单等；`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4–7 分钟）。
 - **前端质量**：`pnpm build` 通过（当前云端入口 `index-C2GB7QiE.js`）；Playwright（Edge 通道）**19 个**冒烟用例通过（AI 客服 4 个：悬浮窗隐藏/查询/写确认/取消/历史、刷新恢复上次会话、知识库检索、服务端画像读取与个人中心无修改入口；以及原有找回密码/运费/积分/售后退货等 15 个；需本地后端以 `--spring.profiles.active=e2e` 启动）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
 - **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围/叠加与逐张快照、优化包 → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 领券中心原地更新修复 → M19 积分系统一期 → **M20 积分系统二期（优惠券与实物奖励兑换、后台积分管理、规则后台可编辑、手动调账、个人中心侧边栏加回「我的积分」）** → 订单页新增积分兑换分区 → 独立店铺主页与商品详情店铺入口 → 商品卡片销量档位 → 积分兑换同款券多张持有与每日/每周限次 → 四项体验与权限优化 → **卖家负责商城订单发货与淘式父子订单（V19）、按店铺选券、管理员订单只读** → 退货退款模块（V20） → 售后与工程优化（V21–V22） → **基础能力补齐方案 A（V23）：正向发货物流、发货 7 天自动确认收货、手机号验证码找回密码**。
@@ -26,6 +26,14 @@
 | 积分体系 | M19 积分系统一期（积分账户与流水、购物返积分、7 日签到、每日幸运转盘、我的积分页、结算页预计积分）；M20 积分系统二期（优惠券/实物奖励兑换、后台积分管理、规则可编辑、侧边栏入口、订单页兑换分区、同款券多张持有、每日/每周限次） |
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
+
+## 2026-12-29 `ai-service` P0 体验优化（待合并 `main`）
+
+- **分支**：从 `main`（`2897ff4`，已含云端部署与 nginx SSE 文档）创建 `ai-service`，后续优化均在该分支提交，不直接在 `main`/云端变更。
+- **P0-1 Markdown 安全渲染**：新增 `frontend/src/utils/markdown.ts`（`marked` + `dompurify`），AI 回复支持标题/列表/表格/引用/行内代码与代码块、加粗与链接；白名单过滤脚本/内联样式，外链强制 `target="_blank" rel="noopener noreferrer"`；`MockAiServer` 画像回复加入 Markdown 加粗并在 E2E 断言 `<strong>` 渲染与复制按钮。
+- **P0-2 SSE 稳定与收尾**：`AiSseSink` 每 15 秒发送 `:keepalive` 注释心跳并在发送失败/心跳失败时触发断连回调；`AiChatService` 流式空闲超时默认 45 秒（`AI_STREAM_IDLE_TIMEOUT` 可配），`AiAgentConfig` 模型调用 `ExecutionConfig` 超时 45 秒、最多 2 次尝试；超时/模型错误统一走 `fallback + message_end` 并记录 `STREAM_TIMEOUT`/`PROVIDER_ERROR`，客户端断开统一取消订阅、保存已生成片段并结束 trace；`GlobalExceptionHandler` 对 `AsyncRequestNotUsableException`/`AsyncRequestTimeoutException` 仅 debug 记录且统一错误响应 `application/json`，移除 AI SSE 接口的 `produces=text/event-stream` 避免校验错误 contentType 冲突；`AiCustomerServiceIntegrationTest` 新增空消息 + `Accept: text/event-stream` 返回 400 JSON 的断言与 `message_end.elapsedMs` 断言。
+- **P0-3 会话体验**：新增停止生成（发送中显示「停止」按钮并中止请求）、复制、重新生成/失败重试（仅最新回复显示）、消息耗时（后端持久化 `metadata.elapsedMs` 并随 `message_end` 下发，历史会话可恢复）、来源提示「相关来源」标签、确认卡片倒计时（`剩余 m:ss`，到期自动隐藏按钮并显示已过期）、自动滚动暂停（用户上滑后不强制拉到底）与历史会话搜索。
+- **验证**：后端 `mvn -B -ntp -Dtest=AiCustomerServiceIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` 5 个用例通过、`mvn -B -ntp -DskipTests package` 通过（P0 首轮完整 68 个后端测试通过）；`pnpm build` 通过；Playwright Edge 全量 **19 个**用例通过（AI 用例覆盖 Markdown 加粗、复制/重新生成按钮、耗时、来源标签、确认卡片倒计时、历史搜索）。
 
 ## 2026-12-29 AI 能力合并部署（main `8234d6c`，云端 V24–V27）
 

@@ -49,6 +49,7 @@ export interface AiMessageEndPayload {
   status: string
   links: AiLink[]
   traceId?: string
+  elapsedMs?: number
 }
 
 export function getAiConfigApi(): Promise<AiConfig> {

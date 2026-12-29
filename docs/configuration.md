@@ -178,6 +178,7 @@
 | `AI_COMPACT_MIN_TURNS` | `10` | 触发压缩的最小对话轮次 |
 | `AI_KEEP_RECENT_TURNS` | `4` | 压缩时保留最近轮次数 |
 | `AI_SUMMARY_MAX_TOKENS` | `300` | 摘要输出最大 token |
+| `AI_STREAM_IDLE_TIMEOUT` | `45s` | 模型调用与流式响应空闲超时（35~45 秒建议范围）；超时后统一兜底并结束本轮 |
 | `AI_KNOWLEDGE_ENABLED` | `true` | 是否启用知识库检索（`search_knowledge_base` 工具） |
 | `AI_EMBEDDING_PROVIDER` | `mock` | 向量模型供应方：`mock`（确定性哈希假向量，用于本地/E2E）或 `bailian`（阿里云百炼 OpenAI 兼容 Embedding） |
 | `AI_EMBEDDING_DIMENSIONS` | `512` | 向量维度；百炼 `text-embedding-v4` 支持 2048/1536/1024/768/512/256/128/64 |

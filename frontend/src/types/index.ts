@@ -859,7 +859,7 @@ export interface AiMessage {
   role: 'USER' | 'ASSISTANT' | string
   messageType: 'TEXT' | 'ACTION_CARD' | string
   content: string
-  metadata?: { links?: AiLink[]; actionNo?: string } | null
+  metadata?: { links?: AiLink[]; actionNo?: string; elapsedMs?: number } | null
   action?: AiActionView | null
   createdAt: string
 }
