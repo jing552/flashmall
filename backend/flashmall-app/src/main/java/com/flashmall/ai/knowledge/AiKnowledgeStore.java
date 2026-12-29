@@ -73,10 +73,11 @@ public class AiKnowledgeStore {
     }
 
     public List<RuleTemplateRow> findRuleTemplates() {
-        return jdbcTemplate.query("SELECT id, title FROM ai_knowledge_docs "
+        return jdbcTemplate.query("SELECT id, title, content FROM ai_knowledge_docs "
                         + "WHERE doc_type = 'AFTER_SALES_RULE' AND is_template = 1 AND status = 'ENABLED' "
                         + "ORDER BY id",
-                (rs, rowNum) -> new RuleTemplateRow(rs.getLong("id"), rs.getString("title")));
+                (rs, rowNum) -> new RuleTemplateRow(
+                        rs.getLong("id"), rs.getString("title"), rs.getString("content")));
     }
 
     private static final RowMapper<KnowledgeDocAdminRow> ADMIN_DOC_MAPPER = (rs, rowNum) ->
@@ -331,6 +332,6 @@ public class AiKnowledgeStore {
                                    String content, String sourceUrl, boolean template, String status) {
     }
 
-    public record RuleTemplateRow(long id, String title) {
+    public record RuleTemplateRow(long id, String title, String content) {
     }
 }

@@ -562,6 +562,7 @@ class AiCustomerServiceIntegrationTest {
         String sellerToken = login("seller", "seller123");
         JsonNode rule = data(call("GET", "/api/seller/ai/knowledge/rule", sellerToken, null, 200));
         assertThat(rule.get("templates").size()).isGreaterThanOrEqualTo(2);
+        assertThat(rule.get("templates").get(0).get("content").asText()).isNotBlank();
         long ruleDocId = rule.get("templates").get(0).get("id").asLong();
         JsonNode selected = data(call("PUT", "/api/seller/ai/knowledge/rule", sellerToken,
                 Map.of("ruleDocId", ruleDocId), 200));

@@ -934,6 +934,7 @@ export interface AiKnowledgeEvalReport {
 export interface AiSellerRuleTemplate {
   id: number
   title: string
+  content: string
 }
 
 export interface AiSellerRuleView {

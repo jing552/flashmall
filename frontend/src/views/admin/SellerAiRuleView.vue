@@ -48,7 +48,7 @@ async function saveRule(ruleDocId: number | null) {
     <div class="admin-page-head">
       <div>
         <h2>AI 售后规则</h2>
-        <p>选择本店优先使用的平台售后规则模板；AI 客服回答本店售后问题时将按所选模板检索</p>
+        <p>查看平台售后规则模板的具体内容，并选择本店优先使用的一条；AI 客服回答本店售后问题时将按所选模板检索</p>
       </div>
       <el-button :loading="loading" @click="loadRule">刷新</el-button>
     </div>
@@ -75,11 +75,16 @@ async function saveRule(ruleDocId: number | null) {
               <small>AI 会参考平台所有售后规则模板回答本店问题</small>
             </span>
           </label>
-          <label v-for="item in rule.templates" :key="item.id" class="rule-item">
+          <label
+            v-for="item in rule.templates"
+            :key="item.id"
+            class="rule-item"
+            :class="{ active: selectedId === item.id }"
+          >
             <el-radio :value="item.id" />
             <span class="rule-text">
               <strong>{{ item.title }}</strong>
-              <small>文档 #{{ item.id }}</small>
+              <span class="rule-content">{{ item.content }}</span>
             </span>
           </label>
         </el-radio-group>
@@ -123,12 +128,17 @@ async function saveRule(ruleDocId: number | null) {
 
 .rule-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   padding: 12px 14px;
   border: 1px solid #f0e2d8;
   border-radius: 10px;
   cursor: pointer;
+}
+
+.rule-item :deep(.el-radio) {
+  height: auto;
+  margin-top: 2px;
 }
 
 .rule-item.active {
@@ -138,12 +148,21 @@ async function saveRule(ruleDocId: number | null) {
 
 .rule-text {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
 }
 
 .rule-text small {
   color: #9a877c;
+}
+
+.rule-content {
+  color: #6b5a50;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
 }
 
 .rule-actions {

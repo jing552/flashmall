@@ -64,6 +64,8 @@ test('卖家可选择本店优先使用的 AI 售后规则模板', async ({ page
   const items = page.locator('.rule-item')
   await expect(items.first()).toBeVisible({ timeout: 15_000 })
   expect(await items.count()).toBeGreaterThanOrEqual(3)
+  await expect(items.nth(1).locator('.rule-content')).toContainText('一、')
+  await expect(page.locator('.rule-card')).not.toContainText('文档 #')
 
   await items.nth(1).click()
   await page.getByTestId('seller-ai-rule-save').click()

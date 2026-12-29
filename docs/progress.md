@@ -27,6 +27,14 @@
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
 
+## 2026-12-29 卖家 AI 售后规则页展示模板正文
+
+- **问题**：卖家后台 `/seller/ai-rule`「AI 售后规则」只显示「不指定 + 3 个模板」四个选项，每条仅展示标题与内部「文档 #id」，看不到具体规则内容，页面显得像空选项。
+- **后端**：`AiKnowledgeStore.findRuleTemplates` 查询补充 `content`，`RuleTemplateRow` 增加 `content` 字段，`GET/PUT /api/seller/ai/knowledge/rule` 返回每个模板的完整规则正文；`AiCustomerServiceIntegrationTest` 增加模板 `content` 非空断言（9 个用例通过）。
+- **前端**：`SellerAiRuleView.vue` 移除 `文档 #id`，每个模板卡片直接展示标题与完整规则正文（保留换行、卡片可整体点击选择），顶部文案说明可查看具体规则并选择本店优先模板；`AiSellerRuleTemplate` 类型补充 `content`。
+- **验证**：`pnpm build` 通过（入口 `index-B2o_GXSR.js`）；Playwright Edge 全量 **24 个**用例通过（更新卖家售后规则用例断言模板正文含「一、」且不再出现「文档 #」）。
+- **云端部署**：2026-12-29 20:08–20:09 部署后端 jar 与前端静态资源（备份 `flashmall-app.jar.bak-20261229200856`、`flashmall.env.bak-20261229200856`、`frontend-bak-20261229200856.tar.gz`，无迁移、Flyway v28、健康 `UP`，入口 `index-B2o_GXSR.js` 且资源 200）；云端卖家账号实测 `GET /api/seller/ai/knowledge/rule` 返回 3 个模板，正文长度 272/197/175 字，首行分别为「一、适用范围」「一、生鲜商品」「一、质保范围」。
+
 ## 2026-12-29 云端新建规格测试商品并隐藏前台规格数量
 
 - **测试商品**：通过云端管理员接口新建并上架「规格选择测试商品（可下架删除）」（id **154**，分类数码，复用 `/demo-products/keyboard.jpg`，价格 199/209/299，每个 SKU 库存 10），含 3 个 SKU：`版本 A版 / 尺码 A码 / 颜色 白色`、`版本 A版 / 尺码 B码 / 颜色 白色`、`版本 B版 / 尺码 B码 / 颜色 黑色`。详情页 `/products/154` 初始 `A版 / A码 / 白色` 下 `B版` 与 `黑色` 禁用、仅 `B码` 可点击；点击 `B码` 后其他规格保持 `A版 / 白色`，`B版` 与 `黑色` 仍禁用。
