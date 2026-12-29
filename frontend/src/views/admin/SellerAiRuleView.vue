@@ -121,19 +121,21 @@ async function saveRule(ruleDocId: number | null) {
 }
 
 .rule-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .rule-item {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px 14px;
+  height: 240px;
+  padding: 14px;
   border: 1px solid #f0e2d8;
   border-radius: 10px;
   cursor: pointer;
+  overflow: hidden;
 }
 
 .rule-item :deep(.el-radio) {
@@ -150,8 +152,13 @@ async function saveRule(ruleDocId: number | null) {
   display: flex;
   flex: 1;
   min-width: 0;
+  height: 100%;
   flex-direction: column;
   gap: 6px;
+}
+
+.rule-text strong {
+  flex-shrink: 0;
 }
 
 .rule-text small {
@@ -159,10 +166,24 @@ async function saveRule(ruleDocId: number | null) {
 }
 
 .rule-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
   color: #6b5a50;
   font-size: 13px;
   line-height: 1.7;
   white-space: pre-wrap;
+}
+
+@media (max-width: 960px) {
+  .rule-list {
+    grid-template-columns: 1fr;
+  }
+
+  .rule-item {
+    height: 210px;
+  }
 }
 
 .rule-actions {
