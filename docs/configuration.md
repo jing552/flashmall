@@ -152,6 +152,7 @@
 | V25 | AI 知识库：新增 `ai_knowledge_docs`（知识文档，支持平台 FAQ / 售后规则模板 / 商品说明与版本）、`ai_knowledge_chunks`（分块与向量，随文档级联删除）、`ai_shop_rule_selections`（预留店铺选择的售后规则模板） |
 | V26 | AI 知识库种子：SQL 初始化 2 篇平台 FAQ、3 份平台售后规则模板，并为现有前 5 个在售商品生成初始商品说明文档（测试库无商品时仅写入平台文档） |
 | V27 | AI 用户画像（方案 A）：新增 `ai_user_profiles`（`user_id` 主键、偏好分类/预算区间/偏好品牌/偏好规格/沟通风格/售后偏好/常用收货地址 ID、时间），画像保存在服务端（不在个人中心提供修改页面），AI 通过只读工具 `get_user_profile` 读取，地址只返回脱敏信息 |
+| V28 | AI 知识库检索日志：新增 `ai_knowledge_retrieval_logs`（原始查询、改写后查询、过滤条件、命中数、最高分、耗时、Embedding Provider/模型、命中摘要 JSON、时间），`ai-service` 分支使用 |
 
 ## 九、AI 客服配置
 
@@ -178,6 +179,8 @@
 | `AI_COMPACT_MIN_TURNS` | `10` | 触发压缩的最小对话轮次 |
 | `AI_KEEP_RECENT_TURNS` | `4` | 压缩时保留最近轮次数 |
 | `AI_SUMMARY_MAX_TOKENS` | `300` | 摘要输出最大 token |
+| `AI_STREAM_IDLE_TIMEOUT` | `45s` | 模型调用与流式响应空闲超时（35~45 秒建议范围）；超时后统一兜底并结束本轮 |
+| `AI_DAILY_TOKEN_LIMIT` | `300000` | 每用户每日模型 Token 配额（Redis 累计，超出返回 429；Redis 异常 fail-open；设为 0 关闭） |
 | `AI_KNOWLEDGE_ENABLED` | `true` | 是否启用知识库检索（`search_knowledge_base` 工具） |
 | `AI_EMBEDDING_PROVIDER` | `mock` | 向量模型供应方：`mock`（确定性哈希假向量，用于本地/E2E）或 `bailian`（阿里云百炼 OpenAI 兼容 Embedding） |
 | `AI_EMBEDDING_DIMENSIONS` | `512` | 向量维度；百炼 `text-embedding-v4` 支持 2048/1536/1024/768/512/256/128/64 |
@@ -191,6 +194,6 @@
 | `AI_KNOWLEDGE_CHUNK_OVERLAP` | `60` | 分块重叠字符数 |
 | `AI_KNOWLEDGE_MAX_SNIPPET_CHARS` | `600` | 返回给模型的单片段最大字符数 |
 
-> 知识库首版通过 SQL 录入/维护：`ai_knowledge_docs` 写入文档后，应用启动或调用 `search_knowledge_base` 时会自动增量分块并生成向量；更新文档内容时请执行 `UPDATE ... , version = version + 1` 触发重建。切换 `AI_EMBEDDING_PROVIDER` / `AI_EMBEDDING_MODEL` 后，索引器检测到分块 `embedding_provider/embedding_model` 不一致会自动全量重建（本地/E2E 默认 `mock`，真实语义检索配置 `bailian` + `text-embedding-v4` + 512 维）。`doc_type` 支持 `PLATFORM_FAQ` / `AFTER_SALES_RULE` / `PRODUCT_DESCRIPTION`；平台售后规则模板标记 `is_template=1`，店铺选择关系可写入 `ai_shop_rule_selections`（卖家选择接口留到第二阶段）；在售商品说明随商品下架自动不可检索。百炼 CLI（`bl`）的登录配置由官方脚本写入用户目录 `~/.bailian/config.json`，项目运行仍需通过环境变量/`.env.local` 注入 Key 与 Base URL。
+> 知识库支持两种维护方式：管理员在「AI 知识库」页面（`/admin/ai-knowledge`，`ai-service` 分支）增删改/启停文档与重建索引，或继续通过 SQL 录入/维护：`ai_knowledge_docs` 写入文档后，应用启动或调用 `search_knowledge_base` 时会自动增量分块并生成向量；更新文档内容时请执行 `UPDATE ... , version = version + 1` 触发重建。切换 `AI_EMBEDDING_PROVIDER` / `AI_EMBEDDING_MODEL` 后，索引器检测到分块 `embedding_provider/embedding_model` 不一致会自动全量重建（本地/E2E 默认 `mock`，真实语义检索配置 `bailian` + `text-embedding-v4` + 512 维）。`doc_type` 支持 `PLATFORM_FAQ` / `AFTER_SALES_RULE` / `PRODUCT_DESCRIPTION`；平台售后规则模板标记 `is_template=1`，卖家后台 `/seller/ai-rule` 选择本店优先使用的模板并写入 `ai_shop_rule_selections`；在售商品说明随商品下架自动不可检索。检索采用向量 + 关键词混合打分与本地 Rerank，查询经规则化改写，检索日志写入 `ai_knowledge_retrieval_logs`（V28），评估集位于 `backend/flashmall-app/src/main/resources/ai/retrieval-eval.json`，管理员页面可查看评估与最近 50 条检索日志。百炼 CLI（`bl`）的登录配置由官方脚本写入用户目录 `~/.bailian/config.json`，项目运行仍需通过环境变量/`.env.local` 注入 Key 与 Base URL。
 
 > 首版可观测性实现 `traceId`、OpenTelemetry API/SDK Span 与 Prometheus 指标（`flashmall.ai.*`），暂不接导出器/Langfuse；默认脱敏手机号与地址；模型调用费用由平台承担。

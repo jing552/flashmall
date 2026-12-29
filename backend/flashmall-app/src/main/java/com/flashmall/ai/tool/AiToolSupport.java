@@ -10,6 +10,8 @@ import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
@@ -21,13 +23,15 @@ public class AiToolSupport {
     private final ObjectMapper objectMapper;
     private final AiActionService actionService;
     private final AiTracing tracing;
+    private final MeterRegistry meterRegistry;
 
     public AiToolSupport(AiStore store, ObjectMapper objectMapper, AiActionService actionService,
-                         AiTracing tracing) {
+                         AiTracing tracing, MeterRegistry meterRegistry) {
         this.store = store;
         this.objectMapper = objectMapper;
         this.actionService = actionService;
         this.tracing = tracing;
+        this.meterRegistry = meterRegistry;
     }
 
     public String read(AiTurnContext ctx, String toolName, Supplier<Object> supplier) {
@@ -39,13 +43,20 @@ public class AiToolSupport {
         try {
             Object result = supplier.get();
             String json = objectMapper.writeValueAsString(result);
+            int elapsedMs = elapsedMs(start);
             store.insertToolCall(ctx.conversationId(), null, ctx.userId(), "", toolName, "READ",
-                    "", "SUCCESS", elapsedMs(start), ctx.traceId());
+                    "", "SUCCESS", elapsedMs, ctx.traceId());
+            meterRegistry.counter("flashmall.ai.tool.calls", "tool", toolName, "type", "READ",
+                    "result", "success").increment();
+            meterRegistry.timer("flashmall.ai.tool.latency", "tool", toolName, "type", "READ")
+                    .record(elapsedMs, TimeUnit.MILLISECONDS);
             span.setStatus(StatusCode.OK);
             return json;
         } catch (RuntimeException | JsonProcessingException ex) {
             store.insertToolCall(ctx.conversationId(), null, ctx.userId(), "", toolName, "READ",
                     "", "FAILED", elapsedMs(start), ctx.traceId());
+            meterRegistry.counter("flashmall.ai.tool.calls", "tool", toolName, "type", "READ",
+                    "result", "error").increment();
             AiTracing.error(span, "TOOL_ERROR", ex);
             if (ex instanceof RuntimeException runtime) {
                 throw runtime;
@@ -54,6 +65,18 @@ public class AiToolSupport {
         } finally {
             span.end();
         }
+    }
+
+    public String readCached(AiTurnContext ctx, String toolName, Supplier<Object> supplier) {
+        requireContext(ctx);
+        String cached = ctx.cachedRead(toolName);
+        if (cached != null) {
+            meterRegistry.counter("flashmall.ai.tool.cache", "tool", toolName, "result", "hit").increment();
+            return cached;
+        }
+        String json = read(ctx, toolName, supplier);
+        ctx.cacheRead(toolName, json);
+        return json;
     }
 
     public String write(AiTurnContext ctx, String toolName, Function<String, String> business) {

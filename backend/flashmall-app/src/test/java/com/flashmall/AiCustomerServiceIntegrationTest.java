@@ -33,9 +33,11 @@ import org.testcontainers.containers.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+import com.flashmall.ai.knowledge.AiKnowledgeEvalService;
 import com.flashmall.ai.knowledge.AiKnowledgeSearchService;
 import com.flashmall.ai.knowledge.AiKnowledgeSearchService.KnowledgeHit;
 import com.flashmall.ai.service.AiActionExpiryScheduler;
+import com.flashmall.ai.service.AiCostGuard;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
 import java.util.List;
 
@@ -88,6 +90,12 @@ class AiCustomerServiceIntegrationTest {
     @Autowired
     AiKnowledgeSearchService knowledgeSearchService;
 
+    @Autowired
+    AiKnowledgeEvalService knowledgeEvalService;
+
+    @Autowired
+    AiCostGuard costGuard;
+
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
@@ -130,7 +138,8 @@ class AiCustomerServiceIntegrationTest {
         // 1. Read tool + links + conversation history
         String chat1 = chat(buyerToken, null, "查询我的积分");
         assertThat(chat1).contains("event:session").contains("event:text_delta")
-                .contains("/account/points").contains("event:message_end");
+                .contains("/account/points").contains("event:message_end")
+                .contains("\"elapsedMs\":");
         String conversationNo = extractFirst(chat1, "\"conversationNo\":\"([^\"]+)\"");
         assertThat(conversationNo).startsWith("conv");
 
@@ -227,6 +236,19 @@ class AiCustomerServiceIntegrationTest {
         String otherToken = login(otherUsername, "pass1234");
         call("GET", "/api/ai/actions/" + actionNo, otherToken, null, 404);
         call("POST", "/api/ai/chat", null, Map.of("message", "你好"), 401);
+        // SSE endpoint validation errors still return JSON instead of conflicting with text/event-stream
+        HttpResponse<String> badRequest = http.send(HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/api/ai/chat"))
+                .header("Authorization", "Bearer " + buyerToken)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"message\":\"   \"}"))
+                .build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(badRequest.statusCode()).isEqualTo(400);
+        assertThat(badRequest.headers().firstValue("Content-Type").orElse(""))
+                .startsWith("application/json");
+        assertThat(badRequest.body()).contains("请输入消息内容");
     }
 
     @Test
@@ -441,6 +463,197 @@ class AiCustomerServiceIntegrationTest {
                 "SELECT COUNT(*) FROM ai_tool_calls WHERE tool_name = 'search_knowledge_base' "
                         + "AND status = 'SUCCESS'", Long.class);
         assertThat(toolCallCount).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    void knowledgeHybridRetrievalLogsAndEvalSetWork() {
+        AiKnowledgeEvalService.EvalReport report = knowledgeEvalService.runEval();
+        assertThat(report.total()).isGreaterThanOrEqualTo(8);
+        assertThat(report.passRate()).isGreaterThanOrEqualTo(0.75);
+        assertThat(report.cases()).anySatisfy(item -> assertThat(item.hitTitles()).isNotEmpty());
+
+        Long logCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_knowledge_retrieval_logs", Long.class);
+        assertThat(logCount).isGreaterThanOrEqualTo((long) report.total());
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT rewritten_query, hits_json FROM ai_knowledge_retrieval_logs "
+                        + "WHERE query_text = ? ORDER BY id DESC LIMIT 1", "积分怎么获得");
+        assertThat(String.valueOf(row.get("rewritten_query"))).contains("积分");
+        assertThat(String.valueOf(row.get("hits_json")))
+                .contains("vectorScore").contains("keywordScore");
+    }
+
+    @Test
+    void aiAdminStatsAndDailyTokenBudgetWork() throws Exception {
+        String adminToken = login("admin", "admin123");
+        JsonNode stats = data(call("GET", "/api/admin/ai/stats?days=7", adminToken, null, 200));
+        assertThat(stats.get("today").get("modelCalls").asLong()).isGreaterThanOrEqualTo(0);
+        assertThat(stats.get("today").has("totalTokens")).isTrue();
+        assertThat(stats.get("today").has("toolCalls")).isTrue();
+        assertThat(stats.get("daily").size()).isEqualTo(7);
+        assertThat(stats.get("topTools").isArray()).isTrue();
+        String sellerToken = login("seller", "seller123");
+        call("GET", "/api/admin/ai/stats", sellerToken, null, 403);
+        call("GET", "/api/admin/ai/stats", null, null, 401);
+
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String username = "ai_cost_" + suffix;
+        String buyerToken = registerBuyer(username);
+        Long buyerId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE username = ?", Long.class, username);
+        assertThat(buyerId).isNotNull();
+        costGuard.recordTokens(buyerId, (int) costGuard.dailyTokenLimit());
+        assertThat(costGuard.usedTokens(buyerId)).isGreaterThanOrEqualTo(costGuard.dailyTokenLimit());
+        HttpResponse<String> limited = http.send(HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/api/ai/chat"))
+                .header("Authorization", "Bearer " + buyerToken)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"message\":\"你好\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(limited.statusCode()).isEqualTo(429);
+        assertThat(limited.headers().firstValue("Content-Type").orElse(""))
+                .startsWith("application/json");
+        assertThat(limited.body()).contains("今日 AI 服务额度已用完");
+    }
+
+    @Test
+    void knowledgeAdminManagementSellerRuleAndEvalWork() throws Exception {
+        String adminToken = login("admin", "admin123");
+        JsonNode page = data(call("GET", "/api/admin/ai/knowledge/docs?page=1&size=50",
+                adminToken, null, 200));
+        assertThat(page.get("total").asLong()).isGreaterThanOrEqualTo(4);
+
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        JsonNode created = data(call("POST", "/api/admin/ai/knowledge/docs", adminToken, Map.of(
+                "docType", "PLATFORM_FAQ",
+                "title", "AI管理测试FAQ-" + suffix,
+                "content", "问：测试优惠码怎么使用？\n答：在结算页输入测试优惠码即可抵扣。"), 200));
+        long docId = created.get("id").asLong();
+        assertThat(created.get("status").asText()).isEqualTo("ENABLED");
+        assertThat(created.get("indexedVersion").asInt()).isEqualTo(1);
+        assertThat(knowledgeSearchService.search("测试优惠码怎么使用", "PLATFORM_FAQ", null, null))
+                .extracting(KnowledgeHit::docId).contains(docId);
+
+        JsonNode updated = data(call("PUT", "/api/admin/ai/knowledge/docs/" + docId, adminToken, Map.of(
+                "docType", "PLATFORM_FAQ",
+                "title", "AI管理测试FAQ更新-" + suffix,
+                "content", "问：测试积分兑换怎么使用？\n答：打开我的积分页面即可兑换。"), 200));
+        assertThat(updated.get("version").asInt()).isEqualTo(2);
+        assertThat(updated.get("title").asText()).contains("更新");
+
+        call("PATCH", "/api/admin/ai/knowledge/docs/" + docId + "/status", adminToken,
+                Map.of("status", "DISABLED"), 200);
+        assertThat(knowledgeSearchService.search("测试积分兑换怎么使用", "PLATFORM_FAQ", null, null))
+                .extracting(KnowledgeHit::docId).doesNotContain(docId);
+        call("PATCH", "/api/admin/ai/knowledge/docs/" + docId + "/status", adminToken,
+                Map.of("status", "ENABLED"), 200);
+
+        JsonNode reindex = data(call("POST", "/api/admin/ai/knowledge/reindex", adminToken, Map.of(), 200));
+        assertThat(reindex.get("indexed").asInt()).isGreaterThanOrEqualTo(1);
+        JsonNode logs = data(call("GET", "/api/admin/ai/knowledge/logs?limit=5", adminToken, null, 200));
+        assertThat(logs.isArray()).isTrue();
+        assertThat(logs.size()).isGreaterThan(0);
+        JsonNode eval = data(call("GET", "/api/admin/ai/knowledge/eval", adminToken, null, 200));
+        assertThat(eval.get("total").asInt()).isGreaterThanOrEqualTo(8);
+        assertThat(eval.get("passRate").asDouble()).isGreaterThanOrEqualTo(0.75);
+
+        String sellerToken = login("seller", "seller123");
+        JsonNode rule = data(call("GET", "/api/seller/ai/knowledge/rule", sellerToken, null, 200));
+        assertThat(rule.get("templates").size()).isGreaterThanOrEqualTo(2);
+        long ruleDocId = rule.get("templates").get(0).get("id").asLong();
+        JsonNode selected = data(call("PUT", "/api/seller/ai/knowledge/rule", sellerToken,
+                Map.of("ruleDocId", ruleDocId), 200));
+        assertThat(selected.get("selectedRuleDocId").asLong()).isEqualTo(ruleDocId);
+        JsonNode cleared = data(call("PUT", "/api/seller/ai/knowledge/rule", sellerToken,
+                Map.of(), 200));
+        assertThat(cleared.hasNonNull("selectedRuleDocId")).isFalse();
+        call("GET", "/api/seller/ai/knowledge/rule", adminToken, null, 403);
+        call("GET", "/api/admin/ai/knowledge/docs", sellerToken, null, 403);
+
+        call("DELETE", "/api/admin/ai/knowledge/docs/" + docId, adminToken, null, 200);
+        call("GET", "/api/admin/ai/knowledge/docs/" + docId, adminToken, null, 404);
+    }
+
+    @Test
+    void aiRecommendProfileCancelAndConfirmReceiptWork() throws Exception {
+        String adminToken = login("admin", "admin123");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String categoryName = "AI偏好分类-" + suffix;
+        long categoryId = data(call("POST", "/api/admin/categories", adminToken,
+                Map.of("name", categoryName, "sortOrder", 1), 200)).get("id").asLong();
+        long productId = data(call("POST", "/api/admin/products", adminToken, Map.of(
+                "categoryId", categoryId,
+                "name", "华为AI测试手机-" + suffix,
+                "description", "用于AI偏好推荐与新写工具测试",
+                "imageUrl", "/demo-products/keyboard.jpg",
+                "price", 99,
+                "stock", 10), 200)).get("id").asLong();
+        call("PATCH", "/api/admin/products/" + productId + "/status", adminToken,
+                Map.of("status", "ON_SALE"), 200);
+        String buyer = registerBuyer("ai_tools_" + suffix);
+        call("PUT", "/api/ai/profile", buyer, Map.of(
+                "preferredCategories", List.of(categoryName),
+                "preferredBrands", List.of("华为"),
+                "budgetMin", 50, "budgetMax", 200,
+                "communicationStyle", "CONCISE"), 200);
+        long addressId = data(call("POST", "/api/user/addresses", buyer, Map.of(
+                "receiverName", "工具测试收货人", "receiverPhone", "13800138000",
+                "receiverAddress", "上海市浦东新区工具测试路 1 号", "tag", "家", "isDefault", true), 200))
+                .get("id").asLong();
+
+        String recommend = chat(buyer, null, "按偏好推荐商品");
+        assertThat(recommend).contains("正在按偏好推荐商品")
+                .contains("/products/" + productId)
+                .contains("event:message_end");
+        assertThat(streamText(recommend)).contains("已按你的偏好为你推荐商品");
+        Long recommendToolCalls = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_tool_calls WHERE tool_name = 'recommend_products' "
+                        + "AND status = 'SUCCESS'", Long.class);
+        assertThat(recommendToolCalls).isGreaterThanOrEqualTo(1);
+
+        String orderChat = chat(buyer, null, "用地址" + addressId + "下单商品" + productId);
+        String orderActionNo = extractFirst(orderChat, "\"actionNo\":\"(ACT[^\"]+)\"");
+        confirm(buyer, orderActionNo, true);
+        JsonNode latestOrder = waitForLatestOrder(buyer);
+        long orderId = latestOrder.get("id").asLong();
+        assertThat(latestOrder.get("status").asText()).isEqualTo("PENDING_PAYMENT");
+
+        String cancelChat = chat(buyer, null, "取消订单" + orderId);
+        assertThat(cancelChat).contains("event:action_required").contains("CANCEL_ORDER")
+                .contains("确认取消订单");
+        String cancelActionNo = extractFirst(cancelChat, "\"actionNo\":\"(ACT[^\"]+)\"");
+        JsonNode cancelAction = data(call("GET", "/api/ai/actions/" + cancelActionNo, buyer, null, 200));
+        assertThat(cancelAction.get("status").asText()).isEqualTo("PENDING");
+        String cancelConfirmed = confirm(buyer, cancelActionNo, true);
+        assertThat(cancelConfirmed).contains("EXECUTED");
+        assertThat(streamText(cancelConfirmed)).contains("已取消");
+        JsonNode cancelledOrder = data(call("GET", "/api/orders/" + orderId, buyer, null, 200));
+        assertThat(cancelledOrder.get("status").asText()).isEqualTo("CANCELLED");
+
+        String secondOrderChat = chat(buyer, null, "用地址" + addressId + "下单商品" + productId);
+        String secondActionNo = extractFirst(secondOrderChat, "\"actionNo\":\"(ACT[^\"]+)\"");
+        confirm(buyer, secondActionNo, true);
+        JsonNode secondOrder = waitForLatestOrder(buyer);
+        long secondOrderId = secondOrder.get("id").asLong();
+        long subOrderId = data(call("GET", "/api/orders/" + secondOrderId, buyer, null, 200))
+                .get("subOrders").get(0).get("id").asLong();
+        jdbcTemplate.update("UPDATE order_sub_orders SET status = 'SHIPPED', shipped_at = NOW() WHERE id = ?",
+                subOrderId);
+        jdbcTemplate.update("UPDATE orders SET status = 'SHIPPED', shipped_at = NOW() WHERE id = ?",
+                secondOrderId);
+
+        String receiptChat = chat(buyer, null, "确认收货 订单" + secondOrderId + " 发货单" + subOrderId);
+        assertThat(receiptChat).contains("event:action_required").contains("CONFIRM_RECEIPT")
+                .contains("确认收货");
+        String receiptActionNo = extractFirst(receiptChat, "\"actionNo\":\"(ACT[^\"]+)\"");
+        String receiptConfirmed = confirm(buyer, receiptActionNo, true);
+        assertThat(receiptConfirmed).contains("EXECUTED");
+        assertThat(streamText(receiptConfirmed)).contains("已确认收货");
+        JsonNode receivedOrder = data(call("GET", "/api/orders/" + secondOrderId, buyer, null, 200));
+        assertThat(receivedOrder.get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(receivedOrder.get("subOrders").get(0).get("status").asText()).isEqualTo("COMPLETED");
     }
 
     @Test

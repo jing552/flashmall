@@ -31,6 +31,7 @@ export interface AiDisplayMessage {
   links?: AiLink[]
   streaming?: boolean
   error?: boolean
+  elapsedMs?: number
   createdAt?: string
 }
 
@@ -71,6 +72,7 @@ export const useAiStore = defineStore('ai', () => {
   const errorMessage = ref('')
 
   let controller: AbortController | null = null
+  let streamStartedAt = 0
 
   const busy = computed(
     () => streaming.value || confirmingActionNo.value !== null || messagesLoading.value,
@@ -192,6 +194,7 @@ export const useAiStore = defineStore('ai', () => {
       type: 'TEXT',
       content: message.content,
       links: message.metadata?.links ?? [],
+      elapsedMs: message.metadata?.elapsedMs,
       createdAt: message.createdAt,
     }
   }
@@ -285,7 +288,12 @@ export const useAiStore = defineStore('ai', () => {
     if (target) target.content += delta
   }
 
-  function finishStreamingMessage(key: string | null, links?: AiLink[], messageId?: number): void {
+  function finishStreamingMessage(
+    key: string | null,
+    links?: AiLink[],
+    messageId?: number,
+    elapsedMs?: number,
+  ): void {
     if (!key) return
     const index = messages.value.findIndex((item) => item.key === key)
     if (index === -1) return
@@ -297,12 +305,15 @@ export const useAiStore = defineStore('ai', () => {
     if (messageId && messageId > 0) {
       target.serverId = messageId
     }
+    if (elapsedMs !== undefined && elapsedMs >= 0) {
+      target.elapsedMs = elapsedMs
+    }
     if (!target.content && target.type === 'TEXT') {
       messages.value.splice(index, 1)
     }
   }
 
-  async function sendMessage(rawText: string): Promise<void> {
+  async function streamAssistant(rawText: string, appendUserBubble: boolean): Promise<void> {
     const text = rawText.trim()
     if (!text || busy.value) return
     if (!configLoaded.value) await loadConfig()
@@ -312,14 +323,18 @@ export const useAiStore = defineStore('ai', () => {
     }
     errorMessage.value = ''
     toolStatus.value = ''
-    messages.value.push({
-      key: nextKey('user'),
-      role: 'USER',
-      type: 'TEXT',
-      content: text,
-    })
+    if (appendUserBubble) {
+      messages.value.push({
+        key: nextKey('user'),
+        role: 'USER',
+        type: 'TEXT',
+        content: text,
+      })
+    }
 
     const isNewConversation = activeConversationNo.value === null
+    const startedAt = Date.now()
+    streamStartedAt = startedAt
     const streamKeyRef: { value: string | null } = { value: null }
     const createAssistantBubble = (): string => {
       const key = nextKey('assistant')
@@ -355,7 +370,7 @@ export const useAiStore = defineStore('ai', () => {
             toolStatus.value = data?.label || '正在处理'
           } else if (event === 'action_required') {
             toolStatus.value = ''
-            finishStreamingMessage(streamKeyRef.value)
+            finishStreamingMessage(streamKeyRef.value, undefined, undefined, Date.now() - startedAt)
             streamKeyRef.value = null
             const data = payload as AiActionRequiredPayload
             if (data?.action) {
@@ -381,24 +396,22 @@ export const useAiStore = defineStore('ai', () => {
             toolStatus.value = ''
             const data = payload as AiFallbackPayload
             const fallbackText = data?.message || GENERIC_ERROR
-            if (streamKeyRef.value) {
-              const target = messages.value.find((item) => item.key === streamKeyRef.value)
-              if (target) {
-                target.content = fallbackText
-                target.error = true
-              }
-            } else {
-              streamKeyRef.value = createAssistantBubble()
-              const target = messages.value.find((item) => item.key === streamKeyRef.value)
-              if (target) {
-                target.content = fallbackText
-                target.error = true
-              }
+            if (!streamKeyRef.value) streamKeyRef.value = createAssistantBubble()
+            const target = messages.value.find((item) => item.key === streamKeyRef.value)
+            if (target) {
+              target.content = fallbackText
+              target.error = true
+              target.elapsedMs = Date.now() - startedAt
             }
           } else if (event === 'message_end') {
             toolStatus.value = ''
             const data = payload as AiMessageEndPayload
-            finishStreamingMessage(streamKeyRef.value, data?.links ?? [], data?.messageId)
+            finishStreamingMessage(
+              streamKeyRef.value,
+              data?.links ?? [],
+              data?.messageId,
+              data?.elapsedMs ?? Date.now() - startedAt,
+            )
             streamKeyRef.value = null
           }
         },
@@ -415,10 +428,33 @@ export const useAiStore = defineStore('ai', () => {
       streaming.value = false
       toolStatus.value = ''
       controller = null
+      streamStartedAt = 0
       if (isNewConversation && activeConversationNo.value) {
         void refreshConversationsSilently()
       }
     }
+  }
+
+  async function sendMessage(rawText: string): Promise<void> {
+    const text = rawText.trim()
+    if (!text || busy.value) return
+    await streamAssistant(text, true)
+  }
+
+  async function regenerateLast(): Promise<void> {
+    if (busy.value) return
+    let lastUserIndex = -1
+    for (let i = messages.value.length - 1; i >= 0; i--) {
+      if (messages.value[i].role === 'USER') {
+        lastUserIndex = i
+        break
+      }
+    }
+    if (lastUserIndex < 0) return
+    const text = messages.value[lastUserIndex].content.trim()
+    if (!text) return
+    messages.value.splice(lastUserIndex + 1)
+    await streamAssistant(text, false)
   }
 
   async function confirmAction(actionNo: string, approved: boolean): Promise<void> {
@@ -427,6 +463,8 @@ export const useAiStore = defineStore('ai', () => {
     toolStatus.value = ''
     confirmingActionNo.value = actionNo
     controller = new AbortController()
+    const startedAt = Date.now()
+    streamStartedAt = startedAt
 
     const streamKeyRef: { value: string | null } = { value: null }
     const createAssistantBubble = (): string => {
@@ -464,7 +502,7 @@ export const useAiStore = defineStore('ai', () => {
             toolStatus.value = data?.label || '正在处理'
           } else if (event === 'action_required') {
             toolStatus.value = ''
-            finishStreamingMessage(streamKeyRef.value)
+            finishStreamingMessage(streamKeyRef.value, undefined, undefined, Date.now() - startedAt)
             streamKeyRef.value = null
             const data = payload as AiActionRequiredPayload
             if (data?.action) applyActionResult(data.action)
@@ -477,11 +515,17 @@ export const useAiStore = defineStore('ai', () => {
             if (target) {
               target.content = fallbackText
               target.error = true
+              target.elapsedMs = Date.now() - startedAt
             }
           } else if (event === 'message_end') {
             toolStatus.value = ''
             const data = payload as AiMessageEndPayload
-            finishStreamingMessage(streamKeyRef.value, data?.links ?? [], data?.messageId)
+            finishStreamingMessage(
+              streamKeyRef.value,
+              data?.links ?? [],
+              data?.messageId,
+              data?.elapsedMs ?? Date.now() - startedAt,
+            )
             streamKeyRef.value = null
           }
         },
@@ -503,8 +547,26 @@ export const useAiStore = defineStore('ai', () => {
       confirmingActionNo.value = null
       toolStatus.value = ''
       controller = null
+      streamStartedAt = 0
       void refreshConversationsSilently()
     }
+  }
+
+  function stopStreaming(): void {
+    if (!controller || !streaming.value) return
+    controller.abort()
+    controller = null
+    streaming.value = false
+    toolStatus.value = ''
+    const elapsedMs = streamStartedAt > 0 ? Date.now() - streamStartedAt : undefined
+    for (let i = messages.value.length - 1; i >= 0; i--) {
+      const message = messages.value[i]
+      if (!message.streaming) continue
+      message.streaming = false
+      if (elapsedMs !== undefined) message.elapsedMs = elapsedMs
+      if (!message.content) messages.value.splice(i, 1)
+    }
+    streamStartedAt = 0
   }
 
   function reset(): void {
@@ -526,6 +588,7 @@ export const useAiStore = defineStore('ai', () => {
     toolStatus.value = ''
     confirmingActionNo.value = null
     errorMessage.value = ''
+    streamStartedAt = 0
   }
 
   return {
@@ -557,7 +620,9 @@ export const useAiStore = defineStore('ai', () => {
     renameConversation,
     deleteConversation,
     sendMessage,
+    regenerateLast,
     confirmAction,
+    stopStreaming,
     reset,
   }
 })

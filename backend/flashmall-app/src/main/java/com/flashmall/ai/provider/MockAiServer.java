@@ -34,6 +34,8 @@ public class MockAiServer {
     private static final Pattern SKU_ID = Pattern.compile("规格\\s*(\\d+)");
     private static final Pattern QUANTITY = Pattern.compile("数量\\s*(\\d+)");
     private static final Pattern COUPON_ID = Pattern.compile("优惠券\\s*(\\d+)");
+    private static final Pattern ORDER_ID = Pattern.compile("订单\\s*(\\d+)");
+    private static final Pattern SUB_ORDER_ID = Pattern.compile("发货单\\s*(\\d+)");
 
     private final ObjectMapper objectMapper;
     private HttpServer server;
@@ -114,9 +116,19 @@ public class MockAiServer {
                 }
                 writeToolCall(exchange, stream, "search_knowledge_base",
                         objectMapper.writeValueAsString(args));
+            } else if (lastUser.contains("按偏好推荐")) {
+                writeToolCall(exchange, stream, "recommend_products", "{\"limit\":2}");
             } else if (lastUser.contains("我的偏好") || lastUser.contains("用户画像")
                     || lastUser.contains("偏好推荐")) {
                 writeToolCall(exchange, stream, "get_user_profile", "{}");
+            } else if (lastUser.contains("取消订单")) {
+                long orderId = extractLong(ORDER_ID, lastUser, 1L);
+                writeToolCall(exchange, stream, "cancel_order", "{\"orderId\":" + orderId + "}");
+            } else if (lastUser.contains("确认收货")) {
+                long orderId = extractLong(ORDER_ID, lastUser, 1L);
+                long subOrderId = extractLong(SUB_ORDER_ID, lastUser, 1L);
+                writeToolCall(exchange, stream, "confirm_receipt",
+                        "{\"orderId\":" + orderId + ",\"subOrderId\":" + subOrderId + "}");
             } else if (lastUser.contains("批量")) {
                 long productId = extractLong(PRODUCT_ID, lastUser, 1L);
                 writeToolCalls(exchange, stream,
@@ -227,8 +239,17 @@ public class MockAiServer {
         log.info("Mock AI received tool result: {}", toolContent);
         String normalizedToolContent = toolContent.replace("\\\"", "\"");
         if (normalizedToolContent.contains("\"preferredCategories\"")
-                || normalizedToolContent.contains("\"communicationStyle\"")) {
-            return "已读取你的偏好画像，我会按你的偏好为你提供建议。";
+                && !normalizedToolContent.contains("\"recommendReason\"")) {
+            return "已读取**你的偏好画像**，我会按你的偏好为你提供建议。";
+        }
+        if (normalizedToolContent.contains("\"recommendReason\"")) {
+            return "已按你的偏好为你推荐商品，请查看下方商品链接。";
+        }
+        if (toolContent.contains("已取消，库存")) {
+            return "订单已取消，库存与优惠券已释放。";
+        }
+        if (toolContent.contains("已确认收货")) {
+            return "已确认收货，订单状态已更新。";
         }
         if (normalizedToolContent.contains("\"results\"")) {
             if (normalizedToolContent.contains("\"total\":0")) {

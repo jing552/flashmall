@@ -53,6 +53,13 @@ test('登录买家可使用 AI 客服查询、确认写操作并管理历史会�
   await expect(
     page.locator('[data-testid="ai-message"]').filter({ hasText: '已为你查询到相关信息' }),
   ).toBeVisible({ timeout: 15_000 })
+  const pointsAnswer = page
+    .locator('[data-testid="ai-message"]')
+    .filter({ hasText: '已为你查询到相关信息' })
+  await expect(pointsAnswer.locator('.ai-msg-elapsed')).toContainText('用时')
+  await expect(pointsAnswer.getByTestId('ai-copy-btn')).toBeVisible()
+  await expect(pointsAnswer.getByTestId('ai-regenerate-btn')).toBeVisible()
+  await expect(pointsAnswer.locator('.ai-links-label')).toContainText('相关来源')
   const pointsLink = page.getByTestId('ai-link').filter({ hasText: '查看我的积分' })
   await expect(pointsLink).toBeVisible()
   await pointsLink.click()
@@ -76,6 +83,7 @@ test('登录买家可使用 AI 客服查询、确认写操作并管理历史会�
   const firstCard = page.getByTestId('ai-action-card').last()
   await expect(firstCard).toBeVisible({ timeout: 15_000 })
   await expect(firstCard).toContainText('确认加入购物车')
+  await expect(firstCard.getByTestId('ai-action-countdown')).toContainText('剩余')
   await expect(
     page.locator('[data-testid="ai-message"]').filter({ hasText: `把商品${productId}加入购物车` }),
   ).toBeVisible()
@@ -116,6 +124,10 @@ test('登录买家可使用 AI 客服查询、确认写操作并管理历史会�
   await page.getByTestId('ai-rename-save').click()
   await expect(page.locator('.el-message').filter({ hasText: '会话已重命名' })).toBeVisible()
   await expect(page.getByTestId('ai-history-item').first()).toContainText('我的AI客服会话')
+  await page.getByTestId('ai-history-search').fill('不存在的会话')
+  await expect(page.getByTestId('ai-history')).toContainText('没有匹配的历史会话')
+  await page.getByTestId('ai-history-search').fill('我的AI客服会话')
+  await expect(page.getByTestId('ai-history-item')).toHaveCount(1)
 
   await page.getByTestId('ai-history-open').click()
   await expect(page.getByTestId('ai-messages')).toContainText('查询我的积分')
@@ -165,6 +177,10 @@ test('AI 偏好画像保存在服务端且不在个人中心展示修改入口',
   await expect(
     page.locator('[data-testid="ai-message"]').filter({ hasText: '已读取你的偏好画像' }),
   ).toBeVisible({ timeout: 15_000 })
+  await expect(
+    page.locator('.ai-bubble.markdown strong').filter({ hasText: '你的偏好画像' }),
+  ).toBeVisible()
+  await expect(page.getByTestId('ai-copy-btn').first()).toBeVisible()
   const saved = await api<{ configured: boolean; preferredBrands: string[] }>(
     'GET',
     '/api/ai/profile',

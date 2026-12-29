@@ -15,6 +15,9 @@ import com.flashmall.coupon.vo.CheckoutCouponPreviewView;
 import com.flashmall.coupon.vo.CheckoutCouponView;
 import com.flashmall.coupon.vo.CheckoutShopCouponGroupView;
 import com.flashmall.coupon.vo.CouponView;
+import com.flashmall.order.service.OrderQueryService;
+import com.flashmall.order.vo.OrderSubOrderView;
+import com.flashmall.order.vo.OrderView;
 import com.flashmall.points.service.PointsService;
 import com.flashmall.product.service.ProductService;
 import com.flashmall.product.vo.ProductSkuView;
@@ -40,15 +43,17 @@ public class AiActionPreviewService {
     private final CouponService couponService;
     private final AddressService addressService;
     private final PointsService pointsService;
+    private final OrderQueryService orderQueryService;
 
     public AiActionPreviewService(ProductService productService, CartService cartService,
                                   CouponService couponService, AddressService addressService,
-                                  PointsService pointsService) {
+                                  PointsService pointsService, OrderQueryService orderQueryService) {
         this.productService = productService;
         this.cartService = cartService;
         this.couponService = couponService;
         this.addressService = addressService;
         this.pointsService = pointsService;
+        this.orderQueryService = orderQueryService;
     }
 
     public AiActionCard buildCard(Long userId, List<ToolUseBlock> toolCalls) {
@@ -82,6 +87,8 @@ public class AiActionPreviewService {
                 case "set_favorite" -> previewSetFavorite(userId, input);
                 case "checkin_points" -> previewCheckin(userId);
                 case "create_order" -> previewCreateOrder(userId, input);
+                case "cancel_order" -> previewCancelOrder(userId, input);
+                case "confirm_receipt" -> previewConfirmReceipt(userId, input);
                 default -> new AiActionCard(toolName, "确认操作",
                         "请确认是否执行 " + toolName, List.of(), null);
             };
@@ -262,6 +269,50 @@ public class AiActionPreviewService {
         return new AiActionCard("CREATE_ORDER", "确认提交订单",
                 "将生成待支付订单，实付 ¥" + preview.payableAmount().setScale(2, RoundingMode.HALF_UP),
                 fields, null);
+    }
+
+    private AiActionCard previewCancelOrder(Long userId, Map<String, Object> input) {
+        Long orderId = AiInputs.longValue(input, "orderId");
+        if (orderId == null) {
+            throw new BusinessException(com.flashmall.common.exception.ErrorCode.BAD_REQUEST, "请提供订单ID");
+        }
+        OrderView order = orderQueryService.getOwnedView(userId, orderId);
+        if (!"PENDING_PAYMENT".equals(order.status()) && !"CANCELLED".equals(order.status())) {
+            throw new BusinessException(com.flashmall.common.exception.ErrorCode.CONFLICT, "仅待支付订单可取消");
+        }
+        List<AiActionField> fields = new ArrayList<>();
+        fields.add(new AiActionField("订单号", order.orderNo()));
+        fields.add(new AiActionField("订单状态", order.status()));
+        fields.add(new AiActionField("订单金额", "¥" + order.totalAmount().setScale(2, RoundingMode.HALF_UP)));
+        fields.add(new AiActionField("提示", "取消后将按规则释放库存与优惠券"));
+        return new AiActionCard("CANCEL_ORDER", "确认取消订单",
+                "将取消订单 " + order.orderNo(), fields, null);
+    }
+
+    private AiActionCard previewConfirmReceipt(Long userId, Map<String, Object> input) {
+        Long orderId = AiInputs.longValue(input, "orderId");
+        Long subOrderId = AiInputs.longValue(input, "subOrderId");
+        if (orderId == null || subOrderId == null) {
+            throw new BusinessException(com.flashmall.common.exception.ErrorCode.BAD_REQUEST,
+                    "请提供订单ID与发货单ID");
+        }
+        OrderView order = orderQueryService.getOwnedView(userId, orderId);
+        OrderSubOrderView subOrder = order.subOrders().stream()
+                .filter(item -> subOrderId.equals(item.id()))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(
+                        com.flashmall.common.exception.ErrorCode.NOT_FOUND, "发货单不存在"));
+        if (!"SHIPPED".equals(subOrder.status()) && !"COMPLETED".equals(subOrder.status())) {
+            throw new BusinessException(com.flashmall.common.exception.ErrorCode.CONFLICT, "仅已发货商品可确认收货");
+        }
+        List<AiActionField> fields = new ArrayList<>();
+        fields.add(new AiActionField("订单号", order.orderNo()));
+        fields.add(new AiActionField("店铺", subOrder.shopName()));
+        fields.add(new AiActionField("发货单号", subOrder.subOrderNo()));
+        fields.add(new AiActionField("当前状态", subOrder.status()));
+        fields.add(new AiActionField("物流", subOrder.logisticsCompany() + " " + subOrder.logisticsNo()));
+        return new AiActionCard("CONFIRM_RECEIPT", "确认收货",
+                "将确认店铺「" + subOrder.shopName() + "」的商品已收货", fields, null);
     }
 
     private CartItemView findCartItem(Long userId, Long skuId) {

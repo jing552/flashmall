@@ -23,7 +23,8 @@ public record AiProperties(
         Double compactTargetRatio,
         Integer compactMinTurns,
         Integer keepRecentTurns,
-        Integer summaryMaxTokens) {
+        Integer summaryMaxTokens,
+        Duration streamIdleTimeout) {
 
     public AiProperties {
         if (enabled == null) {
@@ -82,6 +83,9 @@ public record AiProperties(
         }
         if (summaryMaxTokens == null || summaryMaxTokens <= 0) {
             summaryMaxTokens = 300;
+        }
+        if (streamIdleTimeout == null || streamIdleTimeout.isNegative() || streamIdleTimeout.isZero()) {
+            streamIdleTimeout = Duration.ofSeconds(45);
         }
     }
 }

@@ -20,7 +20,9 @@ import com.flashmall.coupon.vo.UserCouponView;
 import com.flashmall.favorite.service.FavoriteService;
 import com.flashmall.order.dto.CreateOrderRequest;
 import com.flashmall.order.dto.OrderItemRequest;
+import com.flashmall.order.service.OrderCancellationService;
 import com.flashmall.order.service.OrderQueryService;
+import com.flashmall.order.service.OrderService;
 import com.flashmall.order.service.OrderSubmissionService;
 import com.flashmall.order.vo.CreateOrderResponse;
 import com.flashmall.order.vo.OrderItemView;
@@ -58,13 +60,16 @@ public class AiTools {
     private final OrderQueryService orderQueryService;
     private final OrderReturnService orderReturnService;
     private final OrderSubmissionService orderSubmissionService;
+    private final OrderCancellationService orderCancellationService;
+    private final OrderService orderService;
     private final AiToolSupport support;
 
     public AiTools(ProductService productService, CategoryService categoryService, CartService cartService,
                    CouponService couponService, FavoriteService favoriteService, PointsService pointsService,
                    PointsMallService pointsMallService, AddressService addressService,
                    OrderQueryService orderQueryService, OrderReturnService orderReturnService,
-                   OrderSubmissionService orderSubmissionService, AiToolSupport support) {
+                   OrderSubmissionService orderSubmissionService, OrderCancellationService orderCancellationService,
+                   OrderService orderService, AiToolSupport support) {
         this.productService = productService;
         this.categoryService = categoryService;
         this.cartService = cartService;
@@ -76,6 +81,8 @@ public class AiTools {
         this.orderQueryService = orderQueryService;
         this.orderReturnService = orderReturnService;
         this.orderSubmissionService = orderSubmissionService;
+        this.orderCancellationService = orderCancellationService;
+        this.orderService = orderService;
         this.support = support;
     }
 
@@ -83,7 +90,7 @@ public class AiTools {
 
     @Tool(name = "list_categories", description = "查询商城商品分类列表。只读操作。", readOnly = true, concurrencySafe = true)
     public String listCategories(AiTurnContext ctx) {
-        return support.read(ctx, "list_categories", () -> categoryService.list().stream()
+        return support.readCached(ctx, "list_categories", () -> categoryService.list().stream()
                 .map(c -> mapOf("categoryId", c.id(), "name", c.name()))
                 .toList());
     }
@@ -296,6 +303,7 @@ public class AiTools {
                     "refundedQuantity", item.refundedQuantity(),
                     "returnableQuantity", item.returnableQuantity())).toList();
             List<Map<String, Object>> subOrders = order.subOrders().stream().map(sub -> mapOf(
+                    "subOrderId", sub.id(),
                     "subOrderNo", sub.subOrderNo(),
                     "shopName", sub.shopName(),
                     "status", sub.status(),
@@ -600,6 +608,37 @@ public class AiTools {
             turnContext.addLink("查看我的订单", "/orders");
             return "订单已创建，订单号 " + response.orderNo()
                     + "，当前状态为待支付。请前往订单页手动完成支付，AI 不会自动支付。";
+        });
+    }
+
+    @Tool(name = "cancel_order", description = "取消当前用户的待支付订单（已取消订单重复执行保持幂等）。写操作，必须经过用户确认后才会执行。orderId 来自 list_my_orders / get_order_detail。",
+            readOnly = false, concurrencySafe = true)
+    public String cancelOrder(
+            @ToolParam(name = "orderId", description = "订单ID") Long orderId,
+            AiTurnContext turnContext) {
+        return support.write(turnContext, "cancel_order", actionKey -> {
+            if (orderId == null) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "请提供订单ID");
+            }
+            OrderView order = orderCancellationService.cancelByUser(turnContext.userId(), orderId);
+            turnContext.addLink("查看订单 " + order.orderNo(), "/orders/" + order.id());
+            return "订单 " + order.orderNo() + " 已取消，库存与优惠券已按规则释放。";
+        });
+    }
+
+    @Tool(name = "confirm_receipt", description = "确认当前用户某一笔订单中某个店铺发货单已收货（仅已发货子单可确认）。写操作，必须经过用户确认后才会执行。orderId 与 subOrderId 来自 get_order_detail 的 subOrders[].subOrderId。",
+            readOnly = false, concurrencySafe = true)
+    public String confirmReceipt(
+            @ToolParam(name = "orderId", description = "订单ID") Long orderId,
+            @ToolParam(name = "subOrderId", description = "店铺发货单ID") Long subOrderId,
+            AiTurnContext turnContext) {
+        return support.write(turnContext, "confirm_receipt", actionKey -> {
+            if (orderId == null || subOrderId == null) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "请提供订单ID与发货单ID");
+            }
+            OrderView order = orderService.confirmSubOrder(turnContext.userId(), orderId, subOrderId);
+            turnContext.addLink("查看订单 " + order.orderNo(), "/orders/" + order.id());
+            return "已确认收货，订单当前状态：" + order.status() + "。";
         });
     }
 

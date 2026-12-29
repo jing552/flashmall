@@ -859,7 +859,7 @@ export interface AiMessage {
   role: 'USER' | 'ASSISTANT' | string
   messageType: 'TEXT' | 'ACTION_CARD' | string
   content: string
-  metadata?: { links?: AiLink[]; actionNo?: string } | null
+  metadata?: { links?: AiLink[]; actionNo?: string; elapsedMs?: number } | null
   action?: AiActionView | null
   createdAt: string
 }
@@ -867,5 +867,123 @@ export interface AiMessage {
 export interface AiLink {
   title: string
   url: string
+}
+
+export interface AiKnowledgeDoc {
+  id: number
+  docType: string
+  ownerType: string
+  shopId?: number | null
+  productId?: number | null
+  title: string
+  content: string
+  sourceUrl: string
+  template: boolean
+  status: string
+  version: number
+  indexedVersion: number
+  chunkCount: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface AiKnowledgeDocPayload {
+  docType: string
+  ownerType?: string
+  shopId?: number | null
+  productId?: number | null
+  title: string
+  content: string
+  sourceUrl?: string
+  isTemplate?: boolean
+  status?: string
+}
+
+export interface AiKnowledgeRetrievalLog {
+  id: number
+  queryText: string
+  rewrittenQuery?: string | null
+  docType?: string | null
+  hitCount: number
+  topScore?: number | null
+  latencyMs: number
+  embeddingProvider?: string | null
+  embeddingModel?: string | null
+  hitsJson?: string | null
+  createdAt?: string
+}
+
+export interface AiKnowledgeEvalCaseResult {
+  query: string
+  docType?: string | null
+  expectedTitleContains?: string | null
+  hitTitles: string[]
+  passed: boolean
+  latencyMs: number
+  error?: string | null
+}
+
+export interface AiKnowledgeEvalReport {
+  total: number
+  passed: number
+  passRate: number
+  cases: AiKnowledgeEvalCaseResult[]
+}
+
+export interface AiSellerRuleTemplate {
+  id: number
+  title: string
+}
+
+export interface AiSellerRuleView {
+  shopId: number
+  shopName: string
+  selectedRuleDocId?: number | null
+  templates: AiSellerRuleTemplate[]
+}
+
+export interface AiAdminStatsToday {
+  conversations: number
+  userMessages: number
+  assistantMessages: number
+  modelCalls: number
+  modelSuccess: number
+  modelFailed: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  avgLatencyMs: number
+  toolCalls: number
+  toolErrors: number
+  avgToolDurationMs: number
+  pendingActions: number
+  executedActions: number
+  rejectedActions: number
+  expiredActions: number
+  failedActions: number
+  retrievalLogs: number
+  avgRetrievalLatencyMs: number
+}
+
+export interface AiAdminStatsDaily {
+  date: string
+  calls: number
+  tokens: number
+  success: number
+  failed: number
+  avgLatencyMs: number
+}
+
+export interface AiAdminStatsTool {
+  tool: string
+  calls: number
+  errors: number
+  avgDurationMs: number
+}
+
+export interface AiAdminStats {
+  today: AiAdminStatsToday
+  daily: AiAdminStatsDaily[]
+  topTools: AiAdminStatsTool[]
 }
 

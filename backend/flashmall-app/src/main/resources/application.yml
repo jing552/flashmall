@@ -158,6 +158,8 @@ flashmall:
     compact-min-turns: ${AI_COMPACT_MIN_TURNS:10}
     keep-recent-turns: ${AI_KEEP_RECENT_TURNS:4}
     summary-max-tokens: ${AI_SUMMARY_MAX_TOKENS:300}
+    stream-idle-timeout: ${AI_STREAM_IDLE_TIMEOUT:45s}
+    daily-token-limit: ${AI_DAILY_TOKEN_LIMIT:300000}
     knowledge:
       enabled: ${AI_KNOWLEDGE_ENABLED:true}
       embedding-provider: ${AI_EMBEDDING_PROVIDER:mock}

@@ -7,8 +7,11 @@ import jakarta.validation.ConstraintViolationException;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -22,10 +25,15 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler({AsyncRequestNotUsableException.class, AsyncRequestTimeoutException.class})
+    public ResponseEntity<Void> handleAsyncUnavailable(Exception ex) {
+        log.debug("Async request ended before response completed: {}", ex.getMessage());
+        return null;
+    }
+
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException ex) {
-        return ResponseEntity.status(ex.getHttpStatus())
-                .body(ApiResponse.error(ex.getCode(), ex.getMessage()));
+        return json(ex.getHttpStatus(), ApiResponse.error(ex.getCode(), ex.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -72,13 +80,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUnexpectedException(Exception ex) {
         log.error("Unhandled exception", ex);
         ErrorCode errorCode = ErrorCode.INTERNAL_ERROR;
-        return ResponseEntity.status(errorCode.getHttpStatus())
-                .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage()));
+        return json(errorCode.getHttpStatus(), ApiResponse.error(errorCode.getCode(), errorCode.getMessage()));
     }
 
     private ResponseEntity<ApiResponse<Void>> badRequest(String message) {
         ErrorCode errorCode = ErrorCode.BAD_REQUEST;
-        return ResponseEntity.status(errorCode.getHttpStatus())
-                .body(ApiResponse.error(errorCode.getCode(), message.isBlank() ? errorCode.getMessage() : message));
+        return json(errorCode.getHttpStatus(),
+                ApiResponse.error(errorCode.getCode(), message.isBlank() ? errorCode.getMessage() : message));
+    }
+
+    private static ResponseEntity<ApiResponse<Void>> json(int status, ApiResponse<Void> body) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body);
     }
 }

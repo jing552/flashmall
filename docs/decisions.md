@@ -18,6 +18,28 @@
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
+## 2026-12-29：`ai-service` P2 可观测性与成本控制
+
+- **运行统计**：新增 `AiAdminStatsService` 与 `GET /api/admin/ai/stats?days=7`（仅 ADMIN），返回今日会话/用户提问/助手消息数、模型调用成功/失败/Token（输入/输出/总）/平均耗时、工具调用与失败/平均耗时、确认动作各状态数、知识检索次数/平均耗时、近 N 日调用趋势与今日热门工具 Top 8；数据全部来自既有 `ai_*` 表与 `ai_knowledge_retrieval_logs`，不新增表。管理员 `/admin/ai-knowledge` 页面顶部增加「AI 运行概览」卡片展示今日指标与热门工具并支持刷新。
+- **成本控制**：新增 `AiCostGuard` 基于 Redis 记录每用户每日模型 Token 用量（`flashmall:ai:tokens:day:{userId}:{yyyyMMdd}`，保留 2 天），`AI_DAILY_TOKEN_LIMIT` 默认 `300000`；`/api/ai/chat` 与确认接口在限流后校验配额，超出返回 429「今日 AI 服务额度已用完，请明天再试」；模型调用结束后累加 `total_tokens`；Redis 异常 fail-open 不阻断正常对话。响应仍为统一 JSON，不暴露内部实现。
+- **测试**：`AiCustomerServiceIntegrationTest.aiAdminStatsAndDailyTokenBudgetWork` 覆盖管理员统计接口结构与权限（卖家 403/游客 401）、Token 配额耗尽后 429 JSON 提示。
+
+## 2026-12-29：`ai-service` P1 工具效率、画像推荐与写工具扩展
+
+- **读工具效率**：`AiToolSupport` 增加工具调用计数/耗时指标（`flashmall.ai.tool.calls`、`flashmall.ai.tool.latency`）与单轮读缓存（`readCached`），同一轮内重复调用 `list_categories`、`get_user_profile` 直接复用 JSON 并记录 `flashmall.ai.tool.cache`；不跨轮缓存，避免数据陈旧。
+- **画像推荐**：新增只读工具 `recommend_products(keyword?, limit?)`，自动读取当前用户画像的偏好分类/品牌/预算范围，在售商品按品牌匹配、分类匹配、有货与销量排序返回推荐理由（`recommendReason`），画像为空时退化为销量推荐；系统提示词引导无明确筛选条件时直接调用一次完成推荐。
+- **更多写工具**：新增 `cancel_order(orderId)`（取消本人待支付订单，复用 `OrderCancellationService.cancelByUser`，幂等）与 `confirm_receipt(orderId, subOrderId)`（确认本人某一店铺已发货子单收货，复用 `OrderService.confirmSubOrder`）；均纳入 `WRITE_TOOLS` ASK 确认卡片，新增预览卡片与 `get_order_detail.subOrders[].subOrderId` 字段；写工具由 7 个扩展到 9 个。
+- **测试**：`AiCustomerServiceIntegrationTest.aiRecommendProfileCancelAndConfirmReceiptWork` 覆盖画像推荐（工具调用、推荐理由、商品链接）、取消待支付订单确认执行与状态流转、确认收货确认执行与父/子单完成状态。
+
+## 2026-12-29：`ai-service` P1 RAG 质量与知识库管理二期（V28）
+
+- **分支边界**：优化全部在 `ai-service` 分支进行，`main` 与云端保持已部署 V27；密钥仍只存本地 `.env.local` / 云端 env，不新增外部服务与密钥。
+- **混合检索与 Rerank**：`AiKnowledgeSearchService` 改为向量 + 关键词混合打分（向量权重 0.7、关键词 0.3；向量分 ≥ `minScore` 或关键词分 ≥ 0.35 即可入选），关键词分由查询片段在标题/正文中的覆盖度 + 短语命中构成；Embedding 调用异常时自动降级为关键词检索而不是整体失败；检索后再按标题覆盖度与短语命中做本地 Rerank（不额外调用模型，控制延迟与成本）。新增规则化查询改写 `AiQueryRewriter`（去礼貌前缀/疑问语气词、常见售后/积分/物流同义扩展），不改写原始向量查询以保持语义向量稳定。
+- **检索日志（V28）**：新增 `ai_knowledge_retrieval_logs` 记录原始查询、改写后查询、过滤条件、命中数、最高分、耗时、Embedding Provider/模型与命中摘要 JSON（写入失败只告警不阻断检索）。
+- **评估集**：新增 `backend/flashmall-app/src/main/resources/ai/retrieval-eval.json`（8 条 FAQ/售后规则评估用例）与 `AiKnowledgeEvalService`，统计各用例命中标题、通过率与耗时；本地 mock 混合检索评估 8/8 通过。
+- **知识库管理二期（API + 页面）**：管理员新增 `GET/POST/PUT/DELETE /api/admin/ai/knowledge/docs`、`PATCH /docs/{id}/status`、`POST /reindex`、`GET /logs`、`GET /eval`，前台新增 `/admin/ai-knowledge` 页面（筛选、新建/编辑、启停、删除、重建索引、检索评估与日志弹窗）；卖家新增 `GET/PUT /api/seller/ai/knowledge/rule` 与 `/seller/ai-rule` 页面选择本店优先使用的平台售后规则模板（未选择时使用全部模板）。保留 SQL 维护兼容。
+- **测试**：新增 `AiQueryRewriterTest` 与 `AiCustomerServiceIntegrationTest` 的混合检索/日志/评估、知识库管理 CRUD/重建/日志/评估/卖家规则选择/权限用例；Playwright 新增管理员知识库维护与卖家规则选择 2 个用例。
+
 ## 2026-12-29：AI 用户画像方案 A（`feature/ai-customer-service`，V27）
 
 - **范围与原则**：用户选择先实现方案 A 结构化画像，随后明确画像保存在服务端即可，不在个人中心提供用户修改入口；AI 不自动推断或记录敏感信息；手机号/地址不存明文，只存用户地址 ID，工具返回脱敏展示。

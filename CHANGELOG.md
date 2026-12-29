@@ -38,3 +38,8 @@
 - v-12.29.7 新增 AI 用户画像方案 A（V27）：画像保存在服务端，包含偏好分类、预算区间、品牌/规格、沟通风格、售后偏好与常用地址（仅存地址 ID 且工具返回脱敏）；AI 通过只读工具 `get_user_profile` 在推荐与个性化场景读取
 - v-12.29.8 按用户要求画像仅保存在服务端，不在个人中心提供修改入口（移除 AI 偏好页面/路由/菜单与前端 profile API 封装，服务端维护接口保留）
 - v-12.29.9 合并 `feature/ai-customer-service` 到 `main`（`8234d6c`）并部署云端：Flyway V24–V27、DeepSeek + 百炼 Embedding、nginx `/api/ai/` SSE 长连接配置（180s、关闭 buffering/gzip）；云端 53 商品/10 篇知识库文档/真实知识库问答与画像接口验证通过
+- v-12.29.10 `ai-service` 分支 P0 体验优化：AI 回复 Markdown 安全渲染（marked + DOMPurify 白名单）、SSE 15 秒心跳与 45 秒模型/空闲超时、客户端断开/超时统一收尾且错误统一返回 JSON、停止生成/重新生成重试/复制/消息耗时/来源提示/确认卡片倒计时/上滑暂停自动滚动/历史会话搜索
+- v-12.29.11 `ai-service` 分支 P1 知识库能力：向量+关键词混合检索、规则化查询改写、本地 Rerank、Embedding 异常自动降级关键词检索；新增 V28 `ai_knowledge_retrieval_logs` 检索日志与 8 条评估集（mock 评估 8/8 通过）
+- v-12.29.12 知识库管理二期：管理员新增 `/admin/ai-knowledge` 页面与管理接口（文档增删改/启停/重建索引/检索日志/检索评估），卖家新增 `/seller/ai-rule` 页面选择本店优先使用的售后规则模板（`/api/seller/ai/knowledge/rule`）
+- v-12.29.13 `ai-service` 分支 P1 工具效率与写工具扩展：新增 `recommend_products` 按画像预算/品牌/分类推荐商品；同轮读缓存与工具调用指标；新增 2 个确认写工具 `cancel_order` 取消待支付订单与 `confirm_receipt` 确认已发货店铺子单收货（写工具 7→9），补充预览卡片与 `subOrderId`
+- v-12.29.14 `ai-service` 分支 P2 可观测性与成本控制：管理员 `/api/admin/ai/stats` 与 `/admin/ai-knowledge` 顶部「AI 运行概览」（会话/模型调用成功率/Token/耗时/工具/确认动作/知识检索与热门工具）；新增 `AiCostGuard` 每用户每日 Token 配额（`AI_DAILY_TOKEN_LIMIT` 默认 300000，超出 429 提示，Redis 异常 fail-open）

@@ -63,6 +63,24 @@ public class AiKnowledgeIndexer {
         }
     }
 
+    public int reindexAll() {
+        if (!Boolean.TRUE.equals(properties.enabled())) {
+            return 0;
+        }
+        synchronized (lock) {
+            int indexed = 0;
+            for (KnowledgeDoc doc : store.findAllEnabledDocs()) {
+                try {
+                    indexDocument(doc);
+                    indexed++;
+                } catch (RuntimeException ex) {
+                    log.warn("Failed to reindex AI knowledge doc {}: {}", doc.id(), ex.getMessage());
+                }
+            }
+            return indexed;
+        }
+    }
+
     private void indexDocument(KnowledgeDoc doc) {
         List<String> pieces = AiKnowledgeChunker.split(doc.content(),
                 properties.chunkSize(), properties.chunkOverlap());

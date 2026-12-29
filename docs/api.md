@@ -304,13 +304,21 @@
 | GET | `/api/ai/profile` | 查询当前用户服务端 AI 偏好画像（未设置返回默认空画像，`configured=false`；不在个人中心展示修改页面） |
 | PUT | `/api/ai/profile` | 服务端维护/更新 AI 偏好画像：`preferredCategories[]`、`budgetMin/budgetMax`、`preferredBrands[]`、`preferredSpecs`、`communicationStyle`（CONCISE/BALANCED/DETAILED）、`afterSalesPreference`、`preferredAddressId`；校验预算与地址归属 |
 | DELETE | `/api/ai/profile` | 清除当前用户 AI 偏好画像（服务端接口，无前端页面入口） |
+| GET/POST | `/api/admin/ai/knowledge/docs` | 管理员分页查询（`docType/status/keyword` 筛选）/新建知识文档（`PLATFORM_FAQ`/`AFTER_SALES_RULE`/`PRODUCT_DESCRIPTION`，商品说明必须关联商品），保存后自动增量索引（仅 ADMIN） |
+| GET/PUT/DELETE | `/api/admin/ai/knowledge/docs/{id}` | 管理员查看/更新（`version+1` 触发重建索引）/删除知识文档 |
+| PATCH | `/api/admin/ai/knowledge/docs/{id}/status` | 启用/停用文档，`{ status: "ENABLED" | "DISABLED" }` |
+| POST | `/api/admin/ai/knowledge/reindex` | 重建全部启用文档的向量索引，返回 `{ indexed }` |
+| GET | `/api/admin/ai/knowledge/logs?limit=50` | 最近知识检索日志（查询词、改写后查询、命中数、最高分、耗时等） |
+| GET | `/api/admin/ai/knowledge/eval` | 运行内置检索评估集，返回通过数、通过率与逐条命中标题/耗时 |
+| GET/PUT | `/api/seller/ai/knowledge/rule` | 卖家查询/保存本店优先使用的售后规则模板（`{ ruleDocId }`，`null` 清除选择；仅本店模板可选，仅 SELLER） |
+| GET | `/api/admin/ai/stats?days=7` | 管理员查看 AI 运行统计：今日会话/提问、模型调用与 Token/平均耗时、工具调用、确认动作状态、知识检索次数，近 N 日趋势与热门工具 Top 8（仅 ADMIN） |
 
-**SSE 事件**：`session`（会话号）、`text_delta`（流式文本）、`tool_status`（工具调用状态提示）、`action_required`（写操作确认卡片）、`action_result`（确认执行结果状态）、`fallback`（统一兜底文案，不暴露模型/供应商/HTTP 异常）、`message_end`（`status`、`links`、`traceId`）。
+**SSE 事件**：`session`（会话号）、`text_delta`（流式文本）、`tool_status`（工具调用状态提示）、`action_required`（写操作确认卡片）、`action_result`（确认执行结果状态）、`fallback`（统一兜底文案，不暴露模型/供应商/HTTP 异常）、`message_end`（`status`、`links`、`traceId`、`elapsedMs`）；流式期间每 15 秒发送 `:keepalive` 注释心跳，模型/空闲超时 45 秒后统一兜底收尾。
 
-**只读工具**：商品/分类/店铺查询、订单与物流、售后记录与进度、积分（余额/流水/兑换记录/签到状态）、优惠券（可领取/我的）、收藏、收货地址、知识库检索、用户偏好画像；手机号与地址脱敏，库存仅返回有货/缺货，不返回销量等内部数字；模型生成回答后由后端附带站内跳转链接（去重，最多 5 个）。其中 `get_user_profile` 只读取当前用户主动设置的偏好（偏好分类、预算、品牌/规格、沟通风格、售后偏好、常用地址脱敏标签），未设置返回空画像；不自动推断或记录敏感信息。
+**只读工具**：商品/分类/店铺查询、订单与物流、售后记录与进度、积分（余额/流水/兑换记录/签到状态）、优惠券（可领取/我的）、收藏、收货地址、知识库检索、用户偏好画像、按画像推荐商品（`recommend_products`，自动应用偏好分类/品牌/预算并返回 `recommendReason`，画像为空按销量推荐）；手机号与地址脱敏，库存仅返回有货/缺货，不返回销量等内部数字；模型生成回答后由后端附带站内跳转链接（去重，最多 5 个）。其中 `get_user_profile` 只读取当前用户主动设置的偏好（偏好分类、预算、品牌/规格、沟通风格、售后偏好、常用地址脱敏标签），未设置返回空画像；不自动推断或记录敏感信息。同一轮内 `list_categories`/`get_user_profile` 使用读缓存，工具调用记录 `flashmall.ai.tool.calls`/`latency` 指标。
 
-**知识库检索（`search_knowledge_base`）**：只读工具，查询平台 FAQ、售后规则模板（`AFTER_SALES_RULE`，`is_template=1`）和商品说明（`PRODUCT_DESCRIPTION`，仅返回在售商品文档）；支持 `docType`、`productId`、`shopId` 过滤，若店铺已在 `ai_shop_rule_selections` 选择售后规则模板则只返回所选模板。返回 `total` 与 `results[]`（`docId/docType/title/snippet/sourceUrl/score`），来源链接由后端加入回答跳转链接。首版通过 SQL 维护 `ai_knowledge_docs`，向量由 `EmbeddingProvider` 生成，当前默认 `mock` 确定性假向量用于本地/E2E，后续接入外部 Embedding API 不需要改工具协议；知识文档、分块向量表结构见 `docs/configuration.md` V25/V26。
+**知识库检索（`search_knowledge_base`）**：只读工具，查询平台 FAQ、售后规则模板（`AFTER_SALES_RULE`，`is_template=1`）和商品说明（`PRODUCT_DESCRIPTION`，仅返回在售商品文档）；支持 `docType`、`productId`、`shopId` 过滤，若店铺已在 `ai_shop_rule_selections` 选择售后规则模板则只返回所选模板。返回 `total` 与 `results[]`（`docId/docType/title/snippet/sourceUrl/score`），来源链接由后端加入回答跳转链接。检索采用向量 + 关键词混合分数（0.7 / 0.3）并按标题覆盖度/短语命中 Rerank，查询先经规则化改写；Embedding 异常自动降级关键词检索；文档通过 SQL 或管理员 `/admin/ai-knowledge` 页面维护，向量由 `EmbeddingProvider` 生成（本地/E2E 默认 `mock`，真实环境可切换百炼 `text-embedding-v4`）；检索日志与评估见 `docs/configuration.md` V28。
 
-**写操作（7 个，全部需按钮确认）**：`add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`。基于 AgentScope Permission `ASK` + `ConfirmResult` 恢复；批量动作全部确认/全部取消；确认 TTL 默认 5 分钟，过期由定时任务每 30 秒扫描；每次确认重新校验，事务 + 幂等键防重复执行。`create_order` 首版仅支持单店铺订单，自动选择最优可用优惠券，只创建 `PENDING_PAYMENT` 订单，支付必须用户手动完成。
+**写操作（9 个，全部需按钮确认）**：`add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`、`cancel_order`（取消待支付订单）、`confirm_receipt`（按 `orderId + subOrderId` 确认已发货店铺子单收货，`subOrderId` 来自 `get_order_detail`）。基于 AgentScope Permission `ASK` + `ConfirmResult` 恢复；批量动作全部确认/全部取消；确认 TTL 默认 5 分钟，过期由定时任务每 30 秒扫描；每次确认重新校验，事务 + 幂等键防重复执行。`create_order` 首版仅支持单店铺订单，自动选择最优可用优惠券，只创建 `PENDING_PAYMENT` 订单，支付必须用户手动完成。
 
-**限制与上下文**：默认限流 10 次/分钟、200 次/天；模型输出上限 800 token、最多 6 轮工具；上下文压缩在达到轮次阈值且估算 token 达到窗口 1/2 时先将最早工具结果替换为占位符，仍超过目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作；完整消息历史仍保存在 `ai_messages`。`traceId` 与 OpenTelemetry Span 用于请求观测（导出器/Langfuse 暂未接入）。
+**限制与上下文**：默认限流 10 次/分钟、200 次/天、每用户每日模型 Token 配额 300000（超出返回 429 JSON 提示）；模型输出上限 800 token、最多 6 轮工具；上下文压缩在达到轮次阈值且估算 token 达到窗口 1/2 时先将最早工具结果替换为占位符，仍超过目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作；完整消息历史仍保存在 `ai_messages`。`traceId` 与 OpenTelemetry Span 用于请求观测（导出器/Langfuse 暂未接入）。

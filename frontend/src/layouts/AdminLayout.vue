@@ -21,6 +21,7 @@ const sellerMenuItems = [
   { path: '/seller/products', label: '商品管理' },
   { path: '/seller/orders', label: '店铺订单' },
   { path: '/seller/returns', label: '退货管理' },
+  { path: '/seller/ai-rule', label: '售后规则' },
   { path: '/seller/reviews', label: '评价回复' },
   { path: '/seller/chat', label: '聊天消息' },
   { path: '/seller/notifications', label: '消息通知' },
@@ -38,6 +39,7 @@ const adminMenuItems = [
   { path: '/admin/coupons', label: '优惠券管理' },
   { path: '/admin/seckill', label: '秒杀活动' },
   { path: '/admin/points', label: '积分管理' },
+  { path: '/admin/ai-knowledge', label: 'AI 知识库' },
 ]
 
 function menuBadge(path: string): number {
