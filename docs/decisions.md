@@ -18,6 +18,32 @@
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
+## 2026-12-29：AI 用户画像方案 A（`feature/ai-customer-service`，V27）
+
+- **范围与原则**：用户选择先实现方案 A 结构化画像，随后明确画像保存在服务端即可，不在个人中心提供用户修改入口；AI 不自动推断或记录敏感信息；手机号/地址不存明文，只存用户地址 ID，工具返回脱敏展示。
+- **数据表（V27）**：新增 `ai_user_profiles`（`user_id` 主键、`preferred_categories`/`preferred_brands` JSON 字符串、`budget_min`/`budget_max` DECIMAL(10,2)、`preferred_specs`、`communication_style`=`CONCISE`/`BALANCED`/`DETAILED`、`after_sales_preference`、`preferred_address_id`、时间），无数据时返回默认空画像（`configured=false`）。
+- **接口与 AI**：`GET/PUT/DELETE /api/ai/profile`（仅 USER/SELLER，ADMIN 403）作为服务端维护接口，不提供个人中心页面/菜单/路由；AI 侧新增只读工具 `get_user_profile`（`READ_TOOLS` ALLOW），系统提示词要求在商品推荐/个性化建议/询问偏好时读取画像，并按 `communicationStyle` 调整表达。
+- **测试**：`AiCustomerServiceIntegrationTest.userProfileCrudAndMockAgentToolWork` 覆盖默认空画像、保存与脱敏地址返回、预算/风格/地址校验、管理员 403、mock Agent 调用 `get_user_profile` 及审计、清除；Playwright 验证个人中心无「AI 偏好」入口、服务端保存画像后 AI 可读取。
+
+## 2026-12-29：AI 知识库 RAG 第一阶段（`feature/ai-customer-service`，V25–V26）
+
+- **用户确认方案**：知识范围包括平台 FAQ、平台多份售后规则模板（供商家后续选择）和商品说明（每个商品可关联多份文档）；向量存储先走轻量自建方案 A（MySQL 存文档/分块/向量），暂不引入 Qdrant；向量先用 E2E mock 假向量，跑通后再接外部 Embedding API；知识管理首版只通过 SQL 维护，不做管理员/卖家后台页面。
+- **数据表（V25）**：`ai_knowledge_docs`（`doc_type`=`PLATFORM_FAQ`/`AFTER_SALES_RULE`/`PRODUCT_DESCRIPTION`、`owner_type`、`shop_id`、`product_id`、`title`、`content`、`source_url`、`is_template`、`status`、`version`、`indexed_version`）；`ai_knowledge_chunks`（分块内容、embedding JSON、provider/model、token 数，随文档级联删除）；`ai_shop_rule_selections`（预留店铺售后规则选择，后续接卖家接口）。V26 SQL 种子写入 2 篇平台 FAQ、3 份售后规则模板，并为已有前 5 个在售商品生成商品说明文档。
+- **索引与检索**：新增 `AiEmbeddingProvider` SPI 与 `AiEmbeddingResolver`，首版 `MockAiEmbeddingProvider` 使用确定性字符/词哈希向量（512 维、L2 归一化），供本地/E2E 使用；`AiKnowledgeIndexer` 在启动及每次检索前增量扫描 `indexed_version < version` 的文档，按标题/段落分块（默认 400 字、重叠 60 字）生成向量并替换旧分块，SQL 更新文档内容后需递增 `version` 触发重建。
+- **工具与过滤**：新增只读工具 `search_knowledge_base(query, docType?, productId?, shopId?)`，按余弦相似度 + 阈值返回 Top K（默认 5）片段与来源链接；`PRODUCT_DESCRIPTION` 仅当商品 `ON_SALE` 时可检索；`AFTER_SALES_RULE` 仅检索平台模板（`is_template=1`），若 `ai_shop_rule_selections` 中该店铺已选择模板则只返回所选模板；纯符号/表情等无关查询无特征向量时返回空结果。
+- **真实 Embedding 接入（阿里云百炼）**：新增 `BailianEmbeddingProvider`（`AI_EMBEDDING_PROVIDER=bailian`，模型 `text-embedding-v4`，512 维），调用工作空间 MaaS 的 OpenAI 兼容 `/compatible-mode/v1/embeddings`，地址与 Key 仅通过环境变量注入；`AiKnowledgeStore.findPendingDocs` 同时检查 `embedding_provider/embedding_model` 是否匹配，切换 Provider/模型时自动重建分块（本地从 mock 切到百炼后 10 篇文档自动重建）；百炼 CLI 登录配置放用户目录 `~/.bailian/config.json`，不进入仓库；失败统一提示“知识库检索暂不可用，请稍后再试”，不暴露密钥与供应商细节。
+- **后续扩展**：卖家上传商品说明、卖家选择售后规则模板、后台知识管理页面与向量库（Qdrant）扩展留到后续阶段。
+
+## 2026-12-29：AI 客服（`feature/ai-customer-service`，V24）
+
+- **分支与上线边界**：全部改动在 `feature/ai-customer-service`；`main` 与云端保持 V23，待开发验收并用户确认后再合并、部署及执行云端 V24。
+- **框架选型**：AgentScope Java 2.0.5（`ReActAgent` + `Toolkit` + Permission `ASK`/`ConfirmResult` + `MysqlAgentStateStore`），不新增 Python 服务；模型供应商自建 `AiModelProvider` SPI + `AiModelResolver`，首版 DeepSeek（`OpenAIChatModel` + `DeepSeekFormatter`），配置走 yml + 环境变量，数据库/后台管理留待后续；Langfuse 部署方式暂缓，当前仅 `traceId` + OpenTelemetry Span + Prometheus 指标，默认脱敏。
+- **入口与范围**：仅商城前台、仅登录 `USER`/`SELLER`（`ADMIN` 403、游客不显示悬浮入口）；欢迎语介绍能力且无快捷按钮；14 个只读工具 + 7 个写操作（`add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`）；所有查询/操作仅限当前用户本人，手机号/地址脱敏，库存只返回有货/缺货、不返回销量等内部数字；后端按查询工具结果附带去重站内链接最多 5 个。
+- **确认与幂等**：写工具统一 Permission `ASK`，仅确认卡片按钮确认/取消（不支持文本“确认”直接执行）；批量确认全部执行/全部取消，按工具名记录批量进度并聚合结果，全部完成才标记 `EXECUTED`；每次确认重新校验，事务 + `ai-action-{actionNo}` 幂等；TTL 默认 5 分钟，`@Scheduled` 默认 30 秒扫描；`create_order` 首版仅单店铺、自动选最优可用优惠券、只生成 `PENDING_PAYMENT` 订单，支付由用户手动完成；失败统一兜底，不暴露模型/供应商/HTTP 异常。
+- **数据与会话**：Flyway V24 新增 `ai_conversations`、`ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls`、`agentscope_sessions`；历史支持列表/查看/继续/重命名/物理删除，删除级联清理 5 张 AI 表与 AgentScope 状态；本地 E2E 使用 `e2e` profile + 动态端口 `MockAiServer`（`provider=mock`），不影响真实 DeepSeek 配置。
+- **上下文与限制**：输入上限 1000 字、输出 800 token、最多 6 轮工具；轮次达到阈值且估算 token 达到窗口 1/2 时先将最早工具结果替换为占位符，仍超目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作，完整历史仍保留 `ai_messages`；限流默认 10 次/分钟、200 次/天；总开关 `AI_FEATURE_ENABLED`（兼容 `AI_ENABLED`）。
+- **验证**：后端 AI 单测/集成测试覆盖只读查询+链接、7 个写操作、批量确认/拒绝、幂等、过期（手动+定时扫描）、执行失败回滚、AI 下单自动选最优券、硬删除级联、限流/输入上限、工具结果占位符与 DeepSeek 摘要压缩；前端 `pnpm build` 通过，Playwright 18 个用例通过（含 AI 悬浮窗 3 个用例）。真实 DeepSeek 冒烟需用户提供/配置 `DEEPSEEK_API_KEY`，当前以 mock provider 验证。
+
 ## 2026-12-24：项目目标与首期范围
 
 - 定位：学习与作品集，不接入真实支付和真实用户。

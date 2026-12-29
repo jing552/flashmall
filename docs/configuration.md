@@ -106,7 +106,7 @@
 | `UPLOAD_MAX_REQUEST_SIZE` | `16MB` | 单次上传请求总大小上限 |
 | `UPLOAD_MAX_SIZE_BYTES` | `5242880` | 服务端二次校验的图片字节数上限 |
 
-> 本地 E2E 可使用 Spring Profile `--spring.profiles.active=e2e`（`application-e2e.yml`）：认证/下单限流提升到 1000 次/分钟并关闭售后超时、自动确认收货与孤儿对账定时任务，避免全套 Playwright 用例受 60 次/分钟认证限流影响；云端生产不启用该 Profile。
+> 本地 E2E 可使用 Spring Profile `--spring.profiles.active=e2e`（`application-e2e.yml`）：认证/下单限流提升到 1000 次/分钟并关闭售后超时、自动确认收货与孤儿对账定时任务，避免全套 Playwright 用例受 60 次/分钟认证限流影响；AI 客服在 E2E Profile 下切换为 `provider=mock`（进程内随机端口 MockAI 兼容服务，不调用真实 DeepSeek）；云端生产不启用该 Profile。
 
 ## 七、积分规则配置（V16–V18）
 
@@ -119,7 +119,7 @@
 
 > 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。积分兑换奖励的限兑频率（`NONE` 不限制 / `DAILY` 每日 / `WEEKLY` 每周）与周期次数由 `/admin/points` 奖励配置维护，不通过环境变量配置。
 
-## 八、Flyway 迁移（V1–V23）
+## 八、Flyway 迁移（V1–V27）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -148,3 +148,49 @@
 | V21 | 售后增强：`shops.return_address`；`order_returns` 新增 `return_type`（`RETURN_REFUND`/`REFUND_ONLY`）、`return_address`、`auto_closed`、`evidence_images`（TEXT，换行分隔凭证图片 URL）；新增 `return_reasons` 并初始化 6 个默认退货原因 |
 | V22 | 下单 Outbox：新增 `order_outbox`（`order_no` 唯一、消息 `payload`、状态 `PENDING/SENDING/SENT/DEAD`、`attempts`、`next_retry_at`、`last_error`、`sent_at`，索引 `(status,next_retry_at)`），用于 MQ 发布失败重试与死信资源补偿 |
 | V23 | 正向发货物流：`order_sub_orders` 新增 `logistics_company`、`logistics_no`（`VARCHAR(100)` 默认空字符串），用于卖家发货填写物流公司/单号并在买家、卖家、管理员订单中展示 |
+| V24 | AI 客服：新增 `ai_conversations`、`ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls`、`agentscope_sessions`（会话状态存储，支持跨实例恢复） |
+| V25 | AI 知识库：新增 `ai_knowledge_docs`（知识文档，支持平台 FAQ / 售后规则模板 / 商品说明与版本）、`ai_knowledge_chunks`（分块与向量，随文档级联删除）、`ai_shop_rule_selections`（预留店铺选择的售后规则模板） |
+| V26 | AI 知识库种子：SQL 初始化 2 篇平台 FAQ、3 份平台售后规则模板，并为现有前 5 个在售商品生成初始商品说明文档（测试库无商品时仅写入平台文档） |
+| V27 | AI 用户画像（方案 A）：新增 `ai_user_profiles`（`user_id` 主键、偏好分类/预算区间/偏好品牌/偏好规格/沟通风格/售后偏好/常用收货地址 ID、时间），画像保存在服务端（不在个人中心提供修改页面），AI 通过只读工具 `get_user_profile` 读取，地址只返回脱敏信息 |
+
+## 九、AI 客服配置
+
+配置前缀 `flashmall.ai`（`application.yml`），密钥只允许通过环境变量/云端 env 注入，不提交到仓库：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `AI_FEATURE_ENABLED` / `AI_ENABLED` | `true` | AI 客服总开关（`AI_FEATURE_ENABLED` 优先） |
+| `AI_PROVIDER` | `deepseek` | 模型供应商；本地 E2E 可用 `mock`（`application-e2e.yml`） |
+| `DEEPSEEK_API_KEY` | 空 | DeepSeek API Key；未配置时模型调用失败会统一兜底，不向用户暴露异常 |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | DeepSeek 兼容接口地址 |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | 对话与摘要模型 |
+| `AI_CONTEXT_WINDOW_TOKENS` | `0` | 上下文窗口 token；0 自动读取模型窗口（未知时 128000） |
+| `AI_MAX_INPUT_CHARS` | `1000` | 单条用户输入最大字符数 |
+| `AI_MAX_OUTPUT_TOKENS` | `800` | 单次模型输出最大 token |
+| `AI_MAX_ITERS` | `6` | 单轮最多工具调用轮次 |
+| `AI_ACTION_TTL` | `5m` | 确认卡片有效期 |
+| `AI_ACTION_EXPIRE_SCAN_MS` | `30000` | 过期确认扫描间隔（Spring `@Scheduled`） |
+| `AI_RATE_LIMIT_PER_MINUTE` | `10` | 每用户每分钟 AI 请求上限 |
+| `AI_DAILY_MESSAGE_LIMIT` | `200` | 每用户每天 AI 请求上限 |
+| `AI_SUMMARY_ENABLED` | `true` | 是否启用上下文压缩摘要 |
+| `AI_COMPACT_TRIGGER_RATIO` | `0.5` | 上下文 token 达到窗口该比例时触发压缩 |
+| `AI_COMPACT_TARGET_RATIO` | `0.4` | 压缩目标 token 比例 |
+| `AI_COMPACT_MIN_TURNS` | `10` | 触发压缩的最小对话轮次 |
+| `AI_KEEP_RECENT_TURNS` | `4` | 压缩时保留最近轮次数 |
+| `AI_SUMMARY_MAX_TOKENS` | `300` | 摘要输出最大 token |
+| `AI_KNOWLEDGE_ENABLED` | `true` | 是否启用知识库检索（`search_knowledge_base` 工具） |
+| `AI_EMBEDDING_PROVIDER` | `mock` | 向量模型供应方：`mock`（确定性哈希假向量，用于本地/E2E）或 `bailian`（阿里云百炼 OpenAI 兼容 Embedding） |
+| `AI_EMBEDDING_DIMENSIONS` | `512` | 向量维度；百炼 `text-embedding-v4` 支持 2048/1536/1024/768/512/256/128/64 |
+| `AI_EMBEDDING_MODEL` | `text-embedding-v4` | 百炼 Embedding 模型 |
+| `BAILIAN_BASE_URL` | 空 | 百炼工作空间 OpenAI 兼容地址：`https://{WorkspaceId}.{Region}.maas.aliyuncs.com/compatible-mode/v1` |
+| `BAILIAN_API_KEY` / `DASHSCOPE_API_KEY` | 空 | 百炼工作空间 API Key，仅通过环境变量/云端 env 注入，不入库不提交；`BAILIAN_API_KEY` 优先 |
+| `AI_EMBEDDING_TIMEOUT_SECONDS` | `20` | 百炼 Embedding 请求超时秒数 |
+| `AI_KNOWLEDGE_TOP_K` | `5` | 检索最多返回片段数 |
+| `AI_KNOWLEDGE_MIN_SCORE` | `0.08` | 相似度阈值，低于该值不返回 |
+| `AI_KNOWLEDGE_CHUNK_SIZE` | `400` | 文档分块目标字符数 |
+| `AI_KNOWLEDGE_CHUNK_OVERLAP` | `60` | 分块重叠字符数 |
+| `AI_KNOWLEDGE_MAX_SNIPPET_CHARS` | `600` | 返回给模型的单片段最大字符数 |
+
+> 知识库首版通过 SQL 录入/维护：`ai_knowledge_docs` 写入文档后，应用启动或调用 `search_knowledge_base` 时会自动增量分块并生成向量；更新文档内容时请执行 `UPDATE ... , version = version + 1` 触发重建。切换 `AI_EMBEDDING_PROVIDER` / `AI_EMBEDDING_MODEL` 后，索引器检测到分块 `embedding_provider/embedding_model` 不一致会自动全量重建（本地/E2E 默认 `mock`，真实语义检索配置 `bailian` + `text-embedding-v4` + 512 维）。`doc_type` 支持 `PLATFORM_FAQ` / `AFTER_SALES_RULE` / `PRODUCT_DESCRIPTION`；平台售后规则模板标记 `is_template=1`，店铺选择关系可写入 `ai_shop_rule_selections`（卖家选择接口留到第二阶段）；在售商品说明随商品下架自动不可检索。百炼 CLI（`bl`）的登录配置由官方脚本写入用户目录 `~/.bailian/config.json`，项目运行仍需通过环境变量/`.env.local` 注入 Key 与 Base URL。
+
+> 首版可观测性实现 `traceId`、OpenTelemetry API/SDK Span 与 Prometheus 指标（`flashmall.ai.*`），暂不接导出器/Langfuse；默认脱敏手机号与地址；模型调用费用由平台承担。

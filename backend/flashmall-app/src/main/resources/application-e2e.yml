@@ -4,6 +4,8 @@ flashmall:
     order-per-minute: ${RATE_LIMIT_ORDER_PER_MINUTE:1000}
   order:
     auto-confirm-enabled: false
+  ai:
+    provider: mock
   reconcile:
     enabled: false
   returns:

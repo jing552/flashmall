@@ -17,6 +17,7 @@ import {
   readSearchHistory,
   rememberSearchHistory,
 } from '../utils/searchHistory'
+import AiChatWidget from '../components/ai/AiChatWidget.vue'
 import type { SiteContent } from '../types'
 
 const route = useRoute()
@@ -548,6 +549,8 @@ function handleUserCommand(command: string | number | object) {
         </article>
       </div>
     </el-dialog>
+
+    <AiChatWidget v-if="auth.isLoggedIn && auth.isBuyer" />
   </div>
 </template>
 
