@@ -6,6 +6,7 @@
 
 - SSH：`ssh -i C:\Users\19342\.ssh\id_ed25519 -o BatchMode=yes root@47.115.218.199`（私钥只在当前电脑，绝不入库）
 - systemd 服务：`flashmall.service`；后端 jar：`/opt/flashmall/flashmall-app.jar`；环境变量：`/opt/flashmall/flashmall.env`；售后凭证目录：`/opt/flashmall/uploads`（`UPLOAD_DIR=/opt/flashmall/uploads`，`evidence/` 存图片）
+- nginx SSE 注意：`/api/` 的默认 `proxy_read_timeout 15s` 会中断 AI 流式回答；必须在 `/etc/nginx/conf.d/flashmall.conf` 保留独立 `/api/ai/` location（`proxy_read_timeout 180s`、`proxy_send_timeout 180s`、`proxy_buffering off`、`proxy_cache off`、`gzip off`），修改后 `nginx -t && systemctl reload nginx`
 - 静态站点目录：`/var/www/flashmall`；nginx 80：静态站点 + `/api`、`/ws`、`/actuator` 反代到 `127.0.0.1:18080`
 - 后端健康检查（服务器本机）：`curl -s http://127.0.0.1:18080/api/health`
 - 云端数据库/Redis/RabbitMQ 由服务器本地服务/容器承载；Flyway 随 jar 启动自动执行。

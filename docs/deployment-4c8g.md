@@ -79,7 +79,7 @@ java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
 | MySQL | 原生 `mysql-server 8.0.46`，`/etc/my.cnf.d/flashmall.cnf` 设置 utf8mb4、`innodb_buffer_pool_size=1536M`、`bind-address=127.0.0.1`、端口 3306；启动时 Flyway 自动建表 |
 | Redis | 原生 `redis 6.2.24`，`/etc/redis.conf` 设置 `bind 127.0.0.1`、`appendonly yes`、`maxmemory 512mb`、`maxmemory-policy noeviction`，端口 6379 |
 | RabbitMQ | 由于国内镜像拉取容器镜像不稳定，将本地 `rabbitmq:3.13-management-alpine` 通过 `docker save` 导出后上传到云端 `podman load`，以 Podman 容器运行（1G 内存限制、重启策略 `--restart=always`，Podman 4.9，`podman-restart.service` 负责开机启动），监听 `127.0.0.1:5672/15672` |
-| 反向代理 + 前端 | nginx 1.24 监听 80 端口：`/var/www/flashmall` 提供 `frontend/dist` 静态站点（SPA history fallback 到 index.html，`/assets` 长缓存），`/api/` 与 `/actuator/` 反向代理到 `127.0.0.1:18080`，开启 gzip、`upstream keepalive 256`、`listen ... backlog=8192 reuseport`；同时调整 `net.core.somaxconn=8192`、`tcp_max_syn_backlog=8192` |
+| 反向代理 + 前端 | nginx 1.24 监听 80 端口：`/var/www/flashmall` 提供 `frontend/dist` 静态站点（SPA history fallback 到 index.html，`/assets` 长缓存），`/api/` 与 `/actuator/` 反向代理到 `127.0.0.1:18080`，开启 gzip、`upstream keepalive 256`、`listen ... backlog=8192 reuseport`；同时调整 `net.core.somaxconn=8192`、`tcp_max_syn_backlog=8192`。`/api/ai/` 单独配置 SSE 反向代理：`proxy_read_timeout 180s`、`proxy_send_timeout 180s`、`proxy_buffering off`、`proxy_cache off`、`gzip off`（否则普通 `/api/` 的 15 秒读超时会中断 DeepSeek 流式回答） |
 | 防火墙/安全组 | firewalld 放行 18080；安全组未放行 18080，因此公网通过 80 端口经 nginx 访问，内侧中间件仅监听 127.0.0.1 |
 | 演示数据 | 初始化 5 个分类（数码、家居生活、服饰鞋包、食品饮料、图书文创）和 12 个在售演示商品，通过管理员 API 创建，缓存/库存键已同步 |
 | 指标直方图 | 后端开启 `http.server.requests` 的 `percentiles-histogram` 与 SLO 桶，Prometheus 中可查 `http_server_requests_seconds_bucket` 用于 Grafana P95/P99 面板 |
@@ -92,6 +92,7 @@ java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
 | 优惠券与年终好物节（M14） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V9/V10 创建优惠券与用户券表、订单优惠字段，更新年终公告链接并预置 3 张活动券；验证活动券接口不泄露发行量/已领数量、管理员优惠券分页与活动页资源上线 |
 | 限时秒杀与体验优化（M15+） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V11 创建秒杀活动/用户配额/秒杀订单表并预置 2 场秒杀；上线订阅式头像菜单徽标（聊天/通知/购物车/未处理订单）、简洁登录注册、管理员权限边界、商品详情活动信息、结算地址自动保存、三栏顶部导航与窄屏修复；云端核对健康检查 UP 与最新入口资源 |
 | Swap | 创建 2G `/swapfile` 并写入 `/etc/fstab` |
+| AI 客服 / 知识库 / 用户画像（M24–V27） | 2026-12-29 合并 `feature/ai-customer-service` 到 `main`（`8234d6c`）并部署：Flyway 自动执行 V24–V27（当前 v27）；`/opt/flashmall/flashmall.env` 增加 DeepSeek 与百炼 Embedding 配置（Key 仅云端 env）；nginx 增加 `/api/ai/` SSE location（180s 读/写超时、关闭 buffering/cache/gzip）；旧 jar 备份 `flashmall-app.jar.bak-20261229171259`、env 备份 `flashmall.env.bak-20261229171259`、数据库备份 `flashmall-db-bak-20261229171259.sql.gz`；云端验证 10 篇知识文档均由 `bailian/text-embedding-v4` 重建、53 商品不变、真实 DeepSeek 调用 `search_knowledge_base` 返回售后规则与 `/orders?section=returns` 链接、用户画像 CRUD 正常 |
 | 监控/压测 | 本地电脑运行 Prometheus/Grafana；k6 同时在本地经 SSH 隧道及临时上传到云端本机两种方式复测，测试后已清理临时 k6 与压测数据 |
 
 **公网访问注意事项**：

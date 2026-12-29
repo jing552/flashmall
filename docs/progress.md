@@ -4,9 +4,9 @@
 
 ## 快速概览
 
-- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 V23）；`feature/ai-customer-service` 分支已完成 AI 客服（V24）与 AI 知识库 RAG 第一阶段（V25–V26，待用户验收确认后合并 `main` 并部署云端）。
-- **后端质量**：主分支基线 60 个集成测试通过；`feature/ai-customer-service` 分支全量 **68 个**测试通过（新增 AI 客服 5 个 + RAG 知识库 2 个 + 用户画像 1 个：`AiCustomerServiceIntegrationTest` 5（含知识库与用户画像用例）、`AiCompactionIntegrationTest` 1、`AiContextCompactionMiddlewareTest` 1、`AiKnowledgeUnitTest` 1；`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4–5 分钟；含 `TradeApiIntegrationTest` 8 个用例新增正向物流/自动确认收货，`CoreApiIntegrationTest` 8 个用例新增找回密码，`OrderReturnIntegrationTest` 5、`OrderOutboxIntegrationTest` 1 等既有用例保持通过）。
-- **前端质量**：`pnpm build` 通过（入口 `index-CnyANhgL.js`）；Playwright（Edge 通道）**19 个**冒烟用例通过（主分支基线 15 个 + 分支 AI 客服 4 个，AI 用例含知识库检索、刷新恢复上次会话与 AI 偏好画像；需本地后端以 `--spring.profiles.active=e2e` 启动；含找回密码与 390px 检查、卖家发货物流弹窗与买家订单物流展示、AI 悬浮窗/确认卡片/历史会话/390px 全屏）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
+- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V27**）；`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并部署 AI 客服（V24）、AI 知识库 RAG 与百炼 Embedding（V25–V26）、服务端用户画像（V27）。
+- **后端质量**：`main` / AI 合并后全量 **68 个**测试通过（含 `AiCustomerServiceIntegrationTest` 5（只读查询/写操作确认/AI 下单/失败兜底/知识库/用户画像）、`AiCompactionIntegrationTest` 1、`AiContextCompactionMiddlewareTest` 1、`AiKnowledgeUnitTest` 1，以及既有 V23 正向物流/找回密码、V22 Outbox、V21 售后、V20 退货、V19 父子订单等；`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4–7 分钟）。
+- **前端质量**：`pnpm build` 通过（当前云端入口 `index-C2GB7QiE.js`）；Playwright（Edge 通道）**19 个**冒烟用例通过（AI 客服 4 个：悬浮窗隐藏/查询/写确认/取消/历史、刷新恢复上次会话、知识库检索、服务端画像读取与个人中心无修改入口；以及原有找回密码/运费/积分/售后退货等 15 个；需本地后端以 `--spring.profiles.active=e2e` 启动）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
 - **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围/叠加与逐张快照、优化包 → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 领券中心原地更新修复 → M19 积分系统一期 → **M20 积分系统二期（优惠券与实物奖励兑换、后台积分管理、规则后台可编辑、手动调账、个人中心侧边栏加回「我的积分」）** → 订单页新增积分兑换分区 → 独立店铺主页与商品详情店铺入口 → 商品卡片销量档位 → 积分兑换同款券多张持有与每日/每周限次 → 四项体验与权限优化 → **卖家负责商城订单发货与淘式父子订单（V19）、按店铺选券、管理员订单只读** → 退货退款模块（V20） → 售后与工程优化（V21–V22） → **基础能力补齐方案 A（V23）：正向发货物流、发货 7 天自动确认收货、手机号验证码找回密码**。
 - **本地运行**：后端 `http://localhost:18080`（Flyway V23，E2E 联调加 `--spring.profiles.active=e2e`）、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
 
@@ -26,6 +26,13 @@
 | 积分体系 | M19 积分系统一期（积分账户与流水、购物返积分、7 日签到、每日幸运转盘、我的积分页、结算页预计积分）；M20 积分系统二期（优惠券/实物奖励兑换、后台积分管理、规则可编辑、侧边栏入口、订单页兑换分区、同款券多张持有、每日/每周限次） |
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
+
+## 2026-12-29 AI 能力合并部署（main `8234d6c`，云端 V24–V27）
+
+- **合并与部署**：`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并推送 GitHub；2026-12-29 17:12–17:13 上传新 jar 与前端 dist（入口 `index-C2GB7QiE.js`），Flyway 自动执行 V24（AI 会话/动作/调用/AgentScope 状态）、V25–V26（知识库表与种子）、V27（用户画像表），当前云端 schema **v27**；健康检查 `UP`，systemd `active`。云端备份：旧 jar `flashmall-app.jar.bak-20261229171259`、旧 env `flashmall.env.bak-20261229171259`、数据库 `flashmall-db-bak-20261229171259.sql.gz`。
+- **云端配置**：`/opt/flashmall/flashmall.env` 追加 `DEEPSEEK_API_KEY`、`AI_PROVIDER=deepseek`、`AI_FEATURE_ENABLED=true`、`AI_EMBEDDING_PROVIDER=bailian`、`AI_EMBEDDING_MODEL=text-embedding-v4`、`AI_EMBEDDING_DIMENSIONS=512`、`BAILIAN_BASE_URL`、`BAILIAN_API_KEY`、`BAILIAN_WORKSPACE_ID`、`BAILIAN_REGION`（密钥仅在云端 env，不输出/不入库）；`flashmall.env` 权限 600。
+- **nginx SSE 修复**：发现普通 `/api/` 的 `proxy_read_timeout 15s` 会中断 DeepSeek 流式回答并触发 Broken pipe/AsyncRequestNotUsable 异常；已在 `/etc/nginx/conf.d/flashmall.conf` 新增独立 `location /api/ai/`（`proxy_read_timeout 180s`、`proxy_send_timeout 180s`、`proxy_buffering off`、`proxy_cache off`、`gzip off`，配置备份 `flashmall.conf.bak-20261229171455`），`nginx -t` 通过并 reload；该配置需同步到后续云端部署与文档。
+- **云端验证**：Flyway v27；`ai_knowledge_docs` 10 篇、`ai_knowledge_chunks` 10 行全部 `bailian / text-embedding-v4`；在售商品仍为 53；静态入口 `index-C2GB7QiE.js` 与 `/assets/index-C2GB7QiE.js` 200；新注册云端冒烟用户 `v27_smoke_*`、`v27_chat_*` 验证 `/api/ai/config` 返回 enabled=true、游客 401、`GET/PUT/DELETE /api/ai/profile` 状态下发与清除、真实 DeepSeek + 百炼知识库对话「平台售后规则里七天无理由退货怎么规定？」经 nginx SSE 正常流式返回（`search_knowledge_base` 工具调用、`/orders?section=returns` 链接、无 fallback）；首次冒烟因 DeepSeek 上游瞬时 500/nginx 15s 超时失败，nginx 修复并重试后成功（失败详情仅作为流式稳定性优化依据，已记录到 ai-service 待办）。
 
 ## AI 用户画像方案 A（`feature/ai-customer-service`，2026-12-29，V27，待验收合并）
 
