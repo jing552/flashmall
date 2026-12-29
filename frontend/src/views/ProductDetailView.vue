@@ -48,7 +48,7 @@ const activeSkus = computed<ProductSku[]>(() =>
 )
 const selectedSku = computed<ProductSku | null>(() => {
   if (activeSkus.value.length === 0) return null
-  return activeSkus.value.find((sku) => sku.id === selectedSkuId.value) ?? activeSkus.value[0]
+  return activeSkus.value.find((sku) => sku.id === selectedSkuId.value) ?? null
 })
 const specGroups = computed<Array<{ name: string; values: string[] }>>(() => {
   const groups: Array<{ name: string; values: string[] }> = []
@@ -177,32 +177,20 @@ function initializeSelection(data: Product) {
 }
 
 function chooseSpec(name: string, value: string) {
-  const candidates = activeSkus.value.filter((sku) =>
-    (sku.specs ?? []).some((spec) => spec.name === name && spec.value === value),
-  )
-  if (candidates.length === 0) return
-  const exact = candidates.find((sku) =>
-    specGroups.value.every((group) =>
-      (sku.specs ?? []).some(
-        (spec) => spec.name === group.name && spec.value === selectedSpecs.value[group.name],
+  if (!specGroups.value.some((group) => group.name === name && group.values.includes(value))) {
+    return
+  }
+  const nextSpecs = { ...selectedSpecs.value, [name]: value }
+  const matched =
+    activeSkus.value.find((sku) =>
+      specGroups.value.every((group) =>
+        (sku.specs ?? []).some(
+          (spec) => spec.name === group.name && spec.value === nextSpecs[group.name],
+        ),
       ),
-    ),
-  )
-  const otherValues = specGroups.value
-    .filter((group) => group.name !== name)
-    .map((group) => selectedSpecs.value[group.name])
-    .filter(Boolean)
-  const target =
-    exact ??
-    [...candidates].sort((left, right) => {
-      const score = (sku: ProductSku) =>
-        (sku.specs ?? []).filter(
-          (spec) => spec.name !== name && otherValues.includes(spec.value),
-        ).length
-      return score(right) - score(left) || (right.stock > 0 ? 1 : 0) - (left.stock > 0 ? 1 : 0)
-    })[0]
-  selectedSkuId.value = target.id
-  selectedSpecs.value = specsToRecord(target.specs)
+    ) ?? null
+  selectedSpecs.value = nextSpecs
+  selectedSkuId.value = matched?.id ?? null
   quantity.value = 1
 }
 
@@ -576,7 +564,7 @@ async function contactSeller() {
                 这是你店铺的商品，暂不支持购买
               </span>
               <span v-else-if="!selectedSku" class="buy-limit own-shop-hint">
-                当前商品暂无可选规格
+                {{ activeSkus.length > 0 ? '当前规格组合暂时缺货，请更换规格' : '当前商品暂无可选规格' }}
               </span>
               <span v-else-if="selectedSkuStock <= 0" class="buy-limit own-shop-hint">
                 当前规格暂时缺货，请选择其他规格
