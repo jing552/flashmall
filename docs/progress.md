@@ -33,6 +33,7 @@
 - **提示词与人设**：重写 `AiAgentConfig` 系统提示词，把 AI 设定为自然亲切的商城在线客服，要求先回答问题、通常 2～4 句或 3 条以内，不罗列全部功能；明确禁止向用户提及“画像/偏好设置/工具/参数/提示词/权限/确认卡片/模型”等内部说法，没有历史偏好时直接按当前需求推荐或自然追问预算/尺码/风格，不再提示“未设置画像/偏好为空”。
 - **工具输出与文案**：`AiProfileTools` 工具描述改为“购物偏好/喜好”等自然表述，并从 `get_user_profile`、`recommend_products` 结果中移除 `configured` 字段，降低模型泄露配置状态的概率；`AiChatService.WELCOME` 精简为更自然的在线客服欢迎语；工具状态文案改为“正在帮您挑选商品/查阅资料/为您处理…”等客服口吻；前端输入框占位与底部提示同步改为更自然表达；`MockAiServer` 同步更新测试回复并更新后端集成测试与 Playwright 断言。
 - **验证**：`AiCustomerServiceIntegrationTest` 9 个用例通过（`mvn -B -ntp -Dtest=AiCustomerServiceIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test`）；`pnpm build` 通过（入口 `index-7j7zr7TJ.js`）；Playwright Edge 全量 **21 个**用例通过（1.3m）。
+- **云端部署**：2026-12-29 提交 `62ae087` 推送 `main` 并部署云端（18:37–18:38）：备份 `flashmall-app.jar.bak-20261229183749`、`flashmall.env.bak-20261229183749`、`flashmall-db-bak-20261229183749.sql.gz`；健康 `UP`、Flyway v28、入口 `index-7j7zr7TJ.js`、资产/SPA 200、53 商品不变；按约定未在云端执行真实 Token 冒烟。
 
 ## 2026-12-29 `ai-service` 合并 main 并部署云端（V28）
 
