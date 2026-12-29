@@ -27,6 +27,13 @@
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
 
+## 2026-12-29 `ai-service` P1 工具效率、画像推荐与写工具扩展（待合并 `main`）
+
+- **工具效率与指标**：`AiToolSupport` 新增 `flashmall.ai.tool.calls`（按工具/类型/结果）、`flashmall.ai.tool.latency` 指标与 `readCached` 单轮读缓存；`list_categories`、`get_user_profile` 同一轮重复调用命中缓存（`flashmall.ai.tool.cache`），不跨轮缓存避免数据陈旧。
+- **画像推荐**：新增只读工具 `recommend_products(keyword?, limit?)`，自动应用画像的偏好分类/预算区间/品牌匹配在售商品并返回 `recommendReason`（画像为空按销量推荐）；系统提示词与 Mock 工具链同步。
+- **更多写工具（7→9）**：新增 `cancel_order(orderId)` 取消本人待支付订单（复用 `OrderCancellationService.cancelByUser`，幂等）与 `confirm_receipt(orderId, subOrderId)` 确认本人店铺已发货子单收货（复用 `OrderService.confirmSubOrder`）；两者均加入 `WRITE_TOOLS` ASK 确认与预览卡片（`CANCEL_ORDER`/`CONFIRM_RECEIPT`），`get_order_detail.subOrders[]` 增加 `subOrderId`，`AiChatService` 增加对应工具状态文案。
+- **验证**：`AiCustomerServiceIntegrationTest` 8 个用例通过（新增 `aiRecommendProfileCancelAndConfirmReceiptWork` 覆盖画像推荐、取消待支付订单确认与状态取消、确认收货确认与父/子单 `COMPLETED`）；后端编译与相关测试通过；本次无前端页面改动。
+
 ## 2026-12-29 `ai-service` P1 RAG 质量与知识库管理二期（V28，待合并 `main`）
 
 - **混合检索 + Rerank + 查询改写**：`AiKnowledgeSearchService` 改为向量（0.7）+ 关键词（0.3）混合打分，关键词分由查询片段覆盖度与短语命中构成，向量 ≥ `minScore` 或关键词 ≥ 0.35 即可入选；Embedding 调用异常自动降级关键词检索。检索后按标题覆盖度与短语命中做本地 Rerank；新增 `AiQueryRewriter` 去除礼貌前缀/语气词并扩展售后、物流、积分、优惠券等同义表达，原始查询仍用于向量化。

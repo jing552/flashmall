@@ -510,6 +510,9 @@ public class AiChatService {
             case "list_my_addresses" -> "正在查询收货地址";
             case "search_knowledge_base" -> "正在查询知识库";
             case "get_user_profile" -> "正在读取用户偏好";
+            case "recommend_products" -> "正在按偏好推荐商品";
+            case "cancel_order" -> "正在取消订单";
+            case "confirm_receipt" -> "正在确认收货";
             default -> "正在处理";
         };
     }

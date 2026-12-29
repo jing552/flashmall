@@ -314,10 +314,10 @@
 
 **SSE 事件**：`session`（会话号）、`text_delta`（流式文本）、`tool_status`（工具调用状态提示）、`action_required`（写操作确认卡片）、`action_result`（确认执行结果状态）、`fallback`（统一兜底文案，不暴露模型/供应商/HTTP 异常）、`message_end`（`status`、`links`、`traceId`、`elapsedMs`）；流式期间每 15 秒发送 `:keepalive` 注释心跳，模型/空闲超时 45 秒后统一兜底收尾。
 
-**只读工具**：商品/分类/店铺查询、订单与物流、售后记录与进度、积分（余额/流水/兑换记录/签到状态）、优惠券（可领取/我的）、收藏、收货地址、知识库检索、用户偏好画像；手机号与地址脱敏，库存仅返回有货/缺货，不返回销量等内部数字；模型生成回答后由后端附带站内跳转链接（去重，最多 5 个）。其中 `get_user_profile` 只读取当前用户主动设置的偏好（偏好分类、预算、品牌/规格、沟通风格、售后偏好、常用地址脱敏标签），未设置返回空画像；不自动推断或记录敏感信息。
+**只读工具**：商品/分类/店铺查询、订单与物流、售后记录与进度、积分（余额/流水/兑换记录/签到状态）、优惠券（可领取/我的）、收藏、收货地址、知识库检索、用户偏好画像、按画像推荐商品（`recommend_products`，自动应用偏好分类/品牌/预算并返回 `recommendReason`，画像为空按销量推荐）；手机号与地址脱敏，库存仅返回有货/缺货，不返回销量等内部数字；模型生成回答后由后端附带站内跳转链接（去重，最多 5 个）。其中 `get_user_profile` 只读取当前用户主动设置的偏好（偏好分类、预算、品牌/规格、沟通风格、售后偏好、常用地址脱敏标签），未设置返回空画像；不自动推断或记录敏感信息。同一轮内 `list_categories`/`get_user_profile` 使用读缓存，工具调用记录 `flashmall.ai.tool.calls`/`latency` 指标。
 
 **知识库检索（`search_knowledge_base`）**：只读工具，查询平台 FAQ、售后规则模板（`AFTER_SALES_RULE`，`is_template=1`）和商品说明（`PRODUCT_DESCRIPTION`，仅返回在售商品文档）；支持 `docType`、`productId`、`shopId` 过滤，若店铺已在 `ai_shop_rule_selections` 选择售后规则模板则只返回所选模板。返回 `total` 与 `results[]`（`docId/docType/title/snippet/sourceUrl/score`），来源链接由后端加入回答跳转链接。检索采用向量 + 关键词混合分数（0.7 / 0.3）并按标题覆盖度/短语命中 Rerank，查询先经规则化改写；Embedding 异常自动降级关键词检索；文档通过 SQL 或管理员 `/admin/ai-knowledge` 页面维护，向量由 `EmbeddingProvider` 生成（本地/E2E 默认 `mock`，真实环境可切换百炼 `text-embedding-v4`）；检索日志与评估见 `docs/configuration.md` V28。
 
-**写操作（7 个，全部需按钮确认）**：`add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`。基于 AgentScope Permission `ASK` + `ConfirmResult` 恢复；批量动作全部确认/全部取消；确认 TTL 默认 5 分钟，过期由定时任务每 30 秒扫描；每次确认重新校验，事务 + 幂等键防重复执行。`create_order` 首版仅支持单店铺订单，自动选择最优可用优惠券，只创建 `PENDING_PAYMENT` 订单，支付必须用户手动完成。
+**写操作（9 个，全部需按钮确认）**：`add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`、`cancel_order`（取消待支付订单）、`confirm_receipt`（按 `orderId + subOrderId` 确认已发货店铺子单收货，`subOrderId` 来自 `get_order_detail`）。基于 AgentScope Permission `ASK` + `ConfirmResult` 恢复；批量动作全部确认/全部取消；确认 TTL 默认 5 分钟，过期由定时任务每 30 秒扫描；每次确认重新校验，事务 + 幂等键防重复执行。`create_order` 首版仅支持单店铺订单，自动选择最优可用优惠券，只创建 `PENDING_PAYMENT` 订单，支付必须用户手动完成。
 
 **限制与上下文**：默认限流 10 次/分钟、200 次/天；模型输出上限 800 token、最多 6 轮工具；上下文压缩在达到轮次阈值且估算 token 达到窗口 1/2 时先将最早工具结果替换为占位符，仍超过目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作；完整消息历史仍保存在 `ai_messages`。`traceId` 与 OpenTelemetry Span 用于请求观测（导出器/Langfuse 暂未接入）。

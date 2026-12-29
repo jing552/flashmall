@@ -538,6 +538,86 @@ class AiCustomerServiceIntegrationTest {
     }
 
     @Test
+    void aiRecommendProfileCancelAndConfirmReceiptWork() throws Exception {
+        String adminToken = login("admin", "admin123");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String categoryName = "AI偏好分类-" + suffix;
+        long categoryId = data(call("POST", "/api/admin/categories", adminToken,
+                Map.of("name", categoryName, "sortOrder", 1), 200)).get("id").asLong();
+        long productId = data(call("POST", "/api/admin/products", adminToken, Map.of(
+                "categoryId", categoryId,
+                "name", "华为AI测试手机-" + suffix,
+                "description", "用于AI偏好推荐与新写工具测试",
+                "imageUrl", "/demo-products/keyboard.jpg",
+                "price", 99,
+                "stock", 10), 200)).get("id").asLong();
+        call("PATCH", "/api/admin/products/" + productId + "/status", adminToken,
+                Map.of("status", "ON_SALE"), 200);
+        String buyer = registerBuyer("ai_tools_" + suffix);
+        call("PUT", "/api/ai/profile", buyer, Map.of(
+                "preferredCategories", List.of(categoryName),
+                "preferredBrands", List.of("华为"),
+                "budgetMin", 50, "budgetMax", 200,
+                "communicationStyle", "CONCISE"), 200);
+        long addressId = data(call("POST", "/api/user/addresses", buyer, Map.of(
+                "receiverName", "工具测试收货人", "receiverPhone", "13800138000",
+                "receiverAddress", "上海市浦东新区工具测试路 1 号", "tag", "家", "isDefault", true), 200))
+                .get("id").asLong();
+
+        String recommend = chat(buyer, null, "按偏好推荐商品");
+        assertThat(recommend).contains("正在按偏好推荐商品")
+                .contains("/products/" + productId)
+                .contains("event:message_end");
+        assertThat(streamText(recommend)).contains("已按你的偏好为你推荐商品");
+        Long recommendToolCalls = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_tool_calls WHERE tool_name = 'recommend_products' "
+                        + "AND status = 'SUCCESS'", Long.class);
+        assertThat(recommendToolCalls).isGreaterThanOrEqualTo(1);
+
+        String orderChat = chat(buyer, null, "用地址" + addressId + "下单商品" + productId);
+        String orderActionNo = extractFirst(orderChat, "\"actionNo\":\"(ACT[^\"]+)\"");
+        confirm(buyer, orderActionNo, true);
+        JsonNode latestOrder = waitForLatestOrder(buyer);
+        long orderId = latestOrder.get("id").asLong();
+        assertThat(latestOrder.get("status").asText()).isEqualTo("PENDING_PAYMENT");
+
+        String cancelChat = chat(buyer, null, "取消订单" + orderId);
+        assertThat(cancelChat).contains("event:action_required").contains("CANCEL_ORDER")
+                .contains("确认取消订单");
+        String cancelActionNo = extractFirst(cancelChat, "\"actionNo\":\"(ACT[^\"]+)\"");
+        JsonNode cancelAction = data(call("GET", "/api/ai/actions/" + cancelActionNo, buyer, null, 200));
+        assertThat(cancelAction.get("status").asText()).isEqualTo("PENDING");
+        String cancelConfirmed = confirm(buyer, cancelActionNo, true);
+        assertThat(cancelConfirmed).contains("EXECUTED");
+        assertThat(streamText(cancelConfirmed)).contains("已取消");
+        JsonNode cancelledOrder = data(call("GET", "/api/orders/" + orderId, buyer, null, 200));
+        assertThat(cancelledOrder.get("status").asText()).isEqualTo("CANCELLED");
+
+        String secondOrderChat = chat(buyer, null, "用地址" + addressId + "下单商品" + productId);
+        String secondActionNo = extractFirst(secondOrderChat, "\"actionNo\":\"(ACT[^\"]+)\"");
+        confirm(buyer, secondActionNo, true);
+        JsonNode secondOrder = waitForLatestOrder(buyer);
+        long secondOrderId = secondOrder.get("id").asLong();
+        long subOrderId = data(call("GET", "/api/orders/" + secondOrderId, buyer, null, 200))
+                .get("subOrders").get(0).get("id").asLong();
+        jdbcTemplate.update("UPDATE order_sub_orders SET status = 'SHIPPED', shipped_at = NOW() WHERE id = ?",
+                subOrderId);
+        jdbcTemplate.update("UPDATE orders SET status = 'SHIPPED', shipped_at = NOW() WHERE id = ?",
+                secondOrderId);
+
+        String receiptChat = chat(buyer, null, "确认收货 订单" + secondOrderId + " 发货单" + subOrderId);
+        assertThat(receiptChat).contains("event:action_required").contains("CONFIRM_RECEIPT")
+                .contains("确认收货");
+        String receiptActionNo = extractFirst(receiptChat, "\"actionNo\":\"(ACT[^\"]+)\"");
+        String receiptConfirmed = confirm(buyer, receiptActionNo, true);
+        assertThat(receiptConfirmed).contains("EXECUTED");
+        assertThat(streamText(receiptConfirmed)).contains("已确认收货");
+        JsonNode receivedOrder = data(call("GET", "/api/orders/" + secondOrderId, buyer, null, 200));
+        assertThat(receivedOrder.get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(receivedOrder.get("subOrders").get(0).get("status").asText()).isEqualTo("COMPLETED");
+    }
+
+    @Test
     void userProfileCrudAndMockAgentToolWork() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String buyer = registerBuyer("ai_profile_" + suffix);

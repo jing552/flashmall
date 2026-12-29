@@ -3,6 +3,8 @@ package com.flashmall.ai.model;
 import com.flashmall.ai.observability.AiTracing;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Per-call context injected through AgentScope RuntimeContext, never visible to the model.
@@ -14,6 +16,7 @@ public class AiTurnContext {
     private final Long userId;
     private final AiTracing.TraceHandle trace;
     private final List<AiLink> links = new ArrayList<>();
+    private final Map<String, String> readCache = new ConcurrentHashMap<>();
     private volatile Long assistantMessageId;
     private volatile String actionNo;
     private volatile Long toolCallStartNanos;
@@ -62,6 +65,16 @@ public class AiTurnContext {
 
     public synchronized List<AiLink> links() {
         return List.copyOf(links);
+    }
+
+    public String cachedRead(String key) {
+        return key == null ? null : readCache.get(key);
+    }
+
+    public void cacheRead(String key, String value) {
+        if (key != null && value != null) {
+            readCache.put(key, value);
+        }
     }
 
     public Long assistantMessageId() {

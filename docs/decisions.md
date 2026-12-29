@@ -18,6 +18,13 @@
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
+## 2026-12-29：`ai-service` P1 工具效率、画像推荐与写工具扩展
+
+- **读工具效率**：`AiToolSupport` 增加工具调用计数/耗时指标（`flashmall.ai.tool.calls`、`flashmall.ai.tool.latency`）与单轮读缓存（`readCached`），同一轮内重复调用 `list_categories`、`get_user_profile` 直接复用 JSON 并记录 `flashmall.ai.tool.cache`；不跨轮缓存，避免数据陈旧。
+- **画像推荐**：新增只读工具 `recommend_products(keyword?, limit?)`，自动读取当前用户画像的偏好分类/品牌/预算范围，在售商品按品牌匹配、分类匹配、有货与销量排序返回推荐理由（`recommendReason`），画像为空时退化为销量推荐；系统提示词引导无明确筛选条件时直接调用一次完成推荐。
+- **更多写工具**：新增 `cancel_order(orderId)`（取消本人待支付订单，复用 `OrderCancellationService.cancelByUser`，幂等）与 `confirm_receipt(orderId, subOrderId)`（确认本人某一店铺已发货子单收货，复用 `OrderService.confirmSubOrder`）；均纳入 `WRITE_TOOLS` ASK 确认卡片，新增预览卡片与 `get_order_detail.subOrders[].subOrderId` 字段；写工具由 7 个扩展到 9 个。
+- **测试**：`AiCustomerServiceIntegrationTest.aiRecommendProfileCancelAndConfirmReceiptWork` 覆盖画像推荐（工具调用、推荐理由、商品链接）、取消待支付订单确认执行与状态流转、确认收货确认执行与父/子单完成状态。
+
 ## 2026-12-29：`ai-service` P1 RAG 质量与知识库管理二期（V28）
 
 - **分支边界**：优化全部在 `ai-service` 分支进行，`main` 与云端保持已部署 V27；密钥仍只存本地 `.env.local` / 云端 env，不新增外部服务与密钥。

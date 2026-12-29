@@ -41,3 +41,4 @@
 - v-12.29.10 `ai-service` 分支 P0 体验优化：AI 回复 Markdown 安全渲染（marked + DOMPurify 白名单）、SSE 15 秒心跳与 45 秒模型/空闲超时、客户端断开/超时统一收尾且错误统一返回 JSON、停止生成/重新生成重试/复制/消息耗时/来源提示/确认卡片倒计时/上滑暂停自动滚动/历史会话搜索
 - v-12.29.11 `ai-service` 分支 P1 知识库能力：向量+关键词混合检索、规则化查询改写、本地 Rerank、Embedding 异常自动降级关键词检索；新增 V28 `ai_knowledge_retrieval_logs` 检索日志与 8 条评估集（mock 评估 8/8 通过）
 - v-12.29.12 知识库管理二期：管理员新增 `/admin/ai-knowledge` 页面与管理接口（文档增删改/启停/重建索引/检索日志/检索评估），卖家新增 `/seller/ai-rule` 页面选择本店优先使用的售后规则模板（`/api/seller/ai/knowledge/rule`）
+- v-12.29.13 `ai-service` 分支 P1 工具效率与写工具扩展：新增 `recommend_products` 按画像预算/品牌/分类推荐商品；同轮读缓存与工具调用指标；新增 2 个确认写工具 `cancel_order` 取消待支付订单与 `confirm_receipt` 确认已发货店铺子单收货（写工具 7→9），补充预览卡片与 `subOrderId`
