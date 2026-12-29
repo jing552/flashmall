@@ -23,6 +23,11 @@ const CATEGORY_ICONS: Record<string, string> = {
   服饰鞋包: '👟',
   食品饮料: '☕',
   图书文创: '📚',
+  家用电器: '🔌',
+  美妆个护: '💄',
+  运动户外: '🏃',
+  母婴玩具: '🧸',
+  汽车用品: '🚗',
 }
 
 const route = useRoute()
