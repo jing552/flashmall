@@ -4,8 +4,8 @@
 
 ## 快速概览
 
-- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V27**）；`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并部署 AI 客服（V24）、AI 知识库 RAG 与百炼 Embedding（V25–V26）、服务端用户画像（V27）；后续优化在 `ai-service` 分支进行，P0 体验优化与 P1 RAG/知识库管理二期已完成（V28 仅分支，待合并 `main`）。
-- **后端质量**：`main` / AI 合并后全量 **68 个**测试通过（含 `AiCustomerServiceIntegrationTest` 5（只读查询/写操作确认/AI 下单/失败兜底/知识库/用户画像）、`AiCompactionIntegrationTest` 1、`AiContextCompactionMiddlewareTest` 1、`AiKnowledgeUnitTest` 1，以及既有 V23 正向物流/找回密码、V22 Outbox、V21 售后、V20 退货、V19 父子订单等；`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4–7 分钟）。
+- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V27**）；`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并部署 AI 客服（V24）、AI 知识库 RAG 与百炼 Embedding（V25–V26）、服务端用户画像（V27）；后续优化在 `ai-service` 分支进行，P0 体验优化、P1（RAG/知识库管理/工具效率/画像推荐/写工具扩展）与 P2（AI 运行统计与每日 Token 配额）已完成（V28 仅分支，待合并 `main`）。
+- **后端质量**：`main` / AI 合并后全量 **68 个**测试通过（V24–V27）；`ai-service` 分支全量 **73 个**测试通过（新增 `AiQueryRewriterTest` 1 个 + `AiCustomerServiceIntegrationTest` 4 个，现 9 个覆盖知识库混合检索/管理/卖家规则/画像推荐/取消订单/确认收货/统计与 Token 配额；`mvn -B -ntp test` 0 失败，Surefire `forkCount=4` 约 4.4 分钟）。
 - **前端质量**：`pnpm build` 通过（当前云端入口 `index-C2GB7QiE.js`）；Playwright（Edge 通道）**19 个**冒烟用例通过（AI 客服 4 个：悬浮窗隐藏/查询/写确认/取消/历史、刷新恢复上次会话、知识库检索、服务端画像读取与个人中心无修改入口；以及原有找回密码/运费/积分/售后退货等 15 个；需本地后端以 `--spring.profiles.active=e2e` 启动）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
 - **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围/叠加与逐张快照、优化包 → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 领券中心原地更新修复 → M19 积分系统一期 → **M20 积分系统二期（优惠券与实物奖励兑换、后台积分管理、规则后台可编辑、手动调账、个人中心侧边栏加回「我的积分」）** → 订单页新增积分兑换分区 → 独立店铺主页与商品详情店铺入口 → 商品卡片销量档位 → 积分兑换同款券多张持有与每日/每周限次 → 四项体验与权限优化 → **卖家负责商城订单发货与淘式父子订单（V19）、按店铺选券、管理员订单只读** → 退货退款模块（V20） → 售后与工程优化（V21–V22） → **基础能力补齐方案 A（V23）：正向发货物流、发货 7 天自动确认收货、手机号验证码找回密码**。
 - **本地运行**：后端 `http://localhost:18080`（Flyway V23，E2E 联调加 `--spring.profiles.active=e2e`）、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
@@ -27,6 +27,12 @@
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
 
+## 2026-12-29 `ai-service` P2 可观测性与成本控制（待合并 `main`）
+
+- **AI 运行统计**：新增 `AiAdminStatsService` 与 `GET /api/admin/ai/stats?days=7`（仅 ADMIN），从既有 AI 表与 V28 检索日志表统计今日会话数、用户/助手消息数、模型调用成功/失败/Token（输入/输出/总）/平均耗时、工具调用/失败/平均耗时、确认动作各状态、知识检索次数/平均耗时，并返回近 N 日调用趋势与今日热门工具 Top 8；`/admin/ai-knowledge` 顶部新增「AI 运行概览」卡片并支持刷新（不新增数据表，不改动知识库列表结构）。
+- **Token 配额（成本控制）**：新增 `AiCostGuard`，用 Redis `flashmall:ai:tokens:day:{userId}:{yyyyMMdd}`（保留 2 天）累计每用户每日模型 Token；`AI_DAILY_TOKEN_LIMIT` 默认 `300000`（0 关闭），`/api/ai/chat` 与确认接口在限流后检查配额，超过返回 429 统一 JSON「今日 AI 服务额度已用完，请明天再试」；模型调用成功后累加 `total_tokens`；Redis 异常 fail-open，不影响正常对话。
+- **验证**：`AiCustomerServiceIntegrationTest` 9 个用例通过（新增 `aiAdminStatsAndDailyTokenBudgetWork` 验证统计接口结构、卖家 403/游客 401、Token 配额耗尽 429 JSON 提示）；`pnpm build` 通过；Playwright Edge 全量 **21 个**用例通过（管理员知识库用例新增「AI 运行概览」与 Token 消耗断言）；分支全量后端 **73 个**测试通过（0 失败）。
+
 ## 2026-12-29 `ai-service` P1 工具效率、画像推荐与写工具扩展（待合并 `main`）
 
 - **工具效率与指标**：`AiToolSupport` 新增 `flashmall.ai.tool.calls`（按工具/类型/结果）、`flashmall.ai.tool.latency` 指标与 `readCached` 单轮读缓存；`list_categories`、`get_user_profile` 同一轮重复调用命中缓存（`flashmall.ai.tool.cache`），不跨轮缓存避免数据陈旧。
@@ -40,7 +46,7 @@
 - **检索日志（V28）**：Flyway V28 新增 `ai_knowledge_retrieval_logs` 记录原始查询、改写后查询、过滤条件、命中数、最高分、耗时、Embedding Provider/模型与命中摘要 JSON（日志写入失败不影响检索）。
 - **评估集**：新增 `backend/flashmall-app/src/main/resources/ai/retrieval-eval.json`（8 条 FAQ/售后规则用例）与 `AiKnowledgeEvalService`；本地 E2E mock + 混合检索评估 **8/8 通过**，支持通过管理接口/页面随时运行。
 - **知识库管理二期**：管理员新增 `/api/admin/ai/knowledge/docs`（列表/详情/新建/更新/启停/删除）、`POST /reindex`、`GET /logs`、`GET /eval`，新增 `/admin/ai-knowledge` 页面（筛选、编辑、重建索引、检索评估与日志弹窗）；卖家新增 `GET/PUT /api/seller/ai/knowledge/rule` 与 `/seller/ai-rule` 页面选择本店优先使用的平台售后规则模板；保留 SQL 维护方式。
-- **验证**：后端 `AiCustomerServiceIntegrationTest` 7 个用例通过（新增混合检索/日志/评估、知识库管理 CRUD/权限/卖家规则选择 2 个）；`AiKnowledgeUnitTest`、`AiQueryRewriterTest`（规则改写与关键词评分）通过；`pnpm build` 通过；Playwright Edge 全量 **21 个**用例通过（新增管理员知识库维护、卖家规则选择 2 个）。全量后端测试将在 P1 全部完成后统一复跑并记录最终数量。
+- **验证**：后端 `AiCustomerServiceIntegrationTest` 7 个用例通过（新增混合检索/日志/评估、知识库管理 CRUD/权限/卖家规则选择 2 个）；`AiKnowledgeUnitTest`、`AiQueryRewriterTest`（规则改写与关键词评分）通过；`pnpm build` 通过；Playwright Edge 全量 **21 个**用例通过（新增管理员知识库维护、卖家规则选择 2 个）；分支全量后端最终复跑 **73 个**测试通过（0 失败）。
 
 ## 2026-12-29 `ai-service` P0 体验优化（待合并 `main`）
 

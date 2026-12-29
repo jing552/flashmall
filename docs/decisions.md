@@ -18,6 +18,12 @@
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
+## 2026-12-29：`ai-service` P2 可观测性与成本控制
+
+- **运行统计**：新增 `AiAdminStatsService` 与 `GET /api/admin/ai/stats?days=7`（仅 ADMIN），返回今日会话/用户提问/助手消息数、模型调用成功/失败/Token（输入/输出/总）/平均耗时、工具调用与失败/平均耗时、确认动作各状态数、知识检索次数/平均耗时、近 N 日调用趋势与今日热门工具 Top 8；数据全部来自既有 `ai_*` 表与 `ai_knowledge_retrieval_logs`，不新增表。管理员 `/admin/ai-knowledge` 页面顶部增加「AI 运行概览」卡片展示今日指标与热门工具并支持刷新。
+- **成本控制**：新增 `AiCostGuard` 基于 Redis 记录每用户每日模型 Token 用量（`flashmall:ai:tokens:day:{userId}:{yyyyMMdd}`，保留 2 天），`AI_DAILY_TOKEN_LIMIT` 默认 `300000`；`/api/ai/chat` 与确认接口在限流后校验配额，超出返回 429「今日 AI 服务额度已用完，请明天再试」；模型调用结束后累加 `total_tokens`；Redis 异常 fail-open 不阻断正常对话。响应仍为统一 JSON，不暴露内部实现。
+- **测试**：`AiCustomerServiceIntegrationTest.aiAdminStatsAndDailyTokenBudgetWork` 覆盖管理员统计接口结构与权限（卖家 403/游客 401）、Token 配额耗尽后 429 JSON 提示。
+
 ## 2026-12-29：`ai-service` P1 工具效率、画像推荐与写工具扩展
 
 - **读工具效率**：`AiToolSupport` 增加工具调用计数/耗时指标（`flashmall.ai.tool.calls`、`flashmall.ai.tool.latency`）与单轮读缓存（`readCached`），同一轮内重复调用 `list_categories`、`get_user_profile` 直接复用 JSON 并记录 `flashmall.ai.tool.cache`；不跨轮缓存，避免数据陈旧。

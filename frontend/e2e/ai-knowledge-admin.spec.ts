@@ -6,6 +6,8 @@ test('管理员可维护 AI 知识文档并查看检索评估与日志', async (
   await applyBrowserSession(page, admin)
   await page.goto('/admin/ai-knowledge')
   await expect(page.locator('.admin-page-head')).toContainText('AI 知识库')
+  await expect(page.getByTestId('ai-stats-card')).toContainText('AI 运行概览')
+  await expect(page.getByTestId('ai-stats-card')).toContainText('Token 消耗')
   await expect(page.locator('.el-table__body tbody tr').first()).toBeVisible({ timeout: 15_000 })
 
   const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`

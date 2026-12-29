@@ -942,3 +942,48 @@ export interface AiSellerRuleView {
   templates: AiSellerRuleTemplate[]
 }
 
+export interface AiAdminStatsToday {
+  conversations: number
+  userMessages: number
+  assistantMessages: number
+  modelCalls: number
+  modelSuccess: number
+  modelFailed: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  avgLatencyMs: number
+  toolCalls: number
+  toolErrors: number
+  avgToolDurationMs: number
+  pendingActions: number
+  executedActions: number
+  rejectedActions: number
+  expiredActions: number
+  failedActions: number
+  retrievalLogs: number
+  avgRetrievalLatencyMs: number
+}
+
+export interface AiAdminStatsDaily {
+  date: string
+  calls: number
+  tokens: number
+  success: number
+  failed: number
+  avgLatencyMs: number
+}
+
+export interface AiAdminStatsTool {
+  tool: string
+  calls: number
+  errors: number
+  avgDurationMs: number
+}
+
+export interface AiAdminStats {
+  today: AiAdminStatsToday
+  daily: AiAdminStatsDaily[]
+  topTools: AiAdminStatsTool[]
+}
+

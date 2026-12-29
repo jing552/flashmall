@@ -37,6 +37,7 @@ import com.flashmall.ai.knowledge.AiKnowledgeEvalService;
 import com.flashmall.ai.knowledge.AiKnowledgeSearchService;
 import com.flashmall.ai.knowledge.AiKnowledgeSearchService.KnowledgeHit;
 import com.flashmall.ai.service.AiActionExpiryScheduler;
+import com.flashmall.ai.service.AiCostGuard;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
 import java.util.List;
 
@@ -91,6 +92,9 @@ class AiCustomerServiceIntegrationTest {
 
     @Autowired
     AiKnowledgeEvalService knowledgeEvalService;
+
+    @Autowired
+    AiCostGuard costGuard;
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -477,6 +481,41 @@ class AiCustomerServiceIntegrationTest {
         assertThat(String.valueOf(row.get("rewritten_query"))).contains("积分");
         assertThat(String.valueOf(row.get("hits_json")))
                 .contains("vectorScore").contains("keywordScore");
+    }
+
+    @Test
+    void aiAdminStatsAndDailyTokenBudgetWork() throws Exception {
+        String adminToken = login("admin", "admin123");
+        JsonNode stats = data(call("GET", "/api/admin/ai/stats?days=7", adminToken, null, 200));
+        assertThat(stats.get("today").get("modelCalls").asLong()).isGreaterThanOrEqualTo(0);
+        assertThat(stats.get("today").has("totalTokens")).isTrue();
+        assertThat(stats.get("today").has("toolCalls")).isTrue();
+        assertThat(stats.get("daily").size()).isEqualTo(7);
+        assertThat(stats.get("topTools").isArray()).isTrue();
+        String sellerToken = login("seller", "seller123");
+        call("GET", "/api/admin/ai/stats", sellerToken, null, 403);
+        call("GET", "/api/admin/ai/stats", null, null, 401);
+
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String username = "ai_cost_" + suffix;
+        String buyerToken = registerBuyer(username);
+        Long buyerId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE username = ?", Long.class, username);
+        assertThat(buyerId).isNotNull();
+        costGuard.recordTokens(buyerId, (int) costGuard.dailyTokenLimit());
+        assertThat(costGuard.usedTokens(buyerId)).isGreaterThanOrEqualTo(costGuard.dailyTokenLimit());
+        HttpResponse<String> limited = http.send(HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/api/ai/chat"))
+                .header("Authorization", "Bearer " + buyerToken)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"message\":\"你好\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(limited.statusCode()).isEqualTo(429);
+        assertThat(limited.headers().firstValue("Content-Type").orElse(""))
+                .startsWith("application/json");
+        assertThat(limited.body()).contains("今日 AI 服务额度已用完");
     }
 
     @Test

@@ -5,6 +5,7 @@ import {
   adminCreateAiKnowledgeDocApi,
   adminDeleteAiKnowledgeDocApi,
   adminGetAiKnowledgeDocApi,
+  adminGetAiStatsApi,
   adminListAiKnowledgeDocsApi,
   adminListAiKnowledgeLogsApi,
   adminReindexAiKnowledgeApi,
@@ -16,6 +17,7 @@ import { getErrorMessage } from '../../api/http'
 import { confirmDialog } from '../../utils/dialog'
 import { formatDateTime } from '../../utils/format'
 import type {
+  AiAdminStats,
   AiKnowledgeDoc,
   AiKnowledgeDocPayload,
   AiKnowledgeEvalReport,
@@ -94,8 +96,23 @@ async function loadDocs() {
   }
 }
 
+const stats = ref<AiAdminStats | null>(null)
+const statsLoading = ref(false)
+
+async function loadStats() {
+  statsLoading.value = true
+  try {
+    stats.value = await adminGetAiStatsApi(7)
+  } catch {
+    stats.value = null
+  } finally {
+    statsLoading.value = false
+  }
+}
+
 onMounted(() => {
   void loadDocs()
+  void loadStats()
 })
 
 function handleSearch() {
@@ -306,6 +323,57 @@ function scoreText(value?: number | null): string {
           + 新建文档
         </el-button>
       </div>
+    </div>
+
+    <div class="fm-card ai-stats-card" data-testid="ai-stats-card">
+      <div class="stats-head">
+        <strong>AI 运行概览（今日）</strong>
+        <el-button link type="primary" :loading="statsLoading" @click="loadStats">刷新</el-button>
+      </div>
+      <div v-if="!stats" class="muted">暂无统计数据</div>
+      <template v-else>
+        <div class="stats-grid">
+          <div class="stat-item">
+            <span>今日会话</span>
+            <strong>{{ stats.today.conversations }}</strong>
+          </div>
+          <div class="stat-item">
+            <span>模型调用</span>
+            <strong>{{ stats.today.modelCalls }}</strong>
+            <small>成功 {{ stats.today.modelSuccess }} / 失败 {{ stats.today.modelFailed }}</small>
+          </div>
+          <div class="stat-item">
+            <span>Token 消耗</span>
+            <strong>{{ stats.today.totalTokens }}</strong>
+            <small>输入 {{ stats.today.promptTokens }} / 输出 {{ stats.today.completionTokens }}</small>
+          </div>
+          <div class="stat-item">
+            <span>平均模型耗时</span>
+            <strong>{{ stats.today.avgLatencyMs }} ms</strong>
+          </div>
+          <div class="stat-item">
+            <span>工具调用</span>
+            <strong>{{ stats.today.toolCalls }}</strong>
+            <small>失败 {{ stats.today.toolErrors }} / 平均 {{ stats.today.avgToolDurationMs }} ms</small>
+          </div>
+          <div class="stat-item">
+            <span>确认动作</span>
+            <strong>{{ stats.today.executedActions }} 已执行</strong>
+            <small>待确认 {{ stats.today.pendingActions }} / 取消 {{ stats.today.rejectedActions }} / 过期 {{ stats.today.expiredActions }}</small>
+          </div>
+          <div class="stat-item">
+            <span>知识检索</span>
+            <strong>{{ stats.today.retrievalLogs }}</strong>
+            <small>平均 {{ stats.today.avgRetrievalLatencyMs }} ms</small>
+          </div>
+        </div>
+        <div v-if="stats.topTools.length > 0" class="stats-tools">
+          <span class="muted">今日热门工具：</span>
+          <span v-for="tool in stats.topTools" :key="tool.tool" class="tool-chip">
+            {{ tool.tool }} ×{{ tool.calls }}（{{ tool.avgDurationMs }}ms）
+          </span>
+        </div>
+      </template>
     </div>
 
     <div class="fm-card admin-filter-card">
@@ -535,6 +603,65 @@ function scoreText(value?: number | null): string {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.ai-stats-card {
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid #f3e4d9;
+  border-radius: 10px;
+  background: #fffdfb;
+}
+
+.stat-item span {
+  color: #9a877c;
+  font-size: 12px;
+}
+
+.stat-item strong {
+  color: #2c2320;
+  font-size: 16px;
+}
+
+.stat-item small {
+  color: #a39085;
+  font-size: 11px;
+}
+
+.stats-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.tool-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff4eb;
+  color: #b4531c;
 }
 
 .doc-cell {

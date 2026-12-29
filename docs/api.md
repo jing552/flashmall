@@ -311,6 +311,7 @@
 | GET | `/api/admin/ai/knowledge/logs?limit=50` | 最近知识检索日志（查询词、改写后查询、命中数、最高分、耗时等） |
 | GET | `/api/admin/ai/knowledge/eval` | 运行内置检索评估集，返回通过数、通过率与逐条命中标题/耗时 |
 | GET/PUT | `/api/seller/ai/knowledge/rule` | 卖家查询/保存本店优先使用的售后规则模板（`{ ruleDocId }`，`null` 清除选择；仅本店模板可选，仅 SELLER） |
+| GET | `/api/admin/ai/stats?days=7` | 管理员查看 AI 运行统计：今日会话/提问、模型调用与 Token/平均耗时、工具调用、确认动作状态、知识检索次数，近 N 日趋势与热门工具 Top 8（仅 ADMIN） |
 
 **SSE 事件**：`session`（会话号）、`text_delta`（流式文本）、`tool_status`（工具调用状态提示）、`action_required`（写操作确认卡片）、`action_result`（确认执行结果状态）、`fallback`（统一兜底文案，不暴露模型/供应商/HTTP 异常）、`message_end`（`status`、`links`、`traceId`、`elapsedMs`）；流式期间每 15 秒发送 `:keepalive` 注释心跳，模型/空闲超时 45 秒后统一兜底收尾。
 
@@ -320,4 +321,4 @@
 
 **写操作（9 个，全部需按钮确认）**：`add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`、`cancel_order`（取消待支付订单）、`confirm_receipt`（按 `orderId + subOrderId` 确认已发货店铺子单收货，`subOrderId` 来自 `get_order_detail`）。基于 AgentScope Permission `ASK` + `ConfirmResult` 恢复；批量动作全部确认/全部取消；确认 TTL 默认 5 分钟，过期由定时任务每 30 秒扫描；每次确认重新校验，事务 + 幂等键防重复执行。`create_order` 首版仅支持单店铺订单，自动选择最优可用优惠券，只创建 `PENDING_PAYMENT` 订单，支付必须用户手动完成。
 
-**限制与上下文**：默认限流 10 次/分钟、200 次/天；模型输出上限 800 token、最多 6 轮工具；上下文压缩在达到轮次阈值且估算 token 达到窗口 1/2 时先将最早工具结果替换为占位符，仍超过目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作；完整消息历史仍保存在 `ai_messages`。`traceId` 与 OpenTelemetry Span 用于请求观测（导出器/Langfuse 暂未接入）。
+**限制与上下文**：默认限流 10 次/分钟、200 次/天、每用户每日模型 Token 配额 300000（超出返回 429 JSON 提示）；模型输出上限 800 token、最多 6 轮工具；上下文压缩在达到轮次阈值且估算 token 达到窗口 1/2 时先将最早工具结果替换为占位符，仍超过目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作；完整消息历史仍保存在 `ai_messages`。`traceId` 与 OpenTelemetry Span 用于请求观测（导出器/Langfuse 暂未接入）。

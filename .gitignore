@@ -13,6 +13,7 @@ Thumbs.db
 
 # Backend
 backend/**/target/
+backend/uploads/
 poc/**/target/
 *.log
 

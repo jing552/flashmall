@@ -73,12 +73,14 @@ public class AiChatService {
     private final ObjectMapper objectMapper;
     private final StringRedisTemplate redisTemplate;
     private final MeterRegistry meterRegistry;
+    private final AiCostGuard costGuard;
 
     public AiChatService(AiProperties properties, ReActAgent aiCustomerServiceAgent,
                          AiConversationService conversationService, AiActionService actionService,
                          AiActionPreviewService previewService, AiTracing tracing,
                          AiModelResolver modelResolver, AiStore store, ObjectMapper objectMapper,
-                         StringRedisTemplate redisTemplate, MeterRegistry meterRegistry) {
+                         StringRedisTemplate redisTemplate, MeterRegistry meterRegistry,
+                         AiCostGuard costGuard) {
         this.properties = properties;
         this.agent = aiCustomerServiceAgent;
         this.conversationService = conversationService;
@@ -90,6 +92,7 @@ public class AiChatService {
         this.objectMapper = objectMapper;
         this.redisTemplate = redisTemplate;
         this.meterRegistry = meterRegistry;
+        this.costGuard = costGuard;
     }
 
     public boolean enabled() {
@@ -117,6 +120,7 @@ public class AiChatService {
                     "消息不能超过 " + properties.maxInputChars() + " 个字符，请精简后再试");
         }
         checkRateLimit(userId);
+        costGuard.ensureWithinLimit(userId);
         AiConversation conversation = (conversationNo == null || conversationNo.isBlank())
                 ? conversationService.createConversation(userId)
                 : conversationService.requireOwned(conversationNo, userId);
@@ -139,6 +143,7 @@ public class AiChatService {
     public SseEmitter confirmAction(Long userId, String actionNo, Boolean approved) {
         requireEnabled();
         checkRateLimit(userId);
+        costGuard.ensureWithinLimit(userId);
         boolean approve = Boolean.TRUE.equals(approved);
         AiActionService.DecisionOutcome outcome = actionService.prepareDecision(actionNo, userId, approve);
         AiPendingAction action = outcome.action();
@@ -291,6 +296,7 @@ public class AiChatService {
         int completion = usage == null ? 0 : usage.getOutputTokens();
         int total = usage == null ? prompt + completion : usage.getTotalTokens() > 0
                 ? usage.getTotalTokens() : prompt + completion;
+        costGuard.recordTokens(state.userId, total);
         store.insertModelCall(state.conversation.id(), null, state.userId, "CHAT",
                 modelResolver.providerName(), modelResolver.modelName(),
                 usage == null ? null : prompt, usage == null ? null : completion,

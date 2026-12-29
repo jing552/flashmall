@@ -1,5 +1,6 @@
 import { apiRequest } from './http'
 import type {
+  AiAdminStats,
   AiKnowledgeDoc,
   AiKnowledgeDocPayload,
   AiKnowledgeEvalReport,
@@ -89,6 +90,14 @@ export function adminRunAiKnowledgeEvalApi(): Promise<AiKnowledgeEvalReport> {
   return apiRequest<AiKnowledgeEvalReport>({
     url: '/admin/ai/knowledge/eval',
     method: 'get',
+  })
+}
+
+export function adminGetAiStatsApi(days = 7): Promise<AiAdminStats> {
+  return apiRequest<AiAdminStats>({
+    url: '/admin/ai/stats',
+    method: 'get',
+    params: { days },
   })
 }
 
