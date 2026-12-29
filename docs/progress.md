@@ -4,11 +4,11 @@
 
 ## 快速概览
 
-- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V27**）；`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并部署 AI 客服（V24）、AI 知识库 RAG 与百炼 Embedding（V25–V26）、服务端用户画像（V27）；后续优化在 `ai-service` 分支进行，P0 体验优化、P1（RAG/知识库管理/工具效率/画像推荐/写工具扩展）与 P2（AI 运行统计与每日 Token 配额）已完成（V28 仅分支，待合并 `main`）。
-- **后端质量**：`main` / AI 合并后全量 **68 个**测试通过（V24–V27）；`ai-service` 分支全量 **73 个**测试通过（新增 `AiQueryRewriterTest` 1 个 + `AiCustomerServiceIntegrationTest` 4 个，现 9 个覆盖知识库混合检索/管理/卖家规则/画像推荐/取消订单/确认收货/统计与 Token 配额；`mvn -B -ntp test` 0 失败，Surefire `forkCount=4` 约 4.4 分钟）。
-- **前端质量**：`pnpm build` 通过（当前云端入口 `index-C2GB7QiE.js`）；Playwright（Edge 通道）**19 个**冒烟用例通过（AI 客服 4 个：悬浮窗隐藏/查询/写确认/取消/历史、刷新恢复上次会话、知识库检索、服务端画像读取与个人中心无修改入口；以及原有找回密码/运费/积分/售后退货等 15 个；需本地后端以 `--spring.profiles.active=e2e` 启动）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
+- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V28**）；`ai-service` 已合并到 `main`（merge commit `2b54b01`）并部署：AI 客服、知识库 RAG、百炼 Embedding、服务端用户画像、P0 体验优化、P1（混合检索/管理后台/画像推荐/写工具扩展）与 P2（AI 运行统计/每日 Token 配额）。
+- **后端质量**：`main` 全量 **73 个**测试通过（含新增 `AiQueryRewriterTest` 1 个 + `AiCustomerServiceIntegrationTest` 4 个，现 9 个覆盖知识库混合检索/管理/卖家规则/画像推荐/取消订单/确认收货/统计与 Token 配额；`mvn -B -ntp test` 0 失败，Surefire `forkCount=4` 约 4.4 分钟）。
+- **前端质量**：`pnpm build` 通过（当前云端入口 `index-Bb6_p_ym.js`）；Playwright（Edge 通道）**21 个**冒烟用例通过（AI 客服 4 个 + 管理员知识库/卖家规则 2 个以及原有 15 个；需本地后端以 `--spring.profiles.active=e2e` 启动）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
 - **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围/叠加与逐张快照、优化包 → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 领券中心原地更新修复 → M19 积分系统一期 → **M20 积分系统二期（优惠券与实物奖励兑换、后台积分管理、规则后台可编辑、手动调账、个人中心侧边栏加回「我的积分」）** → 订单页新增积分兑换分区 → 独立店铺主页与商品详情店铺入口 → 商品卡片销量档位 → 积分兑换同款券多张持有与每日/每周限次 → 四项体验与权限优化 → **卖家负责商城订单发货与淘式父子订单（V19）、按店铺选券、管理员订单只读** → 退货退款模块（V20） → 售后与工程优化（V21–V22） → **基础能力补齐方案 A（V23）：正向发货物流、发货 7 天自动确认收货、手机号验证码找回密码**。
-- **本地运行**：后端 `http://localhost:18080`（Flyway V23，E2E 联调加 `--spring.profiles.active=e2e`）、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
+- **本地运行**：后端 `http://localhost:18080`（Flyway V28；本地真实 AI 从 `backend/.env.local` 注入环境变量，E2E 联调加 `--spring.profiles.active=e2e`）、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
 
 ## 阶段索引
 
@@ -27,7 +27,13 @@
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
 
-## 2026-12-29 `ai-service` P2 可观测性与成本控制（待合并 `main`）
+## 2026-12-29 `ai-service` 合并 main 并部署云端（V28）
+
+- **合并与推送**：`ai-service` 通过 merge commit `2b54b01` 合并到 `main` 并推送 `origin/main`（包含 `452ac23`、`6ba8716`、`758d1eb`、`0ff5c7a` 四个提交）；部署前本地真实 API 冒烟已验证 DeepSeek + 百炼 Embedding（知识库问答、`recommend_products`、`cancel_order` 确认卡与确认恢复，均无 fallback；管理员统计显示本轮 +6 次模型调用、+20,269 Token、+3 次工具调用、+1 次检索日志）。
+- **云端部署（2026-12-29 18:25–18:26）**：上传新 jar 与前端 dist（入口 `index-Bb6_p_ym.js`），备份旧 jar `flashmall-app.jar.bak-20261229182553`、旧 env `flashmall.env.bak-20261229182553`（权限 600）、数据库 `flashmall-db-bak-20261229182553.sql.gz`；`systemctl restart flashmall` 成功，`systemd active`、健康检查 `UP`；Flyway 自动执行 `V28 - create ai knowledge retrieval logs`，当前云端 schema **v28**；nginx `/api/ai/` SSE 独立 location（180s/关闭 buffering+cache+gzip）保留；云端 `ai_knowledge_docs` 10 篇、`ai_knowledge_chunks` 10 行均为 `bailian/text-embedding-v4`、在售商品 53、子单 27 不变；云端 env 变量名包含 DeepSeek 与百炼配置（仅检查变量名，不打印值，不进仓库）。
+- **云端非 Token 冒烟**：公网 `GET /api/health` `UP`；`GET /api/products` 总数 53；`/` 与 `index-Bb6_p_ym.js` 200；`/admin/ai-knowledge`、`/seller/ai-rule`、`/orders` SPA 路由 200；游客 `/api/ai/config` 401；新注册买家 `/api/ai/config` 返回 `enabled=true`、`GET /api/ai/profile` 200；默认管理员/卖家账号登录返回 401（云端使用非默认凭据，未尝试猜测），新管理/卖家接口已由本地集成测试与前端 E2E 覆盖。按约定未在云端执行真实 DeepSeek/百炼 Token 冒烟，待需要时另行申请确认。
+
+## 2026-12-29 `ai-service` P2 可观测性与成本控制（已合并部署）
 
 - **AI 运行统计**：新增 `AiAdminStatsService` 与 `GET /api/admin/ai/stats?days=7`（仅 ADMIN），从既有 AI 表与 V28 检索日志表统计今日会话数、用户/助手消息数、模型调用成功/失败/Token（输入/输出/总）/平均耗时、工具调用/失败/平均耗时、确认动作各状态、知识检索次数/平均耗时，并返回近 N 日调用趋势与今日热门工具 Top 8；`/admin/ai-knowledge` 顶部新增「AI 运行概览」卡片并支持刷新（不新增数据表，不改动知识库列表结构）。
 - **Token 配额（成本控制）**：新增 `AiCostGuard`，用 Redis `flashmall:ai:tokens:day:{userId}:{yyyyMMdd}`（保留 2 天）累计每用户每日模型 Token；`AI_DAILY_TOKEN_LIMIT` 默认 `300000`（0 关闭），`/api/ai/chat` 与确认接口在限流后检查配额，超过返回 429 统一 JSON「今日 AI 服务额度已用完，请明天再试」；模型调用成功后累加 `total_tokens`；Redis 异常 fail-open，不影响正常对话。

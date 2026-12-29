@@ -93,6 +93,7 @@ java -Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
 | 限时秒杀与体验优化（M15+） | 2026-12-25 升级后端 jar 与前端 dist；Flyway V11 创建秒杀活动/用户配额/秒杀订单表并预置 2 场秒杀；上线订阅式头像菜单徽标（聊天/通知/购物车/未处理订单）、简洁登录注册、管理员权限边界、商品详情活动信息、结算地址自动保存、三栏顶部导航与窄屏修复；云端核对健康检查 UP 与最新入口资源 |
 | Swap | 创建 2G `/swapfile` 并写入 `/etc/fstab` |
 | AI 客服 / 知识库 / 用户画像（M24–V27） | 2026-12-29 合并 `feature/ai-customer-service` 到 `main`（`8234d6c`）并部署：Flyway 自动执行 V24–V27（当前 v27）；`/opt/flashmall/flashmall.env` 增加 DeepSeek 与百炼 Embedding 配置（Key 仅云端 env）；nginx 增加 `/api/ai/` SSE location（180s 读/写超时、关闭 buffering/cache/gzip）；旧 jar 备份 `flashmall-app.jar.bak-20261229171259`、env 备份 `flashmall.env.bak-20261229171259`、数据库备份 `flashmall-db-bak-20261229171259.sql.gz`；云端验证 10 篇知识文档均由 `bailian/text-embedding-v4` 重建、53 商品不变、真实 DeepSeek 调用 `search_knowledge_base` 返回售后规则与 `/orders?section=returns` 链接、用户画像 CRUD 正常 |
+| AI P0/P1/P2 优化（V28） | 2026-12-29 合并 `ai-service` 到 `main`（`2b54b01`）并部署：Flyway 自动执行 V28（当前 v28，新增 `ai_knowledge_retrieval_logs`）；入口 `index-Bb6_p_ym.js`；备份 `flashmall-app.jar.bak-20261229182553`、`flashmall.env.bak-20261229182553`、`flashmall-db-bak-20261229182553.sql.gz`；健康 `UP`、10 篇知识文档仍为百炼 v4 向量、53 商品/27 子单不变；公网验证商品 53、静态资源/SPA `/admin/ai-knowledge`、`/seller/ai-rule` 200、游客 AI config 401、买家 config enabled/profile 200；云端未主动执行真实 Token 冒烟 |
 | 监控/压测 | 本地电脑运行 Prometheus/Grafana；k6 同时在本地经 SSH 隧道及临时上传到云端本机两种方式复测，测试后已清理临时 k6 与压测数据 |
 
 **公网访问注意事项**：

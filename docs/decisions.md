@@ -18,6 +18,12 @@
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
+## 2026-12-29：`ai-service` 合并 main 并部署云端（V28）
+
+- **合并与发布**：`ai-service` 合并到 `main`（merge commit `2b54b01`）并推送；部署前完成本地真实 DeepSeek/百炼冒烟（验证知识库检索、`recommend_products`、`cancel_order` 真实工具调用与确认执行），密钥只通过本地忽略的 `backend/.env.local` / 云端 env 注入，未入库、未打印。
+- **部署**：云端备份旧 jar `flashmall-app.jar.bak-20261229182553`、env `flashmall.env.bak-20261229182553`、数据库 `flashmall-db-bak-20261229182553.sql.gz`；Flyway V28 生效、健康 `UP`、前端入口 `index-Bb6_p_ym.js`；nginx SSE 配置保持不变；云端 10 篇知识文档继续使用百炼 v4 向量、53 商品与 27 子单不变。
+- **验证边界**：云端验证了健康、静态资源/SPA、游客 401、买家 AI config/profile 与数据库版本/数据；按用户要求不主动在云端执行真实 Token 消耗调用（后续需另行确认），云端默认管理员/卖家凭据不可用未做猜测。
+
 ## 2026-12-29：`ai-service` P2 可观测性与成本控制
 
 - **运行统计**：新增 `AiAdminStatsService` 与 `GET /api/admin/ai/stats?days=7`（仅 ADMIN），返回今日会话/用户提问/助手消息数、模型调用成功/失败/Token（输入/输出/总）/平均耗时、工具调用与失败/平均耗时、确认动作各状态数、知识检索次数/平均耗时、近 N 日调用趋势与今日热门工具 Top 8；数据全部来自既有 `ai_*` 表与 `ai_knowledge_retrieval_logs`，不新增表。管理员 `/admin/ai-knowledge` 页面顶部增加「AI 运行概览」卡片展示今日指标与热门工具并支持刷新。
