@@ -20,7 +20,25 @@ test('多规格商品列表点击加入购物车跳转详情页选择规格', as
           { name: '尺码', value: 'M' },
         ],
         price: 199,
-        stock: 10,
+        stock: 5,
+        imageUrl: '',
+      },
+      {
+        specs: [
+          { name: '颜色', value: '黑色' },
+          { name: '尺码', value: 'L' },
+        ],
+        price: 199,
+        stock: 5,
+        imageUrl: '',
+      },
+      {
+        specs: [
+          { name: '颜色', value: '白色' },
+          { name: '尺码', value: 'M' },
+        ],
+        price: 209,
+        stock: 5,
         imageUrl: '',
       },
       {
@@ -29,7 +47,7 @@ test('多规格商品列表点击加入购物车跳转详情页选择规格', as
           { name: '尺码', value: 'L' },
         ],
         price: 209,
-        stock: 10,
+        stock: 5,
         imageUrl: '',
       },
     ],

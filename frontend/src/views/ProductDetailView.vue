@@ -199,9 +199,17 @@ function isSpecActive(name: string, value: string): boolean {
 }
 
 function isSpecAvailable(name: string, value: string): boolean {
-  return activeSkus.value.some((sku) =>
-    (sku.specs ?? []).some((spec) => spec.name === name && spec.value === value),
-  )
+  return activeSkus.value.some((sku) => {
+    const specs = sku.specs ?? []
+    if (!specs.some((spec) => spec.name === name && spec.value === value)) {
+      return false
+    }
+    return specGroups.value.every((group) => {
+      if (group.name === name) return true
+      const selected = selectedSpecs.value[group.name]
+      return !selected || specs.some((spec) => spec.name === group.name && spec.value === selected)
+    })
+  })
 }
 
 async function loadPromotions(id: number) {
