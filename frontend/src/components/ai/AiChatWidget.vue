@@ -13,10 +13,89 @@ const ai = useAiStore()
 
 const draft = ref('')
 const scrollRef = ref<HTMLElement | null>(null)
+const panelRef = ref<HTMLElement | null>(null)
 const editingNo = ref<string | null>(null)
 const editTitle = ref('')
 const autoScroll = ref(true)
 const historyQuery = ref('')
+const isMobile = ref(false)
+const dragging = ref(false)
+const panelPosition = ref<{ x: number; y: number } | null>(null)
+
+let dragState: { pointerId: number; startX: number; startY: number; left: number; top: number } | null = null
+
+const panelStyle = computed(() => {
+  if (!panelPosition.value || isMobile.value) return undefined
+  return {
+    left: `${panelPosition.value.x}px`,
+    top: `${panelPosition.value.y}px`,
+    right: 'auto',
+    bottom: 'auto',
+  }
+})
+
+function clampPanelPosition(x: number, y: number): { x: number; y: number } {
+  const panel = panelRef.value
+  const width = panel?.offsetWidth ?? 400
+  const height = panel?.offsetHeight ?? 620
+  const maxX = Math.max(0, window.innerWidth - width)
+  const maxY = Math.max(0, window.innerHeight - height)
+  return {
+    x: Math.min(Math.max(0, x), maxX),
+    y: Math.min(Math.max(0, y), maxY),
+  }
+}
+
+function handleDragMove(event: PointerEvent): void {
+  if (!dragState || event.pointerId !== dragState.pointerId) return
+  panelPosition.value = clampPanelPosition(
+    dragState.left + event.clientX - dragState.startX,
+    dragState.top + event.clientY - dragState.startY,
+  )
+}
+
+function stopDrag(event?: PointerEvent): void {
+  if (!dragState || (event && event.pointerId !== dragState.pointerId)) return
+  dragState = null
+  dragging.value = false
+  window.removeEventListener('pointermove', handleDragMove)
+  window.removeEventListener('pointerup', stopDrag)
+  window.removeEventListener('pointercancel', stopDrag)
+}
+
+function startDrag(event: PointerEvent): void {
+  if (isMobile.value) return
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button, a, input, textarea, select')) return
+  const panel = panelRef.value
+  if (!panel) return
+  const rect = panel.getBoundingClientRect()
+  panelPosition.value = { x: rect.left, y: rect.top }
+  dragState = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    left: rect.left,
+    top: rect.top,
+  }
+  dragging.value = true
+  window.addEventListener('pointermove', handleDragMove)
+  window.addEventListener('pointerup', stopDrag)
+  window.addEventListener('pointercancel', stopDrag)
+  event.preventDefault()
+}
+
+function handleViewportResize(): void {
+  isMobile.value = window.innerWidth <= 640
+  if (isMobile.value) {
+    stopDrag()
+    return
+  }
+  if (panelPosition.value) {
+    panelPosition.value = clampPanelPosition(panelPosition.value.x, panelPosition.value.y)
+  }
+}
 
 const canSend = computed(() => !ai.busy && draft.value.trim().length > 0)
 const lastAssistantTextKey = computed(() => {
@@ -179,10 +258,14 @@ watch(
 )
 
 onMounted(() => {
+  handleViewportResize()
+  window.addEventListener('resize', handleViewportResize)
   void ai.loadConfig()
 })
 
 onBeforeUnmount(() => {
+  stopDrag()
+  window.removeEventListener('resize', handleViewportResize)
   ai.reset()
 })
 </script>
@@ -203,12 +286,20 @@ onBeforeUnmount(() => {
 
     <section
       v-if="ai.panelOpen"
+      ref="panelRef"
       class="ai-panel"
+      :class="{ dragging }"
+      :style="panelStyle"
       role="dialog"
       aria-label="AI 客服"
       data-testid="ai-panel"
     >
-      <header class="ai-header">
+      <header
+        class="ai-header"
+        title="按住标题栏可拖动窗口"
+        data-testid="ai-drag-handle"
+        @pointerdown="startDrag"
+      >
         <div class="ai-header-title">
           <span class="ai-header-avatar" aria-hidden="true">🤖</span>
           <div class="ai-header-text">
@@ -423,14 +514,14 @@ onBeforeUnmount(() => {
                         复制
                       </button>
                       <button
-                        v-if="msg.key === lastAssistantTextKey"
+                        v-if="msg.error && msg.key === lastAssistantTextKey"
                         type="button"
                         class="ai-copy-btn"
                         data-testid="ai-regenerate-btn"
                         :disabled="ai.busy"
                         @click="handleRegenerate"
                       >
-                        {{ msg.error ? '重试' : '重新生成' }}
+                        重试
                       </button>
                     </div>
                     <div v-if="msg.links && msg.links.length > 0" class="ai-links">
@@ -570,6 +661,17 @@ onBeforeUnmount(() => {
   padding: 12px 14px;
   background: linear-gradient(135deg, #fff6ef, #fff);
   border-bottom: 1px solid #f3e5dc;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.ai-panel.dragging .ai-header {
+  cursor: grabbing;
+}
+
+.ai-panel.dragging {
+  box-shadow: 0 24px 60px rgba(60, 35, 20, 0.26);
 }
 
 .ai-header-title {
