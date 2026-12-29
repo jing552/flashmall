@@ -18,6 +18,16 @@
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
+## 2026-12-29：AI 客服（`feature/ai-customer-service`，V24）
+
+- **分支与上线边界**：全部改动在 `feature/ai-customer-service`；`main` 与云端保持 V23，待开发验收并用户确认后再合并、部署及执行云端 V24。
+- **框架选型**：AgentScope Java 2.0.5（`ReActAgent` + `Toolkit` + Permission `ASK`/`ConfirmResult` + `MysqlAgentStateStore`），不新增 Python 服务；模型供应商自建 `AiModelProvider` SPI + `AiModelResolver`，首版 DeepSeek（`OpenAIChatModel` + `DeepSeekFormatter`），配置走 yml + 环境变量，数据库/后台管理留待后续；Langfuse 部署方式暂缓，当前仅 `traceId` + OpenTelemetry Span + Prometheus 指标，默认脱敏。
+- **入口与范围**：仅商城前台、仅登录 `USER`/`SELLER`（`ADMIN` 403、游客不显示悬浮入口）；欢迎语介绍能力且无快捷按钮；14 个只读工具 + 7 个写操作（`add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`）；所有查询/操作仅限当前用户本人，手机号/地址脱敏，库存只返回有货/缺货、不返回销量等内部数字；后端按查询工具结果附带去重站内链接最多 5 个。
+- **确认与幂等**：写工具统一 Permission `ASK`，仅确认卡片按钮确认/取消（不支持文本“确认”直接执行）；批量确认全部执行/全部取消，按工具名记录批量进度并聚合结果，全部完成才标记 `EXECUTED`；每次确认重新校验，事务 + `ai-action-{actionNo}` 幂等；TTL 默认 5 分钟，`@Scheduled` 默认 30 秒扫描；`create_order` 首版仅单店铺、自动选最优可用优惠券、只生成 `PENDING_PAYMENT` 订单，支付由用户手动完成；失败统一兜底，不暴露模型/供应商/HTTP 异常。
+- **数据与会话**：Flyway V24 新增 `ai_conversations`、`ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls`、`agentscope_sessions`；历史支持列表/查看/继续/重命名/物理删除，删除级联清理 5 张 AI 表与 AgentScope 状态；本地 E2E 使用 `e2e` profile + 动态端口 `MockAiServer`（`provider=mock`），不影响真实 DeepSeek 配置。
+- **上下文与限制**：输入上限 1000 字、输出 800 token、最多 6 轮工具；轮次达到阈值且估算 token 达到窗口 1/2 时先将最早工具结果替换为占位符，仍超目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作，完整历史仍保留 `ai_messages`；限流默认 10 次/分钟、200 次/天；总开关 `AI_FEATURE_ENABLED`（兼容 `AI_ENABLED`）。
+- **验证**：后端 AI 单测/集成测试覆盖只读查询+链接、7 个写操作、批量确认/拒绝、幂等、过期（手动+定时扫描）、执行失败回滚、AI 下单自动选最优券、硬删除级联、限流/输入上限、工具结果占位符与 DeepSeek 摘要压缩；前端 `pnpm build` 通过，Playwright 18 个用例通过（含 AI 悬浮窗 3 个用例）。真实 DeepSeek 冒烟需用户提供/配置 `DEEPSEEK_API_KEY`，当前以 mock provider 验证。
+
 ## 2026-12-24：项目目标与首期范围
 
 - 定位：学习与作品集，不接入真实支付和真实用户。

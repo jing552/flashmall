@@ -286,3 +286,26 @@
 - **读缓存**：商品详情/列表/分类使用 Caffeine L1 + Redis L2 两级 Cache-Aside；全局版本键一次性失效，跨实例 200ms 本地版本感知；缓存不存库存（实时合并 Redis 库存计数）；支持 TTL 抖动、空值短缓存、JVM 分段锁防击穿、Redis 异常降级数据库。
 - **限流**：认证接口按客户端 IP、下单接口按登录用户使用 Redis 滑动窗口（ZSET + Lua），默认 60 次/分钟；超限返回 429（`code=42900`）与 `Retry-After`；Redis 异常 fail-open。
 - **可观测性**：暴露 HTTP/JVM/Redis/RabbitMQ 指标及自定义 `flashmall.cache.requests`、`flashmall.stock.reserve`、`flashmall.orders.submitted`、`flashmall.orders.created`、`flashmall.ratelimit.rejected`、`flashmall.reconcile.runs`、`flashmall.reconcile.released` 等指标。
+
+## 十、AI 客服接口
+
+> 仅登录的 `USER` / `SELLER` 可访问；`ADMIN` 返回 403，游客返回 401。所有查询与写操作仅作用于当前登录用户本人数据。密钥只通过环境变量注入，不入库、不返回前端。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/ai/config` | 返回 `{ enabled, welcome }`；关闭总开关时 `enabled=false` |
+| POST | `/api/ai/chat` | 发送消息并返回 SSE 流（`conversationNo` 可选；新会话自动创建）；正文上限 1000 字符 |
+| POST | `/api/ai/actions/{actionNo}/confirm` | 确认卡片按钮：`{ approved: true/false }`，返回 SSE 流；重复确认幂等 |
+| GET | `/api/ai/actions/{actionNo}` | 查询确认动作状态与卡片/结果（仅本人） |
+| GET | `/api/ai/conversations?page=&size=` | 当前用户会话列表 |
+| GET | `/api/ai/conversations/{conversationNo}/messages?page=&size=` | 会话消息（含 `ACTION_CARD` 与动作状态） |
+| PUT | `/api/ai/conversations/{conversationNo}` | 重命名会话，`{ title }` |
+| DELETE | `/api/ai/conversations/{conversationNo}` | 物理删除会话，并级联删除 `ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls` 与 `agentscope_sessions` 中对应状态 |
+
+**SSE 事件**：`session`（会话号）、`text_delta`（流式文本）、`tool_status`（工具调用状态提示）、`action_required`（写操作确认卡片）、`action_result`（确认执行结果状态）、`fallback`（统一兜底文案，不暴露模型/供应商/HTTP 异常）、`message_end`（`status`、`links`、`traceId`）。
+
+**只读工具**：商品/分类/店铺查询、订单与物流、售后记录与进度、积分（余额/流水/兑换记录/签到状态）、优惠券（可领取/我的）、收藏、收货地址；手机号与地址脱敏，库存仅返回有货/缺货，不返回销量等内部数字；模型生成回答后由后端附带站内跳转链接（去重，最多 5 个）。
+
+**写操作（7 个，全部需按钮确认）**：`add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`。基于 AgentScope Permission `ASK` + `ConfirmResult` 恢复；批量动作全部确认/全部取消；确认 TTL 默认 5 分钟，过期由定时任务每 30 秒扫描；每次确认重新校验，事务 + 幂等键防重复执行。`create_order` 首版仅支持单店铺订单，自动选择最优可用优惠券，只创建 `PENDING_PAYMENT` 订单，支付必须用户手动完成。
+
+**限制与上下文**：默认限流 10 次/分钟、200 次/天；模型输出上限 800 token、最多 6 轮工具；上下文压缩在达到轮次阈值且估算 token 达到窗口 1/2 时先将最早工具结果替换为占位符，仍超过目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作；完整消息历史仍保存在 `ai_messages`。`traceId` 与 OpenTelemetry Span 用于请求观测（导出器/Langfuse 暂未接入）。

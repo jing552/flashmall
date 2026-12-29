@@ -819,3 +819,52 @@ export interface SiteContent {
   createdAt?: string
   updatedAt?: string
 }
+
+export interface AiConfig {
+  enabled: boolean
+  welcome: string
+}
+
+export interface AiConversation {
+  conversationNo: string
+  title: string
+  lastMessageAt?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AiActionField {
+  label: string
+  value: string
+}
+
+export interface AiActionCard {
+  type: string
+  title: string
+  summary: string
+  fields: AiActionField[]
+  warning?: string | null
+}
+
+export interface AiActionView {
+  actionNo: string
+  status: 'PENDING' | 'APPROVED' | 'EXECUTED' | 'REJECTED' | 'EXPIRED' | 'FAILED' | string
+  card: AiActionCard
+  expiresAt?: string | null
+  result?: { message?: string } | null
+}
+
+export interface AiMessage {
+  id: number
+  role: 'USER' | 'ASSISTANT' | string
+  messageType: 'TEXT' | 'ACTION_CARD' | string
+  content: string
+  metadata?: { links?: AiLink[]; actionNo?: string } | null
+  action?: AiActionView | null
+  createdAt: string
+}
+
+export interface AiLink {
+  title: string
+  url: string
+}

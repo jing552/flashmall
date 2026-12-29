@@ -4,9 +4,9 @@
 
 ## 快速概览
 
-- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>）。
-- **后端质量**：全量 **60 个**集成测试通过（`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4–5 分钟；含 `TradeApiIntegrationTest` 8 个用例新增正向物流/自动确认收货，`CoreApiIntegrationTest` 8 个用例新增找回密码，`OrderReturnIntegrationTest` 5、`OrderOutboxIntegrationTest` 1 等既有用例保持通过；首次全量因 Docker Desktop 瞬时不可达 12 个测试类报 ContainerFetch，重跑 60/60 全部通过）。
-- **前端质量**：`pnpm build` 通过（入口 `index-fgAig6vK.js`）；Playwright（Edge 通道）**15 个**冒烟用例通过（需本地后端以 `--spring.profiles.active=e2e` 启动；含新增找回密码与 390px 检查、卖家发货物流弹窗与买家订单物流展示）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
+- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 V23）；`feature/ai-customer-service` 分支已完成 AI 客服（V24，待用户验收确认后合并 `main` 并部署云端）。
+- **后端质量**：主分支基线 60 个集成测试通过；`feature/ai-customer-service` 分支全量 **65 个**测试通过（新增 AI 客服 5 个：`AiCustomerServiceIntegrationTest` 3、`AiCompactionIntegrationTest` 1、`AiContextCompactionMiddlewareTest` 1；`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4–5 分钟；含 `TradeApiIntegrationTest` 8 个用例新增正向物流/自动确认收货，`CoreApiIntegrationTest` 8 个用例新增找回密码，`OrderReturnIntegrationTest` 5、`OrderOutboxIntegrationTest` 1 等既有用例保持通过）。
+- **前端质量**：`pnpm build` 通过（入口 `index-CUXy23Er.js`）；Playwright（Edge 通道）**18 个**冒烟用例通过（主分支基线 15 个 + 分支新增 AI 客服 3 个；需本地后端以 `--spring.profiles.active=e2e` 启动；含找回密码与 390px 检查、卖家发货物流弹窗与买家订单物流展示、AI 悬浮窗/确认卡片/历史会话/390px 全屏）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
 - **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围/叠加与逐张快照、优化包 → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 领券中心原地更新修复 → M19 积分系统一期 → **M20 积分系统二期（优惠券与实物奖励兑换、后台积分管理、规则后台可编辑、手动调账、个人中心侧边栏加回「我的积分」）** → 订单页新增积分兑换分区 → 独立店铺主页与商品详情店铺入口 → 商品卡片销量档位 → 积分兑换同款券多张持有与每日/每周限次 → 四项体验与权限优化 → **卖家负责商城订单发货与淘式父子订单（V19）、按店铺选券、管理员订单只读** → 退货退款模块（V20） → 售后与工程优化（V21–V22） → **基础能力补齐方案 A（V23）：正向发货物流、发货 7 天自动确认收货、手机号验证码找回密码**。
 - **本地运行**：后端 `http://localhost:18080`（Flyway V23，E2E 联调加 `--spring.profiles.active=e2e`）、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
 
@@ -26,6 +26,15 @@
 | 积分体系 | M19 积分系统一期（积分账户与流水、购物返积分、7 日签到、每日幸运转盘、我的积分页、结算页预计积分）；M20 积分系统二期（优惠券/实物奖励兑换、后台积分管理、规则可编辑、侧边栏入口、订单页兑换分区、同款券多张持有、每日/每周限次） |
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
+
+## AI 客服（`feature/ai-customer-service`，2026-12-29，V24，待验收合并）
+
+- **分支与范围**：全部开发在 `feature/ai-customer-service`，不修改 `main`、不部署云端、不执行云端迁移。用户确认的方案：AgentScope Java 2.0.5 + DeepSeek（`OpenAIChatModel` + `DeepSeekFormatter`，自建 `AiModelProvider` SPI + `AiModelResolver`，配置走 yml + 环境变量）；仅商城前台且仅登录 `USER`/`SELLER` 可见悬浮客服窗（`ADMIN` 403、游客不显示），欢迎语介绍能力且无快捷按钮；只读工具覆盖商品/分类/店铺、订单物流、售后、积分、优惠券、收藏、收货地址，全部仅查当前用户、手机号/地址脱敏、库存仅有货/缺货、不返回销量等内部数字；后端按查询结果生成去重站内链接（最多 5 个）。
+- **写操作与确认**：首版 7 个写工具 `add_to_cart`、`update_cart_item`、`remove_cart_item`、`claim_coupon`、`set_favorite`、`checkin_points`、`create_order`；AgentScope Permission `ASK` + `ConfirmResult` 恢复，仅确认卡片按钮确认/取消（不支持文本“确认”直接执行），批量全部确认/全部取消（按工具记录批量进度聚合结果，全部完成才标记 `EXECUTED`）；每次确认重新校验、事务 + 幂等键防重复；TTL 默认 5 分钟、`@Scheduled` 默认 30 秒扫描过期；`create_order` 首版仅单店铺、自动选择最优可用优惠券、只生成 `PENDING_PAYMENT` 订单，支付由用户手动完成；失败统一兜底不暴露模型/供应商/HTTP 异常。
+- **数据与会话**：Flyway V24 新增 `ai_conversations`、`ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls`、`agentscope_sessions`；会话历史列表/查看/继续/重命名/物理删除，删除级联清理 5 张 AI 表与 AgentScope 状态；`ai_messages` 保留完整历史；上下文达到轮次阈值且估算 token 达窗口 1/2 时先替换最早工具结果为占位符，仍超目标阈值再调用 DeepSeek 生成摘要，保留最近轮次与待确认动作；输入上限 1000 字、输出 800 token、最多 6 轮工具；限流 10 次/分钟、200 次/天；总开关 `AI_FEATURE_ENABLED`（兼容 `AI_ENABLED`）。
+- **前端**：`api/ai.ts` + `utils/sse.ts` + `stores/ai.ts` + `components/ai/AiChatWidget.vue`/`AiActionCard.vue`，挂载在 `StoreLayout.vue`（仅 `auth.isLoggedIn && auth.isBuyer`）；流式文本、工具状态、跳转链接、确认卡片状态（待确认/处理中/已执行/已取消/已过期/失败）、历史会话内联重命名/删除、错误提示与 390px 全屏适配。
+- **测试与验证**：`AiCustomerServiceIntegrationTest` 3 用例（只读查询+脱敏+链接、写操作确认/重复确认幂等/拒绝、AI 下单待支付、模型失败统一兜底、会话重命名/消息/硬删除级联含 AgentScope 状态、权限边界；7 个写工具与批量确认/拒绝、过期确认（手动+定时扫描）、执行失败回滚、AI 下单自动应用最优券；限流与 1000 字输入上限）；`AiCompactionIntegrationTest` 验证上下文摘要调用、AgentScope 状态含摘要且完整 `ai_messages` 保留；`AiContextCompactionMiddlewareTest` 验证工具结果先替换占位符；本地 `e2e` Profile 使用随机端口 `MockAiServer`（`provider=mock`）；后端全量 65 测试通过、`pnpm build` 通过（入口 `index-CUXy23Er.js`）、Playwright 18 用例通过（含 AI 悬浮窗 3 用例：游客/管理员隐藏、查询/确认/取消/历史重命名与物理删除、390px 全屏无溢出）。
+- **未完成/阻塞**：真实 DeepSeek 调用冒烟尚未执行（环境未配置 `DEEPSEEK_API_KEY`；需要用户提供/设置环境变量后验证）；Langfuse 部署方式待用户后续决定，当前只有 `traceId` + OpenTelemetry Span + Prometheus 指标；合并 `main`、云端部署、云端 env 配置与执行云端 V24 迁移需用户验收确认后进行。
 
 ## 基础能力补齐方案 A（2026-12-29）
 

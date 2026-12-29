@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flashmall.common.api.ApiResponse;
 import com.flashmall.common.exception.ErrorCode;
 import com.flashmall.user.security.JwtAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,7 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/health", "/actuator/health", "/actuator/health/**",
                                 "/actuator/info", "/actuator/metrics", "/actuator/metrics/**",
                                 "/actuator/prometheus").permitAll()
@@ -59,6 +61,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/seller/**").hasRole("SELLER")
                         .requestMatchers("/api/chat/**").hasAnyRole("USER", "SELLER")
+                        .requestMatchers("/api/ai/**").hasAnyRole("USER", "SELLER")
                         .requestMatchers("/api/points/**").hasAnyRole("USER", "SELLER")
                         .requestMatchers(HttpMethod.POST, "/api/orders/*/items/*/returns").hasAnyRole("USER", "SELLER")
                         .requestMatchers("/api/returns/**", "/api/uploads/**").hasAnyRole("USER", "SELLER")

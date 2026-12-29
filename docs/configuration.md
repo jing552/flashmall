@@ -106,7 +106,7 @@
 | `UPLOAD_MAX_REQUEST_SIZE` | `16MB` | 单次上传请求总大小上限 |
 | `UPLOAD_MAX_SIZE_BYTES` | `5242880` | 服务端二次校验的图片字节数上限 |
 
-> 本地 E2E 可使用 Spring Profile `--spring.profiles.active=e2e`（`application-e2e.yml`）：认证/下单限流提升到 1000 次/分钟并关闭售后超时、自动确认收货与孤儿对账定时任务，避免全套 Playwright 用例受 60 次/分钟认证限流影响；云端生产不启用该 Profile。
+> 本地 E2E 可使用 Spring Profile `--spring.profiles.active=e2e`（`application-e2e.yml`）：认证/下单限流提升到 1000 次/分钟并关闭售后超时、自动确认收货与孤儿对账定时任务，避免全套 Playwright 用例受 60 次/分钟认证限流影响；AI 客服在 E2E Profile 下切换为 `provider=mock`（进程内随机端口 MockAI 兼容服务，不调用真实 DeepSeek）；云端生产不启用该 Profile。
 
 ## 七、积分规则配置（V16–V18）
 
@@ -119,7 +119,7 @@
 
 > 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。积分兑换奖励的限兑频率（`NONE` 不限制 / `DAILY` 每日 / `WEEKLY` 每周）与周期次数由 `/admin/points` 奖励配置维护，不通过环境变量配置。
 
-## 八、Flyway 迁移（V1–V23）
+## 八、Flyway 迁移（V1–V24）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -148,3 +148,32 @@
 | V21 | 售后增强：`shops.return_address`；`order_returns` 新增 `return_type`（`RETURN_REFUND`/`REFUND_ONLY`）、`return_address`、`auto_closed`、`evidence_images`（TEXT，换行分隔凭证图片 URL）；新增 `return_reasons` 并初始化 6 个默认退货原因 |
 | V22 | 下单 Outbox：新增 `order_outbox`（`order_no` 唯一、消息 `payload`、状态 `PENDING/SENDING/SENT/DEAD`、`attempts`、`next_retry_at`、`last_error`、`sent_at`，索引 `(status,next_retry_at)`），用于 MQ 发布失败重试与死信资源补偿 |
 | V23 | 正向发货物流：`order_sub_orders` 新增 `logistics_company`、`logistics_no`（`VARCHAR(100)` 默认空字符串），用于卖家发货填写物流公司/单号并在买家、卖家、管理员订单中展示 |
+| V24 | AI 客服：新增 `ai_conversations`、`ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls`、`agentscope_sessions`（会话状态存储，支持跨实例恢复） |
+
+## 九、AI 客服配置
+
+配置前缀 `flashmall.ai`（`application.yml`），密钥只允许通过环境变量/云端 env 注入，不提交到仓库：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `AI_FEATURE_ENABLED` / `AI_ENABLED` | `true` | AI 客服总开关（`AI_FEATURE_ENABLED` 优先） |
+| `AI_PROVIDER` | `deepseek` | 模型供应商；本地 E2E 可用 `mock`（`application-e2e.yml`） |
+| `DEEPSEEK_API_KEY` | 空 | DeepSeek API Key；未配置时模型调用失败会统一兜底，不向用户暴露异常 |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | DeepSeek 兼容接口地址 |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | 对话与摘要模型 |
+| `AI_CONTEXT_WINDOW_TOKENS` | `0` | 上下文窗口 token；0 自动读取模型窗口（未知时 128000） |
+| `AI_MAX_INPUT_CHARS` | `1000` | 单条用户输入最大字符数 |
+| `AI_MAX_OUTPUT_TOKENS` | `800` | 单次模型输出最大 token |
+| `AI_MAX_ITERS` | `6` | 单轮最多工具调用轮次 |
+| `AI_ACTION_TTL` | `5m` | 确认卡片有效期 |
+| `AI_ACTION_EXPIRE_SCAN_MS` | `30000` | 过期确认扫描间隔（Spring `@Scheduled`） |
+| `AI_RATE_LIMIT_PER_MINUTE` | `10` | 每用户每分钟 AI 请求上限 |
+| `AI_DAILY_MESSAGE_LIMIT` | `200` | 每用户每天 AI 请求上限 |
+| `AI_SUMMARY_ENABLED` | `true` | 是否启用上下文压缩摘要 |
+| `AI_COMPACT_TRIGGER_RATIO` | `0.5` | 上下文 token 达到窗口该比例时触发压缩 |
+| `AI_COMPACT_TARGET_RATIO` | `0.4` | 压缩目标 token 比例 |
+| `AI_COMPACT_MIN_TURNS` | `10` | 触发压缩的最小对话轮次 |
+| `AI_KEEP_RECENT_TURNS` | `4` | 压缩时保留最近轮次数 |
+| `AI_SUMMARY_MAX_TOKENS` | `300` | 摘要输出最大 token |
+
+> 首版可观测性实现 `traceId`、OpenTelemetry API/SDK Span 与 Prometheus 指标（`flashmall.ai.*`），暂不接导出器/Langfuse；默认脱敏手机号与地址；模型调用费用由平台承担。
