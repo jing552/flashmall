@@ -8,6 +8,7 @@ import com.flashmall.aftersale.dto.RejectReturnRequest;
 import com.flashmall.aftersale.dto.ShipReturnRequest;
 import com.flashmall.aftersale.entity.OrderReturn;
 import com.flashmall.aftersale.enums.OrderReturnStatus;
+import com.flashmall.aftersale.enums.OrderReturnType;
 import com.flashmall.aftersale.mapper.OrderReturnMapper;
 import com.flashmall.aftersale.vo.OrderReturnView;
 import com.flashmall.common.api.PageResult;
@@ -21,6 +22,7 @@ import com.flashmall.order.enums.OrderStatus;
 import com.flashmall.order.mapper.OrderItemMapper;
 import com.flashmall.order.mapper.OrderMapper;
 import com.flashmall.order.mapper.OrderSubOrderMapper;
+import com.flashmall.order.service.OrderService;
 import com.flashmall.points.service.PointsService;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.mapper.ProductSkuMapper;
@@ -31,18 +33,21 @@ import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
 import com.flashmall.user.entity.User;
 import com.flashmall.user.mapper.UserMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +57,7 @@ public class OrderReturnService {
 
     private static final DateTimeFormatter NO_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
     private static final BigDecimal ZERO = new BigDecimal("0.00");
+    private static final Pattern EVIDENCE_URL = Pattern.compile("^/api/uploads/evidence/[A-Za-z0-9._-]+$");
     private static final List<String> ACTIVE_STATUSES = List.of(
             OrderReturnStatus.PENDING_REVIEW.name(),
             OrderReturnStatus.APPROVED.name(),
@@ -71,6 +77,9 @@ public class OrderReturnService {
     private final ShopMapper shopMapper;
     private final UserMapper userMapper;
     private final NotificationService notificationService;
+    private final ReturnReasonService returnReasonService;
+    private final OrderService orderService;
+    private final MeterRegistry meterRegistry;
 
     public OrderReturnService(OrderReturnMapper returnMapper, OrderMapper orderMapper,
                               OrderSubOrderMapper subOrderMapper, OrderItemMapper orderItemMapper,
@@ -78,7 +87,9 @@ public class OrderReturnService {
                               ProductSkuService skuService, StockService stockService,
                               ProductCacheService productCacheService, PointsService pointsService,
                               ShopMapper shopMapper, UserMapper userMapper,
-                              NotificationService notificationService) {
+                              NotificationService notificationService,
+                              ReturnReasonService returnReasonService, OrderService orderService,
+                              MeterRegistry meterRegistry) {
         this.returnMapper = returnMapper;
         this.orderMapper = orderMapper;
         this.subOrderMapper = subOrderMapper;
@@ -92,6 +103,9 @@ public class OrderReturnService {
         this.shopMapper = shopMapper;
         this.userMapper = userMapper;
         this.notificationService = notificationService;
+        this.returnReasonService = returnReasonService;
+        this.orderService = orderService;
+        this.meterRegistry = meterRegistry;
     }
 
     @Transactional
@@ -111,10 +125,21 @@ public class OrderReturnService {
         if (subOrder == null || !subOrder.getOrderId().equals(orderId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "发货单不存在");
         }
-        if (!OrderStatus.SHIPPED.name().equals(subOrder.getStatus())
+        OrderReturnType returnType = OrderReturnType.parseOrDefault(request.returnType());
+        boolean refundOnly = returnType == OrderReturnType.REFUND_ONLY;
+        if (refundOnly) {
+            if (!OrderStatus.PAID.name().equals(subOrder.getStatus())) {
+                throw new BusinessException(ErrorCode.CONFLICT, "仅未发货订单可申请仅退款");
+            }
+        } else if (!OrderStatus.SHIPPED.name().equals(subOrder.getStatus())
                 && !OrderStatus.COMPLETED.name().equals(subOrder.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "仅已发货或已完成订单的商品可申请退货");
         }
+        String reason = request.reason().trim();
+        if (!returnReasonService.isEnabledLabel(reason)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择有效的退货原因");
+        }
+        List<String> evidenceImages = normalizeEvidence(request.evidenceImages());
         List<OrderReturn> itemReturns = returnMapper.selectByItemIdForUpdate(itemId);
         int occupiedQuantity = itemReturns.stream()
                 .filter(ret -> ACTIVE_STATUSES.contains(ret.getStatus()))
@@ -152,8 +177,13 @@ public class OrderReturnService {
         orderReturn.setQuantity(request.quantity());
         orderReturn.setRefundAmount(estimate);
         orderReturn.setStatus(OrderReturnStatus.PENDING_REVIEW.name());
-        orderReturn.setReason(request.reason().trim());
+        orderReturn.setReturnType(returnType.name());
+        Shop shop = shopMapper.selectById(subOrder.getShopId());
+        orderReturn.setReturnAddress(refundOnly || shop == null ? "" : normalize(shop.getReturnAddress()));
+        orderReturn.setAutoClosed(false);
+        orderReturn.setReason(reason);
         orderReturn.setDescription(normalize(request.description()));
+        orderReturn.setEvidenceImages(String.join("\n", evidenceImages));
         orderReturn.setRejectReason("");
         orderReturn.setReturnLogisticsCompany("");
         orderReturn.setReturnLogisticsNo("");
@@ -161,9 +191,11 @@ public class OrderReturnService {
         orderReturn.setCreatedAt(now);
         orderReturn.setUpdatedAt(now);
         returnMapper.insert(orderReturn);
-        notifyShopSeller(subOrder.getShopId(), shop -> notificationService.notifyReturnApplied(
-                shop.getSellerUserId(), shop.getName(), orderReturn.getReturnNo(), order.getOrderNo(),
-                orderReturn.getId()));
+        notifyShopSeller(subOrder.getShopId(), shopEntity -> notificationService.notifyReturnApplied(
+                shopEntity.getSellerUserId(), shopEntity.getName(), orderReturn.getReturnNo(),
+                order.getOrderNo(), returnType.name(), orderReturn.getId()));
+        meterRegistry.counter("flashmall.returns.events", "action", "applied", "type", returnType.name())
+                .increment();
         return toViews(List.of(orderReturn)).get(0);
     }
 
@@ -249,9 +281,12 @@ public class OrderReturnService {
         }
         LocalDateTime now = LocalDateTime.now();
         orderReturn.setStatus(OrderReturnStatus.CANCELLED.name());
+        orderReturn.setAutoClosed(false);
         orderReturn.setCancelledAt(now);
         orderReturn.setUpdatedAt(now);
         returnMapper.updateById(orderReturn);
+        meterRegistry.counter("flashmall.returns.events", "action", "cancelled",
+                "type", typeOf(orderReturn)).increment();
         return toViews(List.of(orderReturn)).get(0);
     }
 
@@ -260,6 +295,9 @@ public class OrderReturnService {
         OrderReturn orderReturn = returnMapper.selectByIdForUpdate(id);
         if (orderReturn == null || !orderReturn.getUserId().equals(userId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "退货申请不存在");
+        }
+        if (OrderReturnType.isRefundOnly(orderReturn.getReturnType())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "仅退款申请无需填写退货物流");
         }
         if (!OrderReturnStatus.APPROVED.name().equals(orderReturn.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "仅审核通过的退货申请可填写退货物流");
@@ -274,11 +312,17 @@ public class OrderReturnService {
         notifyShopSeller(orderReturn.getShopId(), shop -> notificationService.notifyReturnShipped(
                 shop.getSellerUserId(), orderReturn.getReturnNo(),
                 orderReturn.getReturnLogisticsCompany(), orderReturn.getReturnLogisticsNo(), orderReturn.getId()));
+        meterRegistry.counter("flashmall.returns.events", "action", "shipped",
+                "type", typeOf(orderReturn)).increment();
         return toViews(List.of(orderReturn)).get(0);
     }
 
     @Transactional
     public OrderReturnView approve(Long shopId, Long id) {
+        OrderReturn snapshot = requireShopReturn(shopId, id, false);
+        if (OrderReturnType.isRefundOnly(snapshot.getReturnType())) {
+            return approveRefundOnly(shopId, id);
+        }
         OrderReturn orderReturn = requireShopReturn(shopId, id, true);
         if (OrderReturnStatus.APPROVED.name().equals(orderReturn.getStatus())) {
             return toViews(List.of(orderReturn)).get(0);
@@ -289,11 +333,45 @@ public class OrderReturnService {
         LocalDateTime now = LocalDateTime.now();
         orderReturn.setStatus(OrderReturnStatus.APPROVED.name());
         orderReturn.setReviewedAt(now);
+        if (normalize(orderReturn.getReturnAddress()).isEmpty()) {
+            Shop shop = shopMapper.selectById(orderReturn.getShopId());
+            if (shop != null && !normalize(shop.getReturnAddress()).isEmpty()) {
+                orderReturn.setReturnAddress(normalize(shop.getReturnAddress()));
+            }
+        }
         orderReturn.setUpdatedAt(now);
         returnMapper.updateById(orderReturn);
         notificationService.notifyReturnApproved(orderReturn.getUserId(), orderReturn.getOrderId(),
                 orderReturn.getReturnNo(), orderReturn.getId());
+        meterRegistry.counter("flashmall.returns.events", "action", "approved",
+                "type", typeOf(orderReturn)).increment();
         return toViews(List.of(orderReturn)).get(0);
+    }
+
+    private OrderReturnView approveRefundOnly(Long shopId, Long id) {
+        OrderReturn snapshot = requireShopReturn(shopId, id, false);
+        Order order = orderMapper.selectByIdForUpdate(snapshot.getOrderId());
+        OrderItem item = orderItemMapper.selectByIdForUpdate(snapshot.getOrderItemId());
+        OrderSubOrder subOrder = subOrderMapper.selectByIdForUpdate(snapshot.getSubOrderId());
+        OrderReturn orderReturn = returnMapper.selectByIdForUpdate(id);
+        if (orderReturn == null || !orderReturn.getShopId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "退货申请不存在");
+        }
+        if (OrderReturnStatus.COMPLETED.name().equals(orderReturn.getStatus())) {
+            return toViews(List.of(orderReturn)).get(0);
+        }
+        if (!OrderReturnStatus.PENDING_REVIEW.name().equals(orderReturn.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前退货申请状态不可审核");
+        }
+        if (order == null || item == null || subOrder == null) {
+            throw new BusinessException(ErrorCode.CONFLICT, "订单信息已变化，请刷新后重试");
+        }
+        if (!OrderStatus.PAID.name().equals(subOrder.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "订单已发货，无法继续仅退款，请拒绝后由买家申请退货退款");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        orderReturn.setReviewedAt(now);
+        return completeRefundLocked(orderReturn, order, subOrder, item, now);
     }
 
     @Transactional
@@ -315,6 +393,8 @@ public class OrderReturnService {
         returnMapper.updateById(orderReturn);
         notificationService.notifyReturnRejected(orderReturn.getUserId(), orderReturn.getOrderId(),
                 orderReturn.getReturnNo(), reason, orderReturn.getId());
+        meterRegistry.counter("flashmall.returns.events", "action", "rejected",
+                "type", typeOf(orderReturn)).increment();
         return toViews(List.of(orderReturn)).get(0);
     }
 
@@ -340,6 +420,73 @@ public class OrderReturnService {
         if (order == null || subOrder == null || item == null) {
             throw new BusinessException(ErrorCode.CONFLICT, "订单信息已变化，请刷新后重试");
         }
+        return completeRefundLocked(orderReturn, order, subOrder, item, LocalDateTime.now());
+    }
+
+    @Transactional
+    public int closeExpiredPendingReviews(LocalDateTime cutoff) {
+        List<OrderReturn> candidates = returnMapper.selectList(Wrappers.<OrderReturn>lambdaQuery()
+                .eq(OrderReturn::getStatus, OrderReturnStatus.PENDING_REVIEW.name())
+                .lt(OrderReturn::getCreatedAt, cutoff)
+                .orderByAsc(OrderReturn::getId));
+        int closed = 0;
+        LocalDateTime now = LocalDateTime.now();
+        for (OrderReturn candidate : candidates) {
+            OrderReturn orderReturn = returnMapper.selectByIdForUpdate(candidate.getId());
+            if (orderReturn == null
+                    || !OrderReturnStatus.PENDING_REVIEW.name().equals(orderReturn.getStatus())
+                    || orderReturn.getCreatedAt() == null
+                    || !orderReturn.getCreatedAt().isBefore(cutoff)) {
+                continue;
+            }
+            orderReturn.setStatus(OrderReturnStatus.CANCELLED.name());
+            orderReturn.setAutoClosed(true);
+            orderReturn.setCancelledAt(now);
+            orderReturn.setUpdatedAt(now);
+            returnMapper.updateById(orderReturn);
+            notificationService.notifyReturnAutoClosed(orderReturn.getUserId(), orderReturn.getReturnNo(),
+                    OrderReturnType.isRefundOnly(orderReturn.getReturnType()), orderReturn.getId());
+            meterRegistry.counter("flashmall.returns.events", "action", "auto_closed",
+                    "type", typeOf(orderReturn)).increment();
+            closed++;
+        }
+        return closed;
+    }
+
+    @Transactional
+    public int autoReceiveOverdueReturns(LocalDateTime cutoff) {
+        List<OrderReturn> candidates = returnMapper.selectList(Wrappers.<OrderReturn>lambdaQuery()
+                .eq(OrderReturn::getStatus, OrderReturnStatus.RETURNING.name())
+                .lt(OrderReturn::getReturnedAt, cutoff)
+                .orderByAsc(OrderReturn::getId));
+        int completed = 0;
+        for (OrderReturn candidate : candidates) {
+            OrderReturn snapshot = returnMapper.selectById(candidate.getId());
+            if (snapshot == null) {
+                continue;
+            }
+            Order order = orderMapper.selectByIdForUpdate(snapshot.getOrderId());
+            OrderItem item = orderItemMapper.selectByIdForUpdate(snapshot.getOrderItemId());
+            OrderReturn orderReturn = returnMapper.selectByIdForUpdate(candidate.getId());
+            if (orderReturn == null
+                    || !OrderReturnStatus.RETURNING.name().equals(orderReturn.getStatus())
+                    || orderReturn.getReturnedAt() == null
+                    || !orderReturn.getReturnedAt().isBefore(cutoff)) {
+                continue;
+            }
+            OrderSubOrder subOrder = subOrderMapper.selectById(orderReturn.getSubOrderId());
+            if (order == null || subOrder == null || item == null) {
+                continue;
+            }
+            completeRefundLocked(orderReturn, order, subOrder, item, LocalDateTime.now());
+            completed++;
+        }
+        return completed;
+    }
+
+    private OrderReturnView completeRefundLocked(OrderReturn orderReturn, Order order,
+                                                 OrderSubOrder subOrder, OrderItem item,
+                                                 LocalDateTime now) {
         List<OrderReturn> itemReturns = returnMapper.selectByItemIdForUpdate(item.getId());
         itemReturns.removeIf(ret -> !OrderReturnStatus.COMPLETED.name().equals(ret.getStatus()));
         int completedQtyBefore = completedQuantity(itemReturns);
@@ -347,8 +494,8 @@ public class OrderReturnService {
         BigDecimal itemPaid = itemPaidAmount(subOrder, item);
         BigDecimal finalRefund = finalRefundAmount(itemPaid, item.getQuantity(),
                 orderReturn.getQuantity(), completedQtyBefore, alreadyRefunded);
+        boolean refundOnly = OrderReturnType.isRefundOnly(orderReturn.getReturnType());
 
-        LocalDateTime now = LocalDateTime.now();
         orderMapper.addRefundedAmount(order.getId(), finalRefund);
         subOrderMapper.addRefundedAmount(subOrder.getId(), finalRefund);
         orderItemMapper.addRefundedQuantity(item.getId(), orderReturn.getQuantity());
@@ -369,9 +516,34 @@ public class OrderReturnService {
         orderReturn.setCompletedAt(now);
         orderReturn.setUpdatedAt(now);
         returnMapper.updateById(orderReturn);
-        notificationService.notifyReturnCompleted(order.getUserId(), order.getId(),
-                orderReturn.getReturnNo(), finalRefund, orderReturn.getId());
+        if (refundOnly && OrderStatus.PAID.name().equals(subOrder.getStatus())) {
+            cancelSubOrderIfFullyRefunded(order, subOrder, now);
+        }
+        notificationService.notifyReturnCompleted(order.getUserId(), orderReturn.getReturnNo(), finalRefund,
+                orderReturn.getId(), refundOnly);
+        meterRegistry.counter("flashmall.returns.events", "action", "completed",
+                "type", typeOf(orderReturn)).increment();
+        meterRegistry.counter("flashmall.returns.refunded_amount", "type", typeOf(orderReturn))
+                .increment(finalRefund.doubleValue());
         return toViews(List.of(orderReturn)).get(0);
+    }
+
+    private void cancelSubOrderIfFullyRefunded(Order order, OrderSubOrder subOrder, LocalDateTime now) {
+        List<OrderItem> subItems = orderItemMapper.selectList(Wrappers.<OrderItem>lambdaQuery()
+                .eq(OrderItem::getSubOrderId, subOrder.getId()));
+        boolean allRefunded = !subItems.isEmpty() && subItems.stream().allMatch(item ->
+                (item.getRefundedQuantity() == null ? 0 : item.getRefundedQuantity())
+                        >= (item.getQuantity() == null ? 0 : item.getQuantity()));
+        if (!allRefunded) {
+            return;
+        }
+        subOrderMapper.update(null, Wrappers.<OrderSubOrder>lambdaUpdate()
+                .eq(OrderSubOrder::getId, subOrder.getId())
+                .eq(OrderSubOrder::getStatus, OrderStatus.PAID.name())
+                .set(OrderSubOrder::getStatus, OrderStatus.CANCELLED.name())
+                .set(OrderSubOrder::getCancelledAt, now)
+                .set(OrderSubOrder::getUpdatedAt, now));
+        orderService.syncParentStatus(order.getId(), now);
     }
 
     private int deductRefundPoints(Order order, OrderReturn orderReturn, BigDecimal finalRefund) {
@@ -458,8 +630,12 @@ public class OrderReturnService {
                     ret.getQuantity() == null ? 0 : ret.getQuantity(),
                     ret.getRefundAmount() == null ? ZERO : ret.getRefundAmount(),
                     ret.getStatus(),
+                    typeOf(ret),
+                    ret.getReturnAddress() == null ? "" : ret.getReturnAddress(),
+                    Boolean.TRUE.equals(ret.getAutoClosed()),
                     ret.getReason(),
                     ret.getDescription() == null ? "" : ret.getDescription(),
+                    parseEvidence(ret.getEvidenceImages()),
                     ret.getRejectReason() == null ? "" : ret.getRejectReason(),
                     ret.getReturnLogisticsCompany() == null ? "" : ret.getReturnLogisticsCompany(),
                     ret.getReturnLogisticsNo() == null ? "" : ret.getReturnLogisticsNo(),
@@ -593,6 +769,42 @@ public class OrderReturnService {
 
     private static String normalize(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    private static String typeOf(OrderReturn returnEntity) {
+        return returnEntity.getReturnType() == null || returnEntity.getReturnType().isBlank()
+                ? OrderReturnType.RETURN_REFUND.name() : returnEntity.getReturnType();
+    }
+
+    private static List<String> normalizeEvidence(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (String value : values) {
+            String url = normalize(value);
+            if (url.isEmpty()) {
+                continue;
+            }
+            if (!EVIDENCE_URL.matcher(url).matches()) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "凭证图片链接无效，请重新上传");
+            }
+            result.add(url);
+        }
+        if (result.size() > 3) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "凭证图片最多上传 3 张");
+        }
+        return result;
+    }
+
+    private static List<String> parseEvidence(String value) {
+        if (value == null || value.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(value.split("\\R"))
+                .map(String::trim)
+                .filter(item -> !item.isEmpty())
+                .toList();
     }
 
     private static String generateNo() {

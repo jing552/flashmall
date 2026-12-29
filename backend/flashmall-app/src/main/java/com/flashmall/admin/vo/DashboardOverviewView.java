@@ -26,5 +26,12 @@ public record DashboardOverviewView(
         long pendingReplyReviews,
         BigDecimal averageRating,
         List<DailySalesPointView> salesTrend,
-        List<TopProductView> topProducts) {
+        List<TopProductView> topProducts,
+        long todayReturnApplications,
+        long pendingReturns,
+        long completedReturns,
+        BigDecimal totalRefundAmount,
+        BigDecimal todayRefundAmount,
+        BigDecimal returnRate,
+        List<DailyRefundPointView> refundTrend) {
 }

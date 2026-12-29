@@ -216,8 +216,12 @@ export interface OrderReturnView {
   quantity: number
   refundAmount: number
   status: OrderReturnStatus | string
+  returnType?: 'RETURN_REFUND' | 'REFUND_ONLY' | string
+  returnAddress?: string
+  autoClosed?: boolean
   reason: string
   description: string
+  evidenceImages?: string[]
   rejectReason: string
   returnLogisticsCompany: string
   returnLogisticsNo: string
@@ -244,6 +248,8 @@ export interface SellerOrderItemView {
   unitPrice: number
   quantity: number
   subtotal: number
+  refundedQuantity?: number
+  shippableQuantity?: number
 }
 
 export interface SellerOrderView {
@@ -255,6 +261,8 @@ export interface SellerOrderView {
   originalAmount: number
   discountAmount: number
   ownAmount: number
+  refundedAmount?: number
+  netAmount?: number
   ownQuantity: number
   receiverName: string
   receiverPhone: string
@@ -276,6 +284,21 @@ export interface SellerOrderStatsView {
   cancelledOrders: number
   totalSalesAmount: number
   todaySalesAmount: number
+  refundAmount?: number
+  refundRate?: number
+}
+
+export interface ReturnReasonView {
+  id: number
+  label: string
+  sortOrder: number
+  enabled: boolean
+}
+
+export interface SellerShopSettingsView {
+  shopId: number
+  shopName: string
+  returnAddress: string
 }
 
 export interface CreateOrderResponse {
@@ -412,6 +435,19 @@ export interface DashboardOverview {
   averageRating: number
   salesTrend: DailySalesPoint[]
   topProducts: TopProduct[]
+  todayReturnApplications: number
+  pendingReturns: number
+  completedReturns: number
+  totalRefundAmount: number
+  todayRefundAmount: number
+  returnRate: number
+  refundTrend: DailyRefundPoint[]
+}
+
+export interface DailyRefundPoint {
+  date: string
+  refundCount: number
+  refundAmount: number
 }
 
 export interface SellerView {

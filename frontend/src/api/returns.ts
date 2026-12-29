@@ -1,10 +1,17 @@
-import type { OrderReturnView, PageResult } from '../types'
+import type {
+  OrderReturnView,
+  PageResult,
+  ReturnReasonView,
+  SellerShopSettingsView,
+} from '../types'
 import { apiRequest } from './http'
 
 export interface ApplyReturnPayload {
   quantity: number
   reason: string
   description?: string
+  returnType?: 'RETURN_REFUND' | 'REFUND_ONLY'
+  evidenceImages?: string[]
 }
 
 export interface ShipReturnPayload {
@@ -20,6 +27,12 @@ export interface ReturnQuery {
   shopId?: number
 }
 
+export interface ReturnReasonPayload {
+  label: string
+  sortOrder: number
+  enabled: boolean
+}
+
 export function applyReturnApi(
   orderId: number,
   itemId: number,
@@ -32,6 +45,10 @@ export function applyReturnApi(
   })
 }
 
+export function listReturnReasonsApi(): Promise<ReturnReasonView[]> {
+  return apiRequest<ReturnReasonView[]>({ url: '/returns/reasons', method: 'get' })
+}
+
 export function listMyReturnsApi(params: ReturnQuery): Promise<PageResult<OrderReturnView>> {
   return apiRequest<PageResult<OrderReturnView>>({ url: '/returns', method: 'get', params })
 }
@@ -42,6 +59,12 @@ export function cancelReturnApi(id: number): Promise<OrderReturnView> {
 
 export function shipReturnApi(id: number, data: ShipReturnPayload): Promise<OrderReturnView> {
   return apiRequest<OrderReturnView>({ url: `/returns/${id}/ship`, method: 'post', data })
+}
+
+export function uploadReturnEvidenceApi(file: File): Promise<{ url: string }> {
+  const form = new FormData()
+  form.append('file', file)
+  return apiRequest<{ url: string }>({ url: '/uploads/returns', method: 'post', data: form })
 }
 
 export function sellerListReturnsApi(params: ReturnQuery): Promise<PageResult<OrderReturnView>> {
@@ -66,4 +89,33 @@ export function sellerReceiveReturnApi(id: number): Promise<OrderReturnView> {
 
 export function adminListReturnsApi(params: ReturnQuery): Promise<PageResult<OrderReturnView>> {
   return apiRequest<PageResult<OrderReturnView>>({ url: '/admin/returns', method: 'get', params })
+}
+
+export function adminListReturnReasonsApi(): Promise<ReturnReasonView[]> {
+  return apiRequest<ReturnReasonView[]>({ url: '/admin/return-reasons', method: 'get' })
+}
+
+export function adminCreateReturnReasonApi(data: ReturnReasonPayload): Promise<ReturnReasonView> {
+  return apiRequest<ReturnReasonView>({ url: '/admin/return-reasons', method: 'post', data })
+}
+
+export function adminUpdateReturnReasonApi(
+  id: number,
+  data: ReturnReasonPayload,
+): Promise<ReturnReasonView> {
+  return apiRequest<ReturnReasonView>({ url: `/admin/return-reasons/${id}`, method: 'put', data })
+}
+
+export function getSellerShopSettingsApi(): Promise<SellerShopSettingsView> {
+  return apiRequest<SellerShopSettingsView>({ url: '/seller/shop', method: 'get' })
+}
+
+export function updateSellerShopSettingsApi(
+  returnAddress: string,
+): Promise<SellerShopSettingsView> {
+  return apiRequest<SellerShopSettingsView>({
+    url: '/seller/shop',
+    method: 'put',
+    data: { returnAddress },
+  })
 }

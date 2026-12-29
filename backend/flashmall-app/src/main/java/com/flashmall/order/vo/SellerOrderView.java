@@ -13,6 +13,8 @@ public record SellerOrderView(
         BigDecimal originalAmount,
         BigDecimal discountAmount,
         BigDecimal ownAmount,
+        BigDecimal refundedAmount,
+        BigDecimal netAmount,
         int ownQuantity,
         String receiverName,
         String receiverPhone,

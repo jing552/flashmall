@@ -30,6 +30,7 @@ public class NotificationService {
     public static final String TYPE_RETURN_REJECTED = "RETURN_REJECTED";
     public static final String TYPE_RETURN_SHIPPED = "RETURN_SHIPPED";
     public static final String TYPE_RETURN_COMPLETED = "RETURN_COMPLETED";
+    public static final String TYPE_RETURN_AUTO_CLOSED = "RETURN_AUTO_CLOSED";
 
     private final NotificationMapper notificationMapper;
 
@@ -77,23 +78,25 @@ public class NotificationService {
     }
 
     public void notifyReturnApplied(Long sellerUserId, String shopName, String returnNo, String orderNo,
-                                    Long returnId) {
-        create(sellerUserId, TYPE_RETURN_APPLIED, "收到新的退货申请",
-                "店铺「" + shopName + "」收到退货申请 " + returnNo + "（订单 " + orderNo + "），请及时审核。",
+                                    String returnType, Long returnId) {
+        boolean refundOnly = "REFUND_ONLY".equals(returnType);
+        String label = refundOnly ? "仅退款申请" : "退货申请";
+        create(sellerUserId, TYPE_RETURN_APPLIED, "收到新的" + label,
+                "店铺「" + shopName + "」收到" + label + " " + returnNo + "（订单 " + orderNo + "），请及时审核。",
                 "/seller/returns", returnId);
     }
 
     public void notifyReturnApproved(Long buyerUserId, Long orderId, String returnNo, Long returnId) {
         create(buyerUserId, TYPE_RETURN_APPROVED, "退货申请已通过",
                 "退货申请 " + returnNo + " 已通过审核，请将商品寄回并在退货记录中填写退货物流单号。",
-                "/orders/" + orderId, returnId);
+                "/orders?section=returns", returnId);
     }
 
     public void notifyReturnRejected(Long buyerUserId, Long orderId, String returnNo, String reason,
                                      Long returnId) {
         create(buyerUserId, TYPE_RETURN_REJECTED, "退货申请未通过",
                 "退货申请 " + returnNo + " 未通过审核：" + snippet(reason, 120) + "。",
-                "/orders/" + orderId, returnId);
+                "/orders?section=returns", returnId);
     }
 
     public void notifyReturnShipped(Long sellerUserId, String returnNo, String logisticsCompany,
@@ -106,10 +109,24 @@ public class NotificationService {
 
     public void notifyReturnCompleted(Long buyerUserId, Long orderId, String returnNo,
                                       java.math.BigDecimal refundAmount, Long returnId) {
-        create(buyerUserId, TYPE_RETURN_COMPLETED, "退货退款已完成",
-                "退货申请 " + returnNo + " 已完成，退款金额 ¥" + refundAmount.toPlainString()
-                        + " 已原路退回（模拟退款）。",
-                "/orders/" + orderId, returnId);
+        notifyReturnCompleted(buyerUserId, returnNo, refundAmount, returnId, false);
+    }
+
+    public void notifyReturnCompleted(Long buyerUserId, String returnNo,
+                                      java.math.BigDecimal refundAmount, Long returnId,
+                                      boolean refundOnly) {
+        String label = refundOnly ? "仅退款" : "退货退款";
+        create(buyerUserId, TYPE_RETURN_COMPLETED, label + "已完成",
+                (refundOnly ? "仅退款申请 " : "退货申请 ") + returnNo + " 已完成，退款金额 ¥"
+                        + refundAmount.toPlainString() + " 已原路退回（模拟退款）。",
+                "/orders?section=returns", returnId);
+    }
+
+    public void notifyReturnAutoClosed(Long buyerUserId, String returnNo, boolean refundOnly, Long returnId) {
+        String label = refundOnly ? "仅退款申请" : "退货申请";
+        create(buyerUserId, TYPE_RETURN_AUTO_CLOSED, label + "已自动关闭",
+                label + " " + returnNo + " 因卖家超时未审核已自动关闭，如仍需售后请重新申请。",
+                "/orders?section=returns", returnId);
     }
 
     public void notifySellerApplicationApproved(Long userId, String shopName, Long applicationId) {

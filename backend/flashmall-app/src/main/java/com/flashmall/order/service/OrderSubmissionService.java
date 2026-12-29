@@ -7,7 +7,6 @@ import com.flashmall.order.dto.CreateOrderRequest;
 import com.flashmall.order.mq.OrderCreateCoupon;
 import com.flashmall.order.mq.OrderCreateItem;
 import com.flashmall.order.mq.OrderCreateMessage;
-import com.flashmall.order.mq.OrderCreatePublisher;
 import com.flashmall.order.mq.OrderCreateShopDiscount;
 import com.flashmall.order.service.OrderSubmissionTracker.CreateOrderState;
 import com.flashmall.order.service.OrderSubmissionTracker.IdempotencyAcquisition;
@@ -55,7 +54,7 @@ public class OrderSubmissionService {
     private final OrderQueryService orderQueryService;
     private final StockService stockService;
     private final OrderSubmissionTracker submissionTracker;
-    private final OrderCreatePublisher orderCreatePublisher;
+    private final OrderOutboxService orderOutboxService;
     private final MeterRegistry meterRegistry;
     private final CouponService couponService;
     private final SeckillService seckillService;
@@ -64,13 +63,13 @@ public class OrderSubmissionService {
 
     public OrderSubmissionService(OrderQueryService orderQueryService, StockService stockService,
                                   OrderSubmissionTracker submissionTracker,
-                                  OrderCreatePublisher orderCreatePublisher, MeterRegistry meterRegistry,
+                                  OrderOutboxService orderOutboxService, MeterRegistry meterRegistry,
                                   CouponService couponService, SeckillService seckillService,
                                   CheckoutLineResolver checkoutLineResolver, ShopMapper shopMapper) {
         this.orderQueryService = orderQueryService;
         this.stockService = stockService;
         this.submissionTracker = submissionTracker;
-        this.orderCreatePublisher = orderCreatePublisher;
+        this.orderOutboxService = orderOutboxService;
         this.meterRegistry = meterRegistry;
         this.couponService = couponService;
         this.seckillService = seckillService;
@@ -174,10 +173,10 @@ public class OrderSubmissionService {
                             .map(shop -> new OrderCreateShopDiscount(shop.shopId(), shop.totalDiscount()))
                             .toList());
             try {
-                orderCreatePublisher.publish(message);
+                orderOutboxService.enqueueAndDispatch(message);
             } catch (RuntimeException ex) {
                 stockService.compensate(snapshot.quantities());
-                log.error("Failed to publish order create message, orderNo={}: {}", orderNo, ex.getMessage());
+                log.error("Failed to persist order outbox message, orderNo={}: {}", orderNo, ex.getMessage());
                 throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "下单服务繁忙，请稍后重试");
             }
             recordSubmitted("accepted");

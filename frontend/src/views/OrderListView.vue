@@ -19,6 +19,7 @@ import {
   RETURN_STATUS_OPTIONS,
   returnStatusClass,
   returnStatusLabel,
+  returnTypeLabel,
 } from '../utils/format'
 import type {
   OrderItemView,
@@ -86,7 +87,53 @@ const shipForm = reactive({
   logisticsNo: '',
 })
 const shipCompanyOptions = ['顺丰速运', '中通快递', '圆通速递', '韵达快递', '申通快递', '京东物流', '其他']
+const returnDetailVisible = ref(false)
+const returnDetail = ref<OrderReturnView | null>(null)
 let returnRequestSeq = 0
+
+function openReturnDetail(item: OrderReturnView) {
+  returnDetail.value = item
+  returnDetailVisible.value = true
+}
+
+function returnTimeline(item: OrderReturnView): Array<{ label: string; time: string; desc?: string }> {
+  const steps: Array<{ label: string; time: string; desc?: string }> = [
+    {
+      label: '提交申请',
+      time: item.createdAt,
+      desc: `${returnTypeLabel(item.returnType)} · ${item.quantity} 件 · 预计退款 ${formatMoney(item.refundAmount)}`,
+    },
+  ]
+  if (item.reviewedAt) {
+    steps.push({
+      label: item.status === 'REJECTED' ? '卖家拒绝申请' : '卖家审核通过',
+      time: item.reviewedAt,
+      desc: item.rejectReason ? `拒绝原因：${item.rejectReason}` : item.returnAddress ? `退货地址：${item.returnAddress}` : '',
+    })
+  }
+  if (item.returnedAt) {
+    steps.push({
+      label: '买家寄回商品',
+      time: item.returnedAt,
+      desc: `${item.returnLogisticsCompany} ${item.returnLogisticsNo}`.trim(),
+    })
+  }
+  if (item.completedAt) {
+    steps.push({
+      label: item.returnType === 'REFUND_ONLY' ? '仅退款完成' : '确认收货并退款',
+      time: item.completedAt,
+      desc: `退款 ${formatMoney(item.refundAmount)} 已原路退回（模拟退款）${item.pointsDeducted > 0 ? `，扣回 ${item.pointsDeducted} 积分` : ''}`,
+    })
+  }
+  if (item.cancelledAt) {
+    steps.push({
+      label: item.autoClosed ? '超时自动关闭' : '撤销申请',
+      time: item.cancelledAt,
+      desc: item.autoClosed ? '卖家超时未审核，系统自动关闭申请' : '买家主动撤销申请',
+    })
+  }
+  return steps.sort((left, right) => new Date(left.time).getTime() - new Date(right.time).getTime())
+}
 
 function redemptionTypeLabel(type: string): string {
   return type === 'COUPON' ? '优惠券奖励' : '实物奖励'
@@ -865,12 +912,15 @@ async function handleReviewed() {
           <article v-for="item in returns" :key="item.id" class="fm-card redemption-order-card return-card">
             <header class="order-head">
               <div class="order-head-left">
-                <span class="order-no">退货单 {{ item.returnNo }}</span>
+                <span class="order-no">售后单 {{ item.returnNo }}</span>
                 <span class="order-time">申请时间：{{ formatDateTime(item.createdAt) }}</span>
               </div>
-              <span class="status-pill" :class="returnStatusClass(item.status)">
-                {{ returnStatusLabel(item.status) }}
-              </span>
+              <div class="return-head-tags">
+                <span class="return-type-tag">{{ returnTypeLabel(item.returnType) }}</span>
+                <span class="status-pill" :class="returnStatusClass(item.status)">
+                  {{ returnStatusLabel(item.status) }}
+                </span>
+              </div>
             </header>
 
             <div class="redemption-order-body">
@@ -883,12 +933,20 @@ async function handleReviewed() {
                   规格：{{ item.skuName }}
                 </span>
                 <span class="redemption-order-note">
-                  {{ item.shopName }} · 订单 {{ item.orderNo }} · 退货 {{ item.quantity }} / {{ item.orderQuantity }} 件
+                  {{ item.shopName }} · 订单 {{ item.orderNo }} · 申请 {{ item.quantity }} / {{ item.orderQuantity }} 件
                 </span>
-                <span class="redemption-order-note">退货原因：{{ item.reason }}</span>
+                <span class="redemption-order-note">
+                  {{ item.returnType === 'REFUND_ONLY' ? '退款原因' : '退货原因' }}：{{ item.reason }}
+                </span>
                 <span v-if="item.description" class="redemption-order-note">补充说明：{{ item.description }}</span>
                 <span v-if="item.rejectReason" class="redemption-order-note return-reject-reason">
                   拒绝原因：{{ item.rejectReason }}
+                </span>
+                <span
+                  v-if="item.returnAddress && item.returnType !== 'REFUND_ONLY' && (item.status === 'APPROVED' || item.status === 'RETURNING')"
+                  class="redemption-order-note return-address-note"
+                >
+                  退货寄回地址：{{ item.returnAddress }}
                 </span>
                 <span
                   v-if="item.returnLogisticsCompany || item.returnLogisticsNo"
@@ -900,6 +958,22 @@ async function handleReviewed() {
                 <span v-if="item.status === 'COMPLETED' && item.completedAt" class="redemption-order-note">
                   退款完成时间：{{ formatDateTime(item.completedAt) }}
                 </span>
+                <span v-if="item.status === 'CANCELLED' && item.autoClosed" class="redemption-order-note">
+                  系统已超时自动关闭
+                </span>
+                <div v-if="item.evidenceImages && item.evidenceImages.length > 0" class="return-evidence-row">
+                  <span class="return-evidence-label">凭证图片：</span>
+                  <div class="return-evidence-thumbs">
+                    <el-image
+                      v-for="url in item.evidenceImages"
+                      :key="url"
+                      :src="url"
+                      :preview-src-list="item.evidenceImages"
+                      fit="cover"
+                      class="return-evidence-thumb"
+                    />
+                  </div>
+                </div>
               </div>
               <div class="redemption-order-cost">退 {{ formatMoney(item.refundAmount) }}</div>
             </div>
@@ -934,6 +1008,7 @@ async function handleReviewed() {
                 </el-button>
                 <span v-if="item.status === 'PENDING_REVIEW'" class="waiting-text">等待卖家审核</span>
                 <span v-if="item.status === 'RETURNING'" class="waiting-text">等待卖家确认收货退款</span>
+                <el-button round size="small" @click="openReturnDetail(item)">查看详情</el-button>
                 <el-button round size="small" @click="goDetail(item.orderId)">查看订单</el-button>
               </div>
             </footer>
@@ -974,6 +1049,65 @@ async function handleReviewed() {
         <el-button type="primary" round :loading="shipSubmitting" @click="submitShipReturn">提交</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="returnDetailVisible" title="售后详情" size="520px">
+      <div v-if="returnDetail" class="return-detail-drawer">
+        <div class="return-detail-card">
+          <div class="return-detail-head">
+            <div>
+              <strong>{{ returnDetail.productName }}</strong>
+              <span>售后单 {{ returnDetail.returnNo }}</span>
+            </div>
+            <strong class="return-detail-amount">{{ formatMoney(returnDetail.refundAmount) }}</strong>
+          </div>
+          <div class="return-detail-meta">
+            <span>{{ returnTypeLabel(returnDetail.returnType) }} · {{ returnDetail.quantity }} 件</span>
+            <span>{{ returnDetail.shopName }} · 订单 {{ returnDetail.orderNo }}</span>
+            <span v-if="returnDetail.skuName && returnDetail.skuName !== '默认规格'">规格：{{ returnDetail.skuName }}</span>
+            <span>原因：{{ returnDetail.reason }}</span>
+            <span v-if="returnDetail.description">说明：{{ returnDetail.description }}</span>
+            <span v-if="returnDetail.returnAddress && returnDetail.returnType !== 'REFUND_ONLY'" class="return-address-note">
+              退货地址：{{ returnDetail.returnAddress }}
+            </span>
+            <span v-if="returnDetail.returnLogisticsCompany || returnDetail.returnLogisticsNo">
+              退货物流：{{ returnDetail.returnLogisticsCompany }} {{ returnDetail.returnLogisticsNo }}
+            </span>
+            <span v-if="returnDetail.rejectReason" class="return-reject-reason">
+              拒绝原因：{{ returnDetail.rejectReason }}
+            </span>
+          </div>
+          <div v-if="returnDetail.evidenceImages && returnDetail.evidenceImages.length > 0" class="return-evidence-row">
+            <span class="return-evidence-label">凭证图片：</span>
+            <div class="return-evidence-thumbs">
+              <el-image
+                v-for="url in returnDetail.evidenceImages"
+                :key="url"
+                :src="url"
+                :preview-src-list="returnDetail.evidenceImages"
+                fit="cover"
+                class="return-evidence-thumb"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="return-detail-card">
+          <h4>处理进度</h4>
+          <el-timeline>
+            <el-timeline-item
+              v-for="step in returnTimeline(returnDetail)"
+              :key="step.label + step.time"
+              :timestamp="formatDateTime(step.time)"
+              placement="top"
+              type="primary"
+            >
+              <strong>{{ step.label }}</strong>
+              <p v-if="step.desc" class="timeline-desc">{{ step.desc }}</p>
+            </el-timeline-item>
+          </el-timeline>
+        </div>
+      </div>
+    </el-drawer>
 
     <ReviewDialog
       v-model="reviewVisible"
@@ -1440,6 +1574,133 @@ async function handleReviewed() {
     flex-basis: 54px;
     width: 54px;
     height: 54px;
+  }
+}
+
+.return-head-tags {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.return-type-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff4ee;
+  color: #b84b1e;
+  font-size: 11.5px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.return-address-note {
+  color: #b45309;
+}
+
+.return-evidence-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.return-evidence-label {
+  color: #9a8f88;
+  font-size: 12px;
+  line-height: 44px;
+}
+
+.return-evidence-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.return-evidence-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff5ee;
+}
+
+.return-detail-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.return-detail-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #faf7f4;
+}
+
+.return-detail-card h4 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: #3a302b;
+}
+
+.return-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.return-detail-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.return-detail-head strong {
+  color: #3a302b;
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.return-detail-head span {
+  color: #9a8f88;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.return-detail-amount {
+  color: #e24a17 !important;
+  font-size: 16px !important;
+  white-space: nowrap;
+}
+
+.return-detail-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #6f645d;
+  font-size: 12.5px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.timeline-desc {
+  margin: 4px 0 0;
+  color: #8a7f78;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .return-head-tags {
+    align-items: flex-end;
+  }
+
+  .return-detail-head {
+    flex-direction: column;
   }
 }
 </style>

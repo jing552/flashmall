@@ -72,6 +72,15 @@ export const RETURN_REASON_OPTIONS = [
   '其他原因',
 ]
 
+export const RETURN_TYPE_LABELS: Record<string, string> = {
+  RETURN_REFUND: '退货退款',
+  REFUND_ONLY: '仅退款',
+}
+
+export function returnTypeLabel(type?: string): string {
+  return RETURN_TYPE_LABELS[type || 'RETURN_REFUND'] ?? type ?? '退货退款'
+}
+
 export function productStatusLabel(status: string): string {
   return status === 'ON_SALE' ? '在售' : '已下架'
 }

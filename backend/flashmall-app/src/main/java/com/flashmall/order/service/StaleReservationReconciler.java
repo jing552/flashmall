@@ -6,7 +6,9 @@ import com.flashmall.coupon.mapper.UserCouponMapper;
 import com.flashmall.coupon.service.CouponService;
 import com.flashmall.order.config.ReconcileProperties;
 import com.flashmall.order.entity.Order;
+import com.flashmall.order.entity.OrderOutbox;
 import com.flashmall.order.mapper.OrderMapper;
+import com.flashmall.order.mapper.OrderOutboxMapper;
 import com.flashmall.seckill.entity.SeckillOrder;
 import com.flashmall.seckill.mapper.SeckillOrderMapper;
 import com.flashmall.seckill.service.SeckillService;
@@ -35,6 +37,7 @@ public class StaleReservationReconciler {
     private final ReconcileProperties properties;
     private final UserCouponMapper userCouponMapper;
     private final OrderMapper orderMapper;
+    private final OrderOutboxMapper outboxMapper;
     private final SeckillOrderMapper seckillOrderMapper;
     private final CouponService couponService;
     private final SeckillService seckillService;
@@ -44,6 +47,7 @@ public class StaleReservationReconciler {
     public StaleReservationReconciler(ReconcileProperties properties,
                                       UserCouponMapper userCouponMapper,
                                       OrderMapper orderMapper,
+                                      OrderOutboxMapper outboxMapper,
                                       SeckillOrderMapper seckillOrderMapper,
                                       CouponService couponService,
                                       SeckillService seckillService,
@@ -52,6 +56,7 @@ public class StaleReservationReconciler {
         this.properties = properties;
         this.userCouponMapper = userCouponMapper;
         this.orderMapper = orderMapper;
+        this.outboxMapper = outboxMapper;
         this.seckillOrderMapper = seckillOrderMapper;
         this.couponService = couponService;
         this.seckillService = seckillService;
@@ -100,7 +105,7 @@ public class StaleReservationReconciler {
         int released = 0;
         for (Map.Entry<String, Long> entry : counts.entrySet()) {
             String orderNo = entry.getKey();
-            if (orderNo == null || orderNo.isBlank() || orderExists(orderNo)) {
+            if (orderNo == null || orderNo.isBlank() || orderExists(orderNo) || outboxPending(orderNo)) {
                 continue;
             }
             try {
@@ -130,7 +135,7 @@ public class StaleReservationReconciler {
         int released = 0;
         for (SeckillOrder record : stale) {
             String orderNo = record.getOrderNo();
-            if (orderNo == null || orderNo.isBlank() || orderExists(orderNo)) {
+            if (orderNo == null || orderNo.isBlank() || orderExists(orderNo) || outboxPending(orderNo)) {
                 continue;
             }
             try {
@@ -152,6 +157,13 @@ public class StaleReservationReconciler {
         Long count = orderMapper.selectCount(Wrappers.<Order>lambdaQuery()
                 .eq(Order::getOrderNo, orderNo));
         return count != null && count > 0;
+    }
+
+    private boolean outboxPending(String orderNo) {
+        return outboxMapper.selectCount(Wrappers.<OrderOutbox>lambdaQuery()
+                .eq(OrderOutbox::getOrderNo, orderNo)
+                .in(OrderOutbox::getStatus, List.of(OrderOutboxService.STATUS_PENDING,
+                        OrderOutboxService.STATUS_SENDING))) > 0;
     }
 
     private void failStaleSubmission(String orderNo) {

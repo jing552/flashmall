@@ -13,6 +13,7 @@ public class Shop {
     private Long sellerUserId;
     private String name;
     private String description;
+    private String returnAddress;
     private String status;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -47,6 +48,14 @@ public class Shop {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getReturnAddress() {
+        return returnAddress;
+    }
+
+    public void setReturnAddress(String returnAddress) {
+        this.returnAddress = returnAddress;
     }
 
     public String getStatus() {

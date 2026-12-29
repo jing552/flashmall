@@ -10,5 +10,7 @@ public record SellerOrderStatsView(
         long completedOrders,
         long cancelledOrders,
         BigDecimal totalSalesAmount,
-        BigDecimal todaySalesAmount) {
+        BigDecimal todaySalesAmount,
+        BigDecimal refundAmount,
+        BigDecimal refundRate) {
 }

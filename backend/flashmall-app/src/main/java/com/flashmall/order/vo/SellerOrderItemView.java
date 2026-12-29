@@ -11,5 +11,7 @@ public record SellerOrderItemView(
         String imageUrl,
         BigDecimal unitPrice,
         int quantity,
-        BigDecimal subtotal) {
+        BigDecimal subtotal,
+        int refundedQuantity,
+        int shippableQuantity) {
 }

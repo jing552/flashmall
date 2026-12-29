@@ -60,6 +60,11 @@
 | `ORDER_CREATE_BATCH_SIZE` | `20` | 批量消费每批消息数 |
 | `ORDER_CREATE_BATCH_TIMEOUT` | `50ms` | 批量消费等待凑批的最长时间 |
 | `ORDER_PUBLISH_CONFIRM_TIMEOUT` | `3s` | 等待 RabbitMQ publisher confirm 的超时时间 |
+| `ORDER_OUTBOX_DISPATCH_MS` | `5000` | `order_outbox` 待重试消息扫描间隔（毫秒） |
+| `ORDER_OUTBOX_INITIAL_DELAY_MS` | `10000` | 应用启动后首次扫描 outbox 的延迟（毫秒） |
+| `ORDER_OUTBOX_MAX_ATTEMPTS` | `10` | 单条下单消息最大投递尝试次数，超过后置为 `DEAD` 并释放预扣库存/券/秒杀名额、标记受理失败 |
+| `ORDER_OUTBOX_BASE_BACKOFF_SECONDS` | `5` | 失败重试退避基数（指数退避，单次最多 300 秒） |
+| `ORDER_OUTBOX_TIMEOUT_SECONDS` | `300` | `SENDING` 状态超时恢复阈值（进程崩溃/卡住后回到 `PENDING` 重新投递） |
 | `RECONCILE_ENABLED` | `true` | 是否启用孤儿预留定时对账任务 |
 | `RECONCILE_STALE_AFTER` | `30m` | `LOCKED` 券/`RESERVED` 秒杀单无订单且超过该时长才视为孤儿释放 |
 | `RECONCILE_BATCH_SIZE` | `100` | 每轮每类最多扫描的孤儿记录数 |
@@ -83,6 +88,22 @@
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
+### 售后退货、超时任务与凭证上传
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `RETURN_TIMEOUT_ENABLED` | `true` | 是否启用售后超时定时任务 |
+| `RETURN_REVIEW_TIMEOUT` | `7d` | 待审核售后超过该时长自动关闭（`CANCELLED`，`autoClosed=true`）并通知买家 |
+| `RETURN_RECEIVE_TIMEOUT` | `7d` | 买家已寄回（`RETURNING`）超过该时长自动确认收货并完成模拟退款 |
+| `RETURN_TIMEOUT_FIXED_DELAY_MS` | `600000` | 售后超时任务扫描间隔（毫秒） |
+| `RETURN_TIMEOUT_INITIAL_DELAY_MS` | `60000` | 启动后首次执行售后超时任务的延迟（毫秒） |
+| `UPLOAD_DIR` | `./uploads` | 本地凭证图片存储根目录（实际写入 `${UPLOAD_DIR}/evidence/`；云端建议 `/opt/flashmall/uploads` 并确保进程可写） |
+| `UPLOAD_MAX_FILE_SIZE` | `5MB` | 单张凭证图片大小上限（Spring multipart） |
+| `UPLOAD_MAX_REQUEST_SIZE` | `16MB` | 单次上传请求总大小上限 |
+| `UPLOAD_MAX_SIZE_BYTES` | `5242880` | 服务端二次校验的图片字节数上限 |
+
+> 本地 E2E 可使用 Spring Profile `--spring.profiles.active=e2e`（`application-e2e.yml`）：认证/下单限流提升到 1000 次/分钟并关闭售后超时与孤儿对账定时任务，避免全套 Playwright 用例受 60 次/分钟认证限流影响；云端生产不启用该 Profile。
+
 ## 七、积分规则配置（V16–V18）
 
 | 变量 | 默认值 | 说明 |
@@ -94,7 +115,7 @@
 
 > 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。积分兑换奖励的限兑频率（`NONE` 不限制 / `DAILY` 每日 / `WEEKLY` 每周）与周期次数由 `/admin/points` 奖励配置维护，不通过环境变量配置。
 
-## 八、Flyway 迁移（V1–V20）
+## 八、Flyway 迁移（V1–V22）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -120,3 +141,5 @@
 | V18 | `user_coupons` 删除旧唯一索引 `(user_id, coupon_id)`，新增 `claim_token` 并建唯一索引 `(user_id, coupon_id, claim_token)`（历史行回填 `'CLAIM'`；领券中心固定 `CLAIM` 仍限领 1 张，积分兑换为 NULL 可持有多张同款券）；`points_rewards` 新增 `limit_period`（`NONE`/`DAILY`/`WEEKLY`，默认 `DAILY`）与 CHECK 约束；`points_redemptions` 新增 `(user_id, reward_id, created_at)` 索引 |
 | V19 | 淘式父子订单：新增 `order_sub_orders`（`order_id`、`sub_order_no`、`shop_id/shop_name` 快照、状态、原价/优惠/实收、`paid_at/shipped_at/received_at/completed_at/cancelled_at`，唯一 `(order_id, shop_id)` 与 `sub_order_no`）；`order_items` 新增可空 `sub_order_id` 外键及索引；历史订单按商品所属店铺回填子单（父状态映射到子单，优惠按店铺金额比例回填）并回填订单项 `sub_order_id` |
 | V20 | 退货退款：新增 `order_returns`（退货单号、订单/子单/店铺/买家/订单项/商品快照、退货数量、退款金额、状态 `PENDING_REVIEW/APPROVED/RETURNING/COMPLETED/REJECTED/CANCELLED`、原因/说明/拒绝原因、退货物流、扣回积分与各节点时间，索引 `(user_id,created_at)`/`(shop_id,status,created_at)`/`(order_id)`/`(order_item_id)`）；`orders`/`order_sub_orders` 新增 `refunded_amount`（默认 0），`order_items` 新增 `refunded_quantity`（默认 0） |
+| V21 | 售后增强：`shops.return_address`；`order_returns` 新增 `return_type`（`RETURN_REFUND`/`REFUND_ONLY`）、`return_address`、`auto_closed`、`evidence_images`（TEXT，换行分隔凭证图片 URL）；新增 `return_reasons` 并初始化 6 个默认退货原因 |
+| V22 | 下单 Outbox：新增 `order_outbox`（`order_no` 唯一、消息 `payload`、状态 `PENDING/SENDING/SENT/DEAD`、`attempts`、`next_retry_at`、`last_error`、`sent_at`，索引 `(status,next_retry_at)`），用于 MQ 发布失败重试与死信资源补偿 |

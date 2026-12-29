@@ -3,10 +3,12 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../../api/http'
 import {
+  getSellerShopSettingsApi,
   sellerApproveReturnApi,
   sellerListReturnsApi,
   sellerReceiveReturnApi,
   sellerRejectReturnApi,
+  updateSellerShopSettingsApi,
 } from '../../api/returns'
 import ProductImage from '../../components/ProductImage.vue'
 import { confirmDialog } from '../../utils/dialog'
@@ -16,6 +18,7 @@ import {
   RETURN_STATUS_OPTIONS,
   returnStatusClass,
   returnStatusLabel,
+  returnTypeLabel,
 } from '../../utils/format'
 import type { OrderReturnView } from '../../types'
 
@@ -39,8 +42,41 @@ const rejectVisible = ref(false)
 const rejectTarget = ref<OrderReturnView | null>(null)
 const rejectReason = ref('')
 const rejectSubmitting = ref(false)
+const shopReturnAddress = ref('')
+const addressDialogVisible = ref(false)
+const addressInput = ref('')
+const addressSaving = ref(false)
 
 let requestSeq = 0
+
+async function loadShopSettings() {
+  try {
+    const result = await getSellerShopSettingsApi()
+    shopReturnAddress.value = result.returnAddress || ''
+  } catch {
+    // 地址加载失败不阻塞退货列表
+  }
+}
+
+function openAddressDialog() {
+  addressInput.value = shopReturnAddress.value
+  addressDialogVisible.value = true
+}
+
+async function saveReturnAddress() {
+  if (addressSaving.value) return
+  addressSaving.value = true
+  try {
+    const result = await updateSellerShopSettingsApi(addressInput.value.trim())
+    shopReturnAddress.value = result.returnAddress || ''
+    addressDialogVisible.value = false
+    ElMessage.success('退货地址已保存')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '保存退货地址失败，请稍后重试'))
+  } finally {
+    addressSaving.value = false
+  }
+}
 
 function shortTime(value?: string): string {
   return value ? formatDateTime(value).slice(0, 16) : '—'
@@ -117,16 +153,19 @@ async function reloadAfterAction() {
 
 async function handleApprove(item: OrderReturnView) {
   if (actingId.value !== null) return
+  const refundOnly = item.returnType === 'REFUND_ONLY'
   const ok = await confirmDialog(
-    `确认同意退货申请 ${item.returnNo} 吗？同意后买家可填写退货物流并寄回商品。`,
-    '同意退货',
+    refundOnly
+      ? `确认同意仅退款申请 ${item.returnNo} 并退款 ${formatMoney(item.refundAmount)} 吗？同意后将直接完成模拟退款。`
+      : `确认同意退货申请 ${item.returnNo} 吗？同意后买家可填写退货物流并寄回商品。`,
+    refundOnly ? '同意仅退款' : '同意退货',
     'info',
   )
   if (!ok) return
   actingId.value = item.id
   try {
     const updated = await sellerApproveReturnApi(item.id)
-    ElMessage.success('已同意退货申请')
+    ElMessage.success(refundOnly ? '已同意仅退款，退款已完成' : '已同意退货申请')
     if (detailReturn.value?.id === item.id) detailReturn.value = updated
     await reloadAfterAction()
   } catch (error) {
@@ -187,6 +226,7 @@ async function handleReceive(item: OrderReturnView) {
 }
 
 onMounted(() => {
+  void loadShopSettings()
   void loadReturns()
 })
 </script>
@@ -196,13 +236,19 @@ onMounted(() => {
     <div class="admin-page-head">
       <div>
         <h2>退货管理</h2>
-        <p>处理本店铺的退货退款申请：审核、等待买家寄回、确认收货并完成模拟退款</p>
+        <p>处理本店铺的退货退款与未发货仅退款申请：审核、等待买家寄回、确认收货并完成模拟退款</p>
+      </div>
+      <div class="head-actions">
+        <span class="return-address-hint">
+          {{ shopReturnAddress ? `当前退货地址：${shopReturnAddress}` : '尚未设置退货地址' }}
+        </span>
+        <el-button round @click="openAddressDialog">退货地址设置</el-button>
       </div>
     </div>
 
     <div class="seller-returns-notice">
       <span>↩️</span>
-      <span>买家对已发货/已完成商品申请退货后由本店审核；同意后买家填写退货物流，本店确认收到退货后完成模拟退款，并自动回补库存、回退销量、扣回该部分购物积分。</span>
+      <span>未发货订单可申请「仅退款」，同意后直接完成模拟退款；已发货/已完成订单可申请「退货退款」，同意后买家填写退货物流，本店确认收到退货后完成模拟退款。退款会自动回补库存、回退销量、扣回对应购物积分，退货寄回地址以申请时店铺设置为准。</span>
     </div>
 
     <div class="fm-card admin-filter-card">
@@ -245,7 +291,7 @@ onMounted(() => {
               <template #default="{ row }">
                 <div class="order-info-cell">
                   <strong>{{ row.returnNo }}</strong>
-                  <span>订单 {{ row.orderNo }}</span>
+                  <span>{{ returnTypeLabel(row.returnType) }} · 订单 {{ row.orderNo }}</span>
                   <span>{{ shortTime(row.createdAt) }}</span>
                 </div>
               </template>
@@ -259,7 +305,7 @@ onMounted(() => {
                   <div class="return-product-info">
                     <strong>{{ row.productName }}</strong>
                     <span v-if="row.skuName && row.skuName !== '默认规格'">{{ row.skuName }}</span>
-                    <span>退货 {{ row.quantity }} / 购买 {{ row.orderQuantity }} 件</span>
+                    <span>申请 {{ row.quantity }} / 购买 {{ row.orderQuantity }} 件</span>
                   </div>
                 </div>
               </template>
@@ -285,9 +331,10 @@ onMounted(() => {
                 <span class="status-pill" :class="returnStatusClass(row.status)">
                   {{ returnStatusLabel(row.status) }}
                 </span>
+                <span v-if="row.autoClosed" class="auto-closed-note">系统自动关闭</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="225" fixed="right">
+            <el-table-column label="操作" width="245" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openDetail(row as OrderReturnView)">详情</el-button>
                 <el-button
@@ -299,7 +346,7 @@ onMounted(() => {
                   :disabled="actingId !== null"
                   @click="handleApprove(row as OrderReturnView)"
                 >
-                  同意
+                  {{ row.returnType === 'REFUND_ONLY' ? '同意退款' : '同意' }}
                 </el-button>
                 <el-button
                   v-if="row.status === 'PENDING_REVIEW'"
@@ -343,13 +390,18 @@ onMounted(() => {
       <div v-if="detailReturn" class="drawer-detail">
         <div class="drawer-block">
           <div class="drawer-row">
-            <span>退货单号</span>
+            <span>售后单号</span>
             <strong>{{ detailReturn.returnNo }}</strong>
           </div>
           <div class="drawer-row">
-            <span>退货状态</span>
+            <span>售后类型</span>
+            <span>{{ returnTypeLabel(detailReturn.returnType) }}</span>
+          </div>
+          <div class="drawer-row">
+            <span>售后状态</span>
             <span class="status-pill" :class="returnStatusClass(detailReturn.status)">
               {{ returnStatusLabel(detailReturn.status) }}
+              <template v-if="detailReturn.autoClosed"> · 系统自动关闭</template>
             </span>
           </div>
           <div class="drawer-row">
@@ -365,11 +417,11 @@ onMounted(() => {
             <strong class="price-text">{{ formatMoney(detailReturn.refundAmount) }}</strong>
           </div>
           <div class="drawer-row">
-            <span>退货数量</span>
+            <span>申请数量</span>
             <span>{{ detailReturn.quantity }} / 共购买 {{ detailReturn.orderQuantity }} 件</span>
           </div>
           <div class="drawer-row">
-            <span>退货原因</span>
+            <span>{{ detailReturn.returnType === 'REFUND_ONLY' ? '退款原因' : '退货原因' }}</span>
             <span>{{ detailReturn.reason }}</span>
           </div>
           <div v-if="detailReturn.description" class="drawer-row">
@@ -379,6 +431,10 @@ onMounted(() => {
           <div v-if="detailReturn.rejectReason" class="drawer-row">
             <span>拒绝原因</span>
             <span>{{ detailReturn.rejectReason }}</span>
+          </div>
+          <div v-if="detailReturn.returnAddress && detailReturn.returnType !== 'REFUND_ONLY'" class="drawer-row">
+            <span>退货地址</span>
+            <span>{{ detailReturn.returnAddress }}</span>
           </div>
           <div v-if="detailReturn.returnLogisticsNo" class="drawer-row">
             <span>退货物流</span>
@@ -403,7 +459,7 @@ onMounted(() => {
         </div>
 
         <div class="drawer-block">
-          <h4>退货商品</h4>
+          <h4>售后商品</h4>
           <div class="return-product-cell">
             <div class="return-thumb">
               <ProductImage :src="detailReturn.imageUrl" :alt="detailReturn.productName" />
@@ -411,7 +467,20 @@ onMounted(() => {
             <div class="return-product-info">
               <strong>{{ detailReturn.productName }}</strong>
               <span v-if="detailReturn.skuName && detailReturn.skuName !== '默认规格'">{{ detailReturn.skuName }}</span>
-              <span>退货 {{ detailReturn.quantity }} 件 / 购买 {{ detailReturn.orderQuantity }} 件</span>
+              <span>申请 {{ detailReturn.quantity }} 件 / 购买 {{ detailReturn.orderQuantity }} 件</span>
+            </div>
+          </div>
+          <div v-if="detailReturn.evidenceImages && detailReturn.evidenceImages.length > 0" class="evidence-row">
+            <span>凭证图片</span>
+            <div class="evidence-thumbs">
+              <el-image
+                v-for="url in detailReturn.evidenceImages"
+                :key="url"
+                :src="url"
+                :preview-src-list="detailReturn.evidenceImages"
+                fit="cover"
+                class="evidence-thumb"
+              />
             </div>
           </div>
         </div>
@@ -446,7 +515,7 @@ onMounted(() => {
               :disabled="actingId !== null"
               @click="handleApprove(detailReturn)"
             >
-              同意退货
+              {{ detailReturn.returnType === 'REFUND_ONLY' ? '同意并退款' : '同意退货' }}
             </el-button>
           </template>
           <el-button
@@ -463,9 +532,9 @@ onMounted(() => {
       </div>
     </el-drawer>
 
-    <el-dialog v-model="rejectVisible" title="拒绝退货申请" width="440px">
+    <el-dialog v-model="rejectVisible" title="拒绝售后申请" width="440px">
       <template v-if="rejectTarget">
-        <p class="reject-tip">退货单 {{ rejectTarget.returnNo }} · {{ rejectTarget.productName }}</p>
+        <p class="reject-tip">{{ returnTypeLabel(rejectTarget.returnType) }} · {{ rejectTarget.returnNo }} · {{ rejectTarget.productName }}</p>
         <el-input
           v-model="rejectReason"
           type="textarea"
@@ -480,10 +549,72 @@ onMounted(() => {
         <el-button type="primary" round :loading="rejectSubmitting" @click="submitReject">确认拒绝</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="addressDialogVisible" title="店铺退货地址设置" width="460px">
+      <p class="reject-tip">买家退货申请通过后会看到此退货寄回地址，请填写完整的收件人、电话与地址。</p>
+      <el-input
+        v-model="addressInput"
+        type="textarea"
+        :rows="3"
+        maxlength="255"
+        show-word-limit
+        placeholder="例如：张三 13800138000 上海市浦东新区示例路 1 号"
+      />
+      <template #footer>
+        <el-button round :disabled="addressSaving" @click="addressDialogVisible = false">取消</el-button>
+        <el-button type="primary" round :loading="addressSaving" @click="saveReturnAddress">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.return-address-hint {
+  max-width: 360px;
+  color: #9a8f88;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auto-closed-note {
+  display: block;
+  margin-top: 4px;
+  color: #b45309;
+  font-size: 11px;
+}
+
+.evidence-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: #9a8f88;
+}
+
+.evidence-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.evidence-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff5ee;
+}
+
 .seller-returns-notice {
   display: flex;
   align-items: flex-start;
@@ -608,5 +739,22 @@ onMounted(() => {
   color: #6f645d;
   font-size: 13px;
   line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .head-actions {
+    align-items: flex-start;
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .return-address-hint {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .evidence-row {
+    flex-direction: column;
+  }
 }
 </style>

@@ -69,6 +69,15 @@ public class ShopService {
         return shop;
     }
 
+    @Transactional
+    public Shop updateReturnAddress(Long sellerUserId, String returnAddress) {
+        Shop shop = requireShopBySellerId(sellerUserId);
+        shop.setReturnAddress(returnAddress == null ? "" : returnAddress.trim());
+        shop.setUpdatedAt(LocalDateTime.now());
+        shopMapper.updateById(shop);
+        return shop;
+    }
+
     public Shop requireShop(Long shopId) {
         Shop shop = shopMapper.selectById(shopId);
         if (shop == null) {

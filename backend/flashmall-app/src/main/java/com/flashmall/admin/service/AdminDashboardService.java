@@ -1,6 +1,7 @@
 package com.flashmall.admin.service;
 
 import com.flashmall.admin.mapper.AdminDashboardMapper;
+import com.flashmall.admin.vo.DailyRefundPointView;
 import com.flashmall.admin.vo.DailySalesPointView;
 import com.flashmall.admin.vo.DashboardOverviewView;
 import com.flashmall.admin.vo.TopProductView;
@@ -74,6 +75,25 @@ public class AdminDashboardService {
                         row.getStatus()))
                 .toList();
 
+        Map<String, AdminDashboardMapper.DailyRefundRow> refundsByDate = dashboardMapper
+                .dailyRefunds(trendStart, tomorrowStart).stream()
+                .collect(Collectors.toMap(AdminDashboardMapper.DailyRefundRow::getRefundDate,
+                        Function.identity(), (first, second) -> first));
+        List<DailyRefundPointView> refundTrend = new ArrayList<>(TREND_DAYS);
+        for (int offset = TREND_DAYS - 1; offset >= 0; offset--) {
+            String day = today.minusDays(offset).toString();
+            AdminDashboardMapper.DailyRefundRow row = refundsByDate.get(day);
+            refundTrend.add(new DailyRefundPointView(
+                    day,
+                    row == null ? 0L : row.getRefundCount(),
+                    normalizeAmount(row == null ? null : row.getRefundAmount())));
+        }
+        long paidOrders = dashboardMapper.countPaidOrders();
+        long returnedOrders = dashboardMapper.countOrdersWithCompletedReturn();
+        BigDecimal returnRate = paidOrders <= 0 ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                : BigDecimal.valueOf(returnedOrders).multiply(BigDecimal.valueOf(100))
+                        .divide(BigDecimal.valueOf(paidOrders), 2, RoundingMode.HALF_UP);
+
         long totalOrders = statusCounts.values().stream().mapToLong(Long::longValue).sum();
         return new DashboardOverviewView(
                 LocalDateTime.now(),
@@ -97,7 +117,14 @@ public class AdminDashboardService {
                 totalReviews - repliedReviews,
                 averageRating,
                 salesTrend,
-                topProducts);
+                topProducts,
+                dashboardMapper.countReturnApplicationsBetween(todayStart, tomorrowStart),
+                dashboardMapper.countPendingReturns(),
+                dashboardMapper.countCompletedReturns(),
+                normalizeAmount(dashboardMapper.sumCompletedRefundAmount()),
+                normalizeAmount(dashboardMapper.sumCompletedRefundAmountBetween(todayStart, tomorrowStart)),
+                returnRate,
+                refundTrend);
     }
 
     private static BigDecimal normalizeAmount(BigDecimal value) {

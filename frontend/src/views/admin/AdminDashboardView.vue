@@ -134,6 +134,23 @@ function goReviews(replied?: 'false' | 'true') {
 function goProducts() {
   router.push({ name: 'admin-products' })
 }
+
+function goReturns() {
+  router.push({ name: 'admin-returns' })
+}
+
+const refundTrendTotal = computed(() =>
+  (overview.value?.refundTrend ?? []).reduce((sum, point) => sum + Number(point.refundAmount || 0), 0),
+)
+
+const maxRefundTrend = computed(() =>
+  Math.max(1, ...(overview.value?.refundTrend ?? []).map((point) => Number(point.refundAmount) || 0)),
+)
+
+function refundTrendHeight(value: number): string {
+  if (value <= 0) return '3px'
+  return `${Math.max(8, Math.round((value / maxRefundTrend.value) * 100))}%`
+}
 </script>
 
 <template>
@@ -379,6 +396,72 @@ function goProducts() {
           </div>
         </article>
       </section>
+
+      <section class="fm-card dash-panel refund-dashboard-panel">
+        <div class="panel-head">
+          <div>
+            <h3>售后退货与退款</h3>
+            <p>退货率 = 有已完成退款的订单数 / 已支付订单数；退款金额按完成退款时间统计</p>
+          </div>
+          <div class="panel-highlight">
+            <span>近 7 日退款</span>
+            <strong>{{ formatMoney(refundTrendTotal) }}</strong>
+          </div>
+        </div>
+
+        <div class="refund-summary-grid">
+          <div class="refund-summary-item">
+            <span>今日退款金额</span>
+            <strong>{{ formatMoney(overview.todayRefundAmount) }}</strong>
+            <small>今日新增申请 {{ overview.todayReturnApplications }} 笔</small>
+          </div>
+          <div class="refund-summary-item">
+            <span>累计退款金额</span>
+            <strong>{{ formatMoney(overview.totalRefundAmount) }}</strong>
+            <small>已完成退款 {{ overview.completedReturns }} 笔</small>
+          </div>
+          <div class="refund-summary-item">
+            <span>待审核售后</span>
+            <strong :class="{ warn: overview.pendingReturns > 0 }">{{ overview.pendingReturns }}</strong>
+            <small>由对应店铺卖家处理</small>
+          </div>
+          <div class="refund-summary-item">
+            <span>退货率</span>
+            <strong>{{ Number(overview.returnRate ?? 0).toFixed(2) }}%</strong>
+            <small>已完成退款订单 / 已支付订单</small>
+          </div>
+        </div>
+
+        <div class="trend-chart refund-trend-chart" role="img" aria-label="近 7 日退款金额趋势柱状图">
+          <div
+            v-for="(point, index) in overview.refundTrend"
+            :key="point.date"
+            class="trend-col"
+            :title="`${point.date}：退款 ${formatMoney(point.refundAmount)}，${point.refundCount} 笔`"
+          >
+            <div class="trend-value">
+              {{ Number(point.refundAmount) > 0 ? `¥${Math.round(Number(point.refundAmount))}` : '—' }}
+            </div>
+            <div class="trend-track">
+              <div
+                class="trend-bar refund-bar"
+                :class="{
+                  active: Number(point.refundAmount) > 0,
+                  today: index === overview.refundTrend.length - 1,
+                }"
+                :style="{ height: refundTrendHeight(Number(point.refundAmount)) }"
+              ></div>
+            </div>
+            <span class="trend-date">
+              {{ index === overview.refundTrend.length - 1 ? '今天' : shortDate(point.date) }}
+            </span>
+            <span class="trend-orders">{{ point.refundCount }} 笔</span>
+          </div>
+        </div>
+        <div class="refund-panel-actions">
+          <el-button round @click="goReturns()">查看退货管理</el-button>
+        </div>
+      </section>
     </template>
   </div>
 </template>
@@ -451,6 +534,68 @@ function goProducts() {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+
+.refund-dashboard-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.refund-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.refund-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #faf7f4;
+}
+
+.refund-summary-item span {
+  color: #8a7f78;
+  font-size: 12px;
+}
+
+.refund-summary-item strong {
+  color: #2c2320;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.refund-summary-item strong.warn {
+  color: #c2410c;
+}
+
+.refund-summary-item small {
+  color: #a39891;
+  font-size: 11px;
+}
+
+.refund-bar {
+  background: linear-gradient(180deg, #f97316, #dc2626);
+}
+
+.refund-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 900px) {
+  .refund-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .refund-summary-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .stat-card {

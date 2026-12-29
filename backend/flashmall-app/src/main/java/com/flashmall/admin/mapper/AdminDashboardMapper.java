@@ -68,6 +68,35 @@ public interface AdminDashboardMapper {
             + "ORDER BY p.sales_count DESC, p.id DESC LIMIT #{limit}")
     List<TopProductRow> topProducts(@Param("limit") int limit);
 
+    @Select("SELECT COUNT(*) FROM order_returns WHERE created_at >= #{start} AND created_at < #{end}")
+    long countReturnApplicationsBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    @Select("SELECT COUNT(*) FROM order_returns WHERE status = 'PENDING_REVIEW'")
+    long countPendingReturns();
+
+    @Select("SELECT COUNT(*) FROM order_returns WHERE status = 'COMPLETED'")
+    long countCompletedReturns();
+
+    @Select("SELECT COALESCE(SUM(refund_amount), 0) FROM order_returns WHERE status = 'COMPLETED'")
+    BigDecimal sumCompletedRefundAmount();
+
+    @Select("SELECT COALESCE(SUM(refund_amount), 0) FROM order_returns "
+            + "WHERE status = 'COMPLETED' AND completed_at >= #{start} AND completed_at < #{end}")
+    BigDecimal sumCompletedRefundAmountBetween(@Param("start") LocalDateTime start,
+                                               @Param("end") LocalDateTime end);
+
+    @Select("SELECT COUNT(DISTINCT order_id) FROM order_returns WHERE status = 'COMPLETED'")
+    long countOrdersWithCompletedReturn();
+
+    @Select("SELECT COUNT(*) FROM orders WHERE paid_at IS NOT NULL")
+    long countPaidOrders();
+
+    @Select("SELECT DATE_FORMAT(completed_at, '%Y-%m-%d') AS refund_date, COUNT(*) AS refund_count, "
+            + "COALESCE(SUM(refund_amount), 0) AS refund_amount FROM order_returns "
+            + "WHERE status = 'COMPLETED' AND completed_at >= #{start} AND completed_at < #{end} "
+            + "GROUP BY DATE_FORMAT(completed_at, '%Y-%m-%d') ORDER BY refund_date")
+    List<DailyRefundRow> dailyRefunds(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
     class OrderStatusCountRow {
         private String status;
         private long total;
@@ -116,6 +145,36 @@ public interface AdminDashboardMapper {
 
         public void setSalesAmount(BigDecimal salesAmount) {
             this.salesAmount = salesAmount;
+        }
+    }
+
+    class DailyRefundRow {
+        private String refundDate;
+        private long refundCount;
+        private BigDecimal refundAmount;
+
+        public String getRefundDate() {
+            return refundDate;
+        }
+
+        public void setRefundDate(String refundDate) {
+            this.refundDate = refundDate;
+        }
+
+        public long getRefundCount() {
+            return refundCount;
+        }
+
+        public void setRefundCount(long refundCount) {
+            this.refundCount = refundCount;
+        }
+
+        public BigDecimal getRefundAmount() {
+            return refundAmount;
+        }
+
+        public void setRefundAmount(BigDecimal refundAmount) {
+            this.refundAmount = refundAmount;
         }
     }
 

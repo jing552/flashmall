@@ -2,6 +2,7 @@ package com.flashmall.aftersale.vo;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record OrderReturnView(
         Long id,
@@ -24,8 +25,12 @@ public record OrderReturnView(
         int quantity,
         BigDecimal refundAmount,
         String status,
+        String returnType,
+        String returnAddress,
+        boolean autoClosed,
         String reason,
         String description,
+        List<String> evidenceImages,
         String rejectReason,
         String returnLogisticsCompany,
         String returnLogisticsNo,

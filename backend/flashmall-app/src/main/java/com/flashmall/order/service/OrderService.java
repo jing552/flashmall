@@ -78,9 +78,24 @@ public class OrderService {
         if (order == null) {
             return;
         }
-        boolean allCompleted = subOrders.stream()
+        List<OrderSubOrder> active = subOrders.stream()
+                .filter(sub -> !OrderStatus.CANCELLED.name().equals(sub.getStatus()))
+                .toList();
+        if (active.isEmpty()) {
+            if (!OrderStatus.CANCELLED.name().equals(order.getStatus())) {
+                orderMapper.update(null, Wrappers.<Order>lambdaUpdate()
+                        .eq(Order::getId, orderId)
+                        .eq(Order::getStatus, order.getStatus())
+                        .set(Order::getStatus, OrderStatus.CANCELLED.name())
+                        .set(Order::getCancelledAt, now)
+                        .set(Order::getCancelReason, "订单商品已全部退款")
+                        .set(Order::getUpdatedAt, now));
+            }
+            return;
+        }
+        boolean allCompleted = active.stream()
                 .allMatch(sub -> OrderStatus.COMPLETED.name().equals(sub.getStatus()));
-        boolean allShippedOrCompleted = subOrders.stream()
+        boolean allShippedOrCompleted = active.stream()
                 .allMatch(sub -> OrderStatus.SHIPPED.name().equals(sub.getStatus())
                         || OrderStatus.COMPLETED.name().equals(sub.getStatus()));
         if (allCompleted && !OrderStatus.COMPLETED.name().equals(order.getStatus())

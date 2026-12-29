@@ -28,8 +28,12 @@ public class OrderReturn {
     private Integer quantity;
     private BigDecimal refundAmount;
     private String status;
+    private String returnType;
+    private String returnAddress;
+    private Boolean autoClosed;
     private String reason;
     private String description;
+    private String evidenceImages;
     private String rejectReason;
     private String returnLogisticsCompany;
     private String returnLogisticsNo;
@@ -78,10 +82,18 @@ public class OrderReturn {
     public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getReturnType() { return returnType; }
+    public void setReturnType(String returnType) { this.returnType = returnType; }
+    public String getReturnAddress() { return returnAddress; }
+    public void setReturnAddress(String returnAddress) { this.returnAddress = returnAddress; }
+    public Boolean getAutoClosed() { return autoClosed; }
+    public void setAutoClosed(Boolean autoClosed) { this.autoClosed = autoClosed; }
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public String getEvidenceImages() { return evidenceImages; }
+    public void setEvidenceImages(String evidenceImages) { this.evidenceImages = evidenceImages; }
     public String getRejectReason() { return rejectReason; }
     public void setRejectReason(String rejectReason) { this.rejectReason = rejectReason; }
     public String getReturnLogisticsCompany() { return returnLogisticsCompany; }

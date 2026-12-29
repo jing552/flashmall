@@ -5,7 +5,7 @@
 - **基础地址**：本地 `http://localhost:18080`；云端通过 `http://47.115.218.199/api/**` 访问（nginx 反代到后端）。
 - **响应格式**：统一为 `{ "code": 0, "message": "OK", "data": ... }`；业务错误返回非 0 `code` 与自然语言 `message`（如 40000 参数错误、40100 未登录、40300 无权限、40400 资源不存在、40900 状态冲突、42900 限流）。
 - **鉴权**：除公开接口外需 `Authorization: Bearer <accessToken>`；Access Token 默认 30 分钟，Refresh Token 默认 7 天并一次性轮换。
-- **角色权限**：`/api/admin/**` 仅 `ADMIN`；`/api/seller/**` 仅 `SELLER`（管理员不再拥有卖家接口权限，返回 403）；`/api/chat/**` 允许 `USER` / `SELLER`；其余接口登录后访问。
+- **角色权限**：`/api/admin/**` 仅 `ADMIN`；`/api/seller/**` 仅 `SELLER`（管理员不再拥有卖家接口权限，返回 403）；`/api/chat/**`、`/api/returns/**`、`/api/uploads/**` 及买家售后写入接口允许 `USER` / `SELLER`（管理员访问买家退货接口返回 403）；`GET /api/returns/reasons` 与 `GET /api/uploads/evidence/**` 公开；其余接口登录后访问。
 - **分页参数**：`page` 默认 1，`size` 默认 10（最大 100），返回 `{ records, total, page, size }`。
 - **时间格式**：ISO-8601 本地时间（如 `2026-12-25T19:30:46.132`），统一使用 `Asia/Shanghai`。
 
@@ -52,11 +52,11 @@
 | POST | `/api/cart/items` | 登录 | 加入购物车：`{ productId, skuId?, quantity }`；未传 `skuId` 时取该商品首个启用规格以兼容旧调用；校验在售、规格归属与库存、自有店铺限制 |
 | PUT / DELETE | `/api/cart/items/{skuId}` | 登录 | 修改数量 / 移除规格行（优先按 `skuId` 匹配；兼容旧调用时回退按 `productId` 匹配首行） |
 | DELETE | `/api/cart` | 登录 | 清空购物车 |
-| POST | `/api/orders` | 登录 | 异步下单受理：`items[{ productId, skuId?, quantity }]` + 收货信息，可选 **`shopCoupons[{ shopId, userCouponIds[] }]`（按店铺选券，每个店铺最多 3 张可叠加券，同一张券不能用于多个店铺）**、`seckillId`、`Idempotency-Key`；兼容旧 `userCouponId`/`userCouponIds` 整单字段（仅单店铺订单可用，多店铺订单需按店铺传 `shopCoupons`；不能与 `shopCoupons` 同时提交）；未传 `skuId` 时取首个启用规格；按 SKU 校验在售/限购/价格并预扣库存后投递 RabbitMQ，立即返回 `{ orderNo, status: "CREATING" }` |
+| POST | `/api/orders` | 登录 | 异步下单受理：`items[{ productId, skuId?, quantity }]` + 收货信息，可选 **`shopCoupons[{ shopId, userCouponIds[] }]`（按店铺选券，每个店铺最多 3 张可叠加券，同一张券不能用于多个店铺）**、`seckillId`、`Idempotency-Key`；兼容旧 `userCouponId`/`userCouponIds` 整单字段（仅单店铺订单可用，多店铺订单需按店铺传 `shopCoupons`；不能与 `shopCoupons` 同时提交）；未传 `skuId` 时取首个启用规格；按 SKU 校验在售/限购/价格并预扣库存，将消息写入 `order_outbox` 后立即尝试投递 RabbitMQ，返回 `{ orderNo, status: "CREATING" }`；发布失败保留 `PENDING` 由定时任务重试，达到最大次数标记 `DEAD` 并释放预扣库存/优惠券/秒杀名额与标记受理失败 |
 | GET | `/api/orders/submissions/{orderNo}` | 登录（仅本人） | 查询异步下单结果；完成后返回 `{ id, orderNo, status }`，失败返回业务错误 |
-| GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（父订单 + `subOrders[]` 店铺发货单：`id`/`subOrderNo`/`shopId`/`shopName`/`status`/`originalAmount`/`discountAmount`/`totalAmount`/`paidAt`/`shippedAt`/`receivedAt`/`completedAt`/`cancelledAt`/`items`；订单项含 `skuId`/`skuName` 规格快照、是否已评价及 `subOrderId`/`subOrderNo`/`shopName`/`subOrderStatus`；优惠券按店铺实收比例分摊到发货单） |
+| GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（父订单 + `subOrders[]` 店铺发货单：`id`/`subOrderNo`/`shopId`/`shopName`/`status`/`originalAmount`/`discountAmount`/`totalAmount`/`refundedAmount`/`paidAt`/`shippedAt`/`receivedAt`/`completedAt`/`cancelledAt`/`items`；订单项含 `skuId`/`skuName` 规格快照、是否已评价及 `subOrderId`/`subOrderNo`/`shopName`/`subOrderStatus`/`refundedQuantity`/`returnableQuantity`；订单本身带 `refundedAmount`；优惠券按店铺实收比例分摊到发货单） |
 | GET | `/api/orders/active-count` | 登录 | 未处理父订单数量（`PENDING_PAYMENT` / `PAID` / `SHIPPED`），用于头像菜单数字提示 |
-| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情（含规格快照与各店铺 `subOrders[]` 发货单） |
+| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情（含规格快照、各店铺 `subOrders[]` 发货单与退款字段） |
 | POST | `/api/orders/{id}/pay` | 登录（仅本人） | 模拟支付（`MOCK` 渠道），重复支付返回同一支付流水 |
 | POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单，回补库存并释放优惠券/秒杀名额，父订单与全部发货单置为 `CANCELLED`；重复取消幂等 |
 | POST | `/api/orders/{orderId}/sub-orders/{subOrderId}/confirm` | 登录（仅本人） | 按店铺对已发货发货单确认收货：仅该子单 `SHIPPED` 可确认，子单变 `COMPLETED` 并记录 `receivedAt/completedAt`；全部子单完成后父订单变 `COMPLETED`；重复确认幂等，非本人订单 404「订单不存在」，子单不存在 404「发货单不存在」 |
@@ -73,11 +73,13 @@
 | POST | `/api/points/redemptions` | 登录（`USER` / `SELLER`） | 兑换奖励：`{ rewardId, addressId? , receiverName?, receiverPhone?, receiverAddress? }`；优惠券奖励自动发放至「我的优惠券」，**允许已拥有同款优惠券时继续兑换并同时持有多张**（每次兑换生成独立用户券）；实物奖励需选择地址簿地址或填写完整收货信息；校验奖励启用、库存、当前周期兑换次数（按 `Asia/Shanghai` 自然日 / 周一 00:00 起的自然周）与积分余额：每日用完返回 409「该奖励今日兑换次数已用完，请明天再来」，每周用完返回 409「该奖励本周兑换次数已用完，请下周再来」；返回 `redemption` 与最新 `overview` |
 | GET | `/api/points/redemptions?page=&size=` | 登录（`USER` / `SELLER`） | 我的兑换记录分页（按时间倒序）：`id`、`rewardId`、`rewardName`、`rewardType`、`pointsCost`、`status`（`COMPLETED` 已发放 / `PENDING_SHIPMENT` 待发货 / `SHIPPED` 已发货 / `RECEIVED` 已完成）、收货信息、`shippedAt`、`createdAt` |
 | POST | `/api/points/redemptions/{id}/confirm` | 登录（仅本人） | 实物奖励兑换记录确认收货：仅本人 `SHIPPED` 状态可确认一次，成功后状态变为 `RECEIVED`（已完成）；记录不存在或非本人返回 404「兑换记录不存在，请刷新后重试」，状态不满足返回 409「该兑换记录当前不可确认收货，请刷新后重试」 |
-| POST | `/api/orders/{orderId}/items/{itemId}/returns` | 登录（仅本人） | 对已发货/已完成发货单中的商品申请退货退款：`{ quantity, reason, description? }`（数量不超过可退数量，原因必填 ≤100 字，说明 ≤500 字）；创建 `PENDING_REVIEW` 退货单，按商品实付（商品小计 - 子单优惠按原价比例分摊）预估退款金额；每张券/订单项可多次部分数量申请，活动/待审核数量占用可退数量 |
-| GET | `/api/returns?page=&size=&status=` | 登录（仅本人） | 我的退货记录分页（按申请时间倒序）；状态 `PENDING_REVIEW` 待审核 / `APPROVED` 待买家退货 / `RETURNING` 待商家收货 / `COMPLETED` 已完成 / `REJECTED` 已拒绝 / `CANCELLED` 已取消；返回退货单快照、商品、数量/购买数量、退款金额、原因/说明/拒绝原因、退货物流、扣回积分与各节点时间 |
-| GET | `/api/returns/{id}` | 登录（仅本人） | 退货单详情；非本人或不存在 404「退货申请不存在」 |
-| POST | `/api/returns/{id}/cancel` | 登录（仅本人） | 撤销待审核或待买家退货的退货申请（`PENDING_REVIEW`/`APPROVED → CANCELLED`），释放占用可退数量；重复撤销幂等；已寄回/已完成/已拒绝返回 409「当前退货申请状态不可取消」 |
-| POST | `/api/returns/{id}/ship` | 登录（仅本人） | 卖家审核通过后填写退货物流：`{ logisticsCompany, logisticsNo }`，仅 `APPROVED → RETURNING` 可提交并记录 `returnedAt`，通知卖家；非 `APPROVED` 返回 409「仅审核通过的退货申请可填写退货物流」 |
+| POST | `/api/orders/{orderId}/items/{itemId}/returns` | 登录（仅本人，`USER`/`SELLER`） | 申请售后：`{ quantity, reason, description?, returnType?, evidenceImages? }`（数量不超过可退数量，原因须为启用中的配置原因 ≤100 字，说明 ≤500 字，`evidenceImages` 最多 3 张本地凭证 URL）；`returnType` 缺省 `RETURN_REFUND`：已发货/已完成发货单可申请「退货退款」，`REFUND_ONLY` 仅未发货（子单 `PAID`）可申请「仅退款」；创建 `PENDING_REVIEW` 售后单，按商品实付（商品小计 - 子单优惠按原价比例分摊）预估退款金额，并保存店铺当前退货地址与凭证图片；每订单项可多次部分数量申请，活动/待审核数量占用可退数量 |
+| GET | `/api/returns/reasons` | 公开 | 启用中的售后原因列表（按 `sortOrder`/`id` 升序）：`{ id, label, sortOrder, enabled }`；买家申请弹窗使用 |
+| GET | `/api/returns?page=&size=&status=` | 登录（仅本人，`USER`/`SELLER`） | 我的售后记录分页（按申请时间倒序）；状态 `PENDING_REVIEW` 待审核 / `APPROVED` 待买家退货（仅退货退款）/ `RETURNING` 待商家收货 / `COMPLETED` 已完成 / `REJECTED` 已拒绝 / `CANCELLED` 已取消；返回退货单快照、`returnType`、`returnAddress`、`autoClosed`、凭证 `evidenceImages`、商品、数量/购买数量、退款金额、原因/说明/拒绝原因、退货物流、扣回积分与各节点时间 |
+| GET | `/api/returns/{id}` | 登录（仅本人，`USER`/`SELLER`） | 售后单详情；非本人或不存在 404「退货申请不存在」 |
+| POST | `/api/returns/{id}/cancel` | 登录（仅本人，`USER`/`SELLER`） | 撤销待审核或待买家退货的申请（`PENDING_REVIEW`/`APPROVED → CANCELLED`），释放占用可退数量；重复撤销幂等；已寄回/已完成/已拒绝返回 409「当前退货申请状态不可取消」；仅退款不支持填写物流，调用 ship 返回 409「仅退款申请无需填写退货物流」 |
+| POST | `/api/returns/{id}/ship` | 登录（仅本人，`USER`/`SELLER`） | 退货退款审核通过后填写退货物流：`{ logisticsCompany, logisticsNo }`，仅 `RETURN_REFUND` 且 `APPROVED → RETURNING` 可提交并记录 `returnedAt`，通知卖家；非 `APPROVED` 返回 409「仅审核通过的退货申请可填写退货物流」 |
+| POST | `/api/uploads/returns` | `USER`/`SELLER` | 上传售后凭证图片（`multipart/form-data`，字段 `file`）：仅 JPG/PNG/WEBP/GIF，单张 ≤5MB；随机文件名保存到 `${UPLOAD_DIR}/evidence/`，返回 `{ url }`（`/api/uploads/evidence/{uuid}.{ext}`）；`GET /api/uploads/evidence/**` 公开读取 |
 
 ## 四、秒杀（公开活动）
 
@@ -91,9 +93,10 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET / POST | `/api/seller/products` | 卖家 | 本店铺商品分页 / 新增商品（默认下架，归属当前卖家店铺）；请求体支持 `skus[{ specs, price, stock, imageUrl }]`，省略时按单个默认规格创建 |
-| GET | `/api/seller/orders?page=&size=&status=&keyword=` | 卖家 | 本店铺发货单分页（按 `order_sub_orders.shop_id = 当前卖家店铺` 隔离）：每条 `id` 为发货单 ID，返回 `subOrderNo`、`orderId`、`orderNo`、`status`（子单状态 `PENDING_PAYMENT`/`PAID`/`SHIPPED`/`COMPLETED`/`CANCELLED`）、`originalAmount`、`discountAmount`、`ownAmount`（优惠分摊后本店实收）、`ownQuantity`、买家收货人/电话/地址、节点时间与本店商品明细；`keyword` 匹配发货单号、父订单号或本店商品名称；`status` 非法返回 400 |
-| POST | `/api/seller/orders/{id}/ship` | 卖家 | 对本店铺已支付发货单发货：仅 `PAID` 可发货，跨店铺/不存在返回 404「发货单不存在」，重复发货幂等；发货后该子单 `SHIPPED` 并通知买家；当订单所有子单均 `SHIPPED`/`COMPLETED` 时父订单变 `SHIPPED`（部分发货时父订单保持 `PAID`） |
-| GET | `/api/seller/orders/stats` | 卖家 | 本店铺经营统计：`totalOrders`（发货单数）、`pendingPaymentOrders`、`pendingShipmentOrders`（已支付待发货）、`shippedOrders`、`completedOrders`、`cancelledOrders`、`totalSalesAmount`、`todaySalesAmount`（已支付/已发货/已完成发货单的实收金额，今日按 `Asia/Shanghai` 支付时间统计） |
+| GET | `/api/seller/orders?page=&size=&status=&keyword=` | 卖家 | 本店铺发货单分页（按 `order_sub_orders.shop_id = 当前卖家店铺` 隔离）：每条 `id` 为发货单 ID，返回 `subOrderNo`、`orderId`、`orderNo`、`status`、`originalAmount`、`discountAmount`、`ownAmount`（优惠分摊后本店原实收）、`refundedAmount`、`netAmount`（扣除已退款后的净额）、`ownQuantity`、买家收货人/电话/地址、节点时间与本店商品明细（每项含 `refundedQuantity`、`shippableQuantity`）；`keyword` 匹配发货单号、父订单号或本店商品名称；`status` 非法返回 400 |
+| POST | `/api/seller/orders/{id}/ship` | 卖家 | 对本店铺已支付发货单发货：仅 `PAID` 可发货，跨店铺/不存在返回 404「发货单不存在」，重复发货幂等；已全额退款的发货单返回 409「该发货单已全额退款，无需发货」；发货后该子单 `SHIPPED` 并通知买家；当订单所有未取消子单均 `SHIPPED`/`COMPLETED` 时按进度同步父订单；部分仅退款后仍可发出剩余商品 |
+| GET | `/api/seller/orders/stats` | 卖家 | 本店铺经营统计：`totalOrders`（发货单数）、各状态数量、`totalSalesAmount`/`todaySalesAmount`（**净销售额**：已支付/已发货/已完成发货单实收减去已退款金额，已全额退款的取消子单不计入销售额，今日按 `Asia/Shanghai` 支付时间统计）、`refundAmount`（累计已退款金额）、`refundRate`（退款金额占含退款前成交额百分比，两位小数） |
+| GET / PUT | `/api/seller/shop` | 卖家 | 查看 / 更新本店铺设置：`{ shopId, shopName, returnAddress }`；`returnAddress` ≤255 字，用于买家申请退货退款时快照展示退货寄回地址 |
 | GET / PUT | `/api/seller/products/{id}` | 卖家 | 查看 / 编辑自己店铺商品（跨店铺 404）；返回启用 SKU 列表；传入 `skus` 时按规格组合同步增改/停用旧规格；无手机号（账号登录） |
 | PATCH | `/api/seller/products/{id}/status` | 卖家 | 自己店铺商品上下架（上架直接生效） |
 | GET / PUT | `/api/seller/products/{id}/inventory` | 卖家 | 查看 / 按汇总值调整商品总库存（兼容接口；差额分配到启用规格并同步汇总） |
@@ -104,11 +107,11 @@
 | GET / POST | `/api/seller/chat/conversations/{id}/messages` | 卖家 | 本店铺会话消息 / 回复买家（跨店铺 404） |
 | POST | `/api/seller/chat/conversations/{id}/read` | 卖家 | 卖家侧标记已读 |
 | GET | `/api/seller/chat/unread-count` | 卖家 | 本店铺未读消息总数 |
-| GET | `/api/seller/returns?page=&size=&status=&keyword=` | 卖家 | 本店铺退货申请分页（按店铺隔离，按申请时间倒序）；`status` 支持六种退货状态，`keyword` 匹配退货单号/订单号/商品名称；返回退货单、买家账号、收货人/电话/地址、退款金额、原因/说明/退货物流/扣回积分与节点时间 |
-| GET | `/api/seller/returns/{id}` | 卖家 | 本店铺退货单详情；跨店铺或不存在 404「退货申请不存在」 |
-| POST | `/api/seller/returns/{id}/approve` | 卖家 | 同意退货：`PENDING_REVIEW → APPROVED`（重复同意幂等，其他状态 409「当前退货申请状态不可审核」），通知买家填写退货物流 |
-| POST | `/api/seller/returns/{id}/reject` | 卖家 | 拒绝退货：`{ reason }`（必填 ≤200 字），`PENDING_REVIEW → REJECTED`（重复拒绝幂等），记录拒绝原因并通知买家 |
-| POST | `/api/seller/returns/{id}/receive` | 卖家 | 确认收到退货并完成模拟退款：仅 `RETURNING → COMPLETED`（重复确认幂等），按商品实付与尾差校准写入最终 `refundAmount`，回补 SKU 库存/汇总库存/Redis、回退商品销量、按累计退款比例扣回该订单购物积分（不超过已返积分与当前余额，余额不足时扣至 0，记 `ORDER_REFUND` 流水），更新订单/子单 `refundedAmount` 与订单项 `refundedQuantity`，不返还优惠券，通知买家 |
+| GET | `/api/seller/returns?page=&size=&status=&keyword=` | 卖家 | 本店铺售后申请分页（按店铺隔离，按申请时间倒序）；`status` 支持六种状态，`keyword` 匹配售后单号/订单号/商品名称；返回类型 `returnType`、退货地址、自动关闭标记、凭证图片、买家账号及收货信息、退款金额、原因/说明/退货物流/扣回积分与节点时间 |
+| GET | `/api/seller/returns/{id}` | 卖家 | 本店铺售后单详情；跨店铺或不存在 404「退货申请不存在」 |
+| POST | `/api/seller/returns/{id}/approve` | 卖家 | 同意售后：`RETURN_REFUND` 仅 `PENDING_REVIEW → APPROVED`（重复同意幂等，其他状态 409「当前退货申请状态不可审核」）并通知买家填写退货物流；`REFUND_ONLY` 仅未发货 `PENDING_REVIEW` 可同意，**直接完成模拟退款**（`COMPLETED`，执行库存/销量/积分联动并通知买家）；若发货单已发货则返回 409「订单已发货，无法继续仅退款，请拒绝后由买家申请退货退款」 |
+| POST | `/api/seller/returns/{id}/reject` | 卖家 | 拒绝售后：`{ reason }`（必填 ≤200 字），`PENDING_REVIEW → REJECTED`（重复拒绝幂等），记录拒绝原因并通知买家 |
+| POST | `/api/seller/returns/{id}/receive` | 卖家 | 确认收到退货并完成模拟退款：仅 `RETURNING → COMPLETED`（重复确认幂等），按商品实付与尾差校准写入最终 `refundAmount`，回补 SKU 库存/汇总库存/Redis、回退商品销量、按累计退款比例扣回该订单购物积分（不超过已返积分与当前余额，余额不足时扣至 0，记 `ORDER_REFUND` 流水），更新订单/子单 `refundedAmount` 与订单项 `refundedQuantity`，不返还优惠券，通知买家；退货退款完成后订单/子单主状态不变 |
 
 ## 六、实时聊天（买家侧）
 
@@ -149,7 +152,7 @@
 | POST | `/api/admin/orders/{id}/ship` | 固定返回 403「商城订单由卖家负责发货，管理员仅管理积分兑换奖品发货」（管理员仅保留 `POST /api/admin/points/redemptions/{id}/ship`） |
 | GET | `/api/admin/reviews?page=&size=&productId=&rating=&keyword=&replied=` | 评价分页（按商品/评分/回复状态/关键字） |
 | PUT / DELETE | `/api/admin/reviews/{id}/reply` | 发布/编辑 / 删除商家回复（内容 1–500 字） |
-| GET | `/api/admin/dashboard/overview` | 运营看板聚合（用户/商品/订单/销售额/评价/近 7 日趋势/热销 Top5） |
+| GET | `/api/admin/dashboard/overview` | 运营看板聚合（用户/商品/订单/销售额/评价/近 7 日销售趋势/热销 Top5 + 售后字段 `todayReturnApplications`、`pendingReturns`、`completedReturns`、`totalRefundAmount`、`todayRefundAmount`、`returnRate`、`refundTrend[]` 近 7 日退款趋势） |
 | GET / POST | `/api/admin/sellers` | 卖家/店铺分页 / 直接创建卖家账号与店铺 |
 | GET | `/api/admin/seller-applications?page=&size=&status=&keyword=` | 开店申请分页与筛选 |
 | POST | `/api/admin/seller-applications/{id}/approve` | 通过申请：创建店铺并升级申请人为 `SELLER` |
@@ -169,8 +172,10 @@
 | GET | `/api/admin/points/redemptions?page=&size=&status=&keyword=` | 兑换记录分页（状态筛选支持 `COMPLETED`/`PENDING_SHIPMENT`/`SHIPPED`/`RECEIVED`；关键字匹配奖励名、收货人、电话），返回用户账号、奖励快照、收货信息与状态 |
 | POST | `/api/admin/points/redemptions/{id}/ship` | 实物奖励兑换记录标记已发货（仅 `PENDING_SHIPMENT` 可发货，重复发货返回 409） |
 | POST | `/api/admin/points/adjust` | 管理员手动调整用户积分：`{ username, points, reason }`，`points` 不可为 0、扣减不可超过余额，写入 `ADMIN_ADJUST` 流水并返回调整后余额 |
-| GET | `/api/admin/returns?page=&size=&status=&shopId=&keyword=` | 只读查看全部店铺退货申请分页（可筛选状态/店铺，`keyword` 匹配退货单号/订单号/商品名称/店铺名称）；管理员无退货处理操作 |
-| GET | `/api/admin/returns/{id}` | 只读查看退货单详情（含店铺、买家、收货信息、商品、金额、物流与节点时间） |
+| GET | `/api/admin/returns?page=&size=&status=&shopId=&keyword=` | 只读查看全部店铺售后申请分页（可筛选状态/店铺，`keyword` 匹配售后单号/订单号/商品名称/店铺名称）；管理员无处理操作 |
+| GET | `/api/admin/returns/{id}` | 只读查看售后详情（含类型、店铺、买家、收货信息、商品、金额、凭证、退货地址、物流与节点时间） |
+| GET / POST | `/api/admin/return-reasons` | 查看全部退货原因（含停用）/ 新增原因：`{ label, sortOrder?, enabled? }`（label 唯一 ≤100 字） |
+| PUT | `/api/admin/return-reasons/{id}` | 编辑原因名称、排序与启用状态（停用后买家申请不可再选，历史申请保留原文字） |
 
 ## 九、监控与健康检查
 
@@ -201,14 +206,16 @@
 - **权限与页面**：`/api/points/**` 仅 `USER/SELLER`（管理员 403）；`/api/admin/points/**` 仅管理员；个人中心侧边栏已按用户要求加入「我的积分」入口，同时保留顶部头像菜单入口；`/account/points` 含「赚积分」（7 日签到 + 幸运转盘 + 流水）与「积分兑换」（奖励卡片、兑换弹窗、我的兑换）两个标签页；管理员页 `/admin/points` 含兑换奖励、兑换记录、积分规则、积分调整四个标签页；结算页摘要展示「预计获得积分」，签到/抽奖/兑换后原地更新余额、状态与流水，不切整块骨架屏。
 - **兼容与验证**：`PaymentService` 同一事务内调用积分发放，不改变旧支付接口返回结构；`PointsIntegrationTest` 7 个用例覆盖支付返分幂等、签到周期/断签/重复、转盘限次与并发、优惠券兑换/周期限次/余额/启停校验、同款优惠券多张持有（含先领券再兑换）、每日/每周限次与跨周期恢复、实物兑换/地址/库存与后台发货、后台规则覆盖与手动调账。
 
-### 售后退货退款规则（V20）
+### 售后退货与仅退款规则（V20–V22）
 
-- **流程**：买家对已发货（`SHIPPED`）或已完成（`COMPLETED`）子单中的商品按数量申请退货（预设原因 + 文字说明）→ `PENDING_REVIEW` 待卖家审核 → 卖家同意 `APPROVED`（或拒绝 `REJECTED`，必须填写拒绝原因）→ 买家填写退货物流（`RETURNING`，需物流公司 + 单号）→ 卖家确认收货 `COMPLETED` 并完成模拟退款；买家可在 `PENDING_REVIEW`/`APPROVED` 时撤销（`CANCELLED`），已寄回/已完成/已拒绝不可撤销。
-- **数量与并发**：同一订单商品可多次部分数量申请；`PENDING_REVIEW`/`APPROVED`/`RETURNING`/`COMPLETED` 占用可退数量，`REJECTED`/`CANCELLED` 释放；申请时锁定 `order_items` 行防并发超退，超过可退数量返回 409。
+- **两种售后类型**：`RETURN_REFUND`（退货退款）：对子单 `SHIPPED`/`COMPLETED` 的商品按数量申请 → `PENDING_REVIEW` 待审核 → 卖家同意 `APPROVED`（或拒绝 `REJECTED`，拒绝原因必填）→ 买家填写退货物流 `RETURNING`（物流公司+单号+`returnedAt`）→ 卖家确认收货 `COMPLETED`；`REFUND_ONLY`（仅退款）：仅子单 `PAID`（未发货）可申请，卖家同意后直接 `COMPLETED` 完成模拟退款（无需退货物流，若此时已发货返回 409），卖家拒绝 `REJECTED`。买家可在 `PENDING_REVIEW`/`APPROVED` 撤销 `CANCELLED`，已寄回/已完成/已拒绝不可撤销；仅退款不支持填写退货物流。
+- **原因、凭证与退货地址**：`return_reasons` 初始化 6 个默认原因，管理员可通过 `/api/admin/return-reasons` 增改/启停；买家申请只能选择启用中的原因，快照保存原因文字便于历史与统计。申请可上传最多 3 张凭证图片（`POST /api/uploads/returns`，本地磁盘 `${UPLOAD_DIR}/evidence/`，随机文件名、JPG/PNG/WEBP/GIF/≤5MB，`order_returns.evidence_images` 以换行保存 URL）。`shops.return_address` 由卖家 `/api/seller/shop` 配置，退货退款申请时快照至 `order_returns.return_address` 并在订单退货记录展示。
+- **数量与并发**：同一订单商品可多次部分数量申请；`PENDING_REVIEW`/`APPROVED`/`RETURNING`/`COMPLETED` 占用可退数量，`REJECTED`/`CANCELLED` 释放；申请与确认收货按 `orders → order_items → order_returns` 顺序加行锁串行化同一订单的写入，并使用当前读避免并发超退、尾差重复或积分重复扣减；超过可退数量 409。
 - **退款金额**：按商品实付退款——先把子单优惠按子单内商品原价比例分摊到订单项（分到分、最大余数法），商品实付=订单项小计-分摊优惠；部分数量退款按 `实付 × 退货数量 / 购买数量` 四舍五入到分，退完全部数量时最后一次取剩余未退实付金额校准尾差，保证全部退完累计退款=商品实付、同一子单全部退完累计退款=子单实收；优惠券不返还。
-- **完成退款联动**：`orders.refunded_amount`、`order_sub_orders.refunded_amount` 累加最终退款，`order_items.refunded_quantity` 累加退货数量；回补对应 SKU 库存并同步 `inventory`/Redis、回退商品 `sales_count`（不低于 0）并刷新商品缓存版本；按订单原始购物返分与累计退款金额比例计算应扣回积分（不超过已返积分；余额不足时扣至 0），以 `ORDER_REFUND` 流水记录（`biz_id=退货单 ID`，每张退货单最多一条）；订单/子单主状态不变，通过 `refundedAmount`/`returnedQuantity` 展示退款情况。
-- **并发与幂等**：申请与确认收货按 `orders → order_items → order_returns` 顺序加行锁串行化同一订单的退货写入，并使用当前读避免并发超退、尾差重复或积分重复扣减；同意/拒绝/确认收货/撤销对已处于目标状态的重复请求幂等（撤销已取消亦幂等），其他非法状态迁移返回 409。
-- **权限**：买家接口仅本人；卖家接口仅当前店铺退货单，跨店铺 404，卖家/管理员/买家越权访问按角色返回 403/404；管理员后台仅提供 `/api/admin/returns` 只读分页与详情，不提供审核/退款操作。
+- **完成退款联动**：`orders.refunded_amount`、`order_sub_orders.refunded_amount` 累加最终退款，`order_items.refunded_quantity` 累加退货数量；回补对应 SKU 库存并同步 `inventory`/Redis、回退商品 `sales_count`（不低于 0）并刷新商品缓存版本；按订单原始购物返分与累计退款金额比例计算应扣回积分（不超过已返积分；余额不足时扣至 0），以 `ORDER_REFUND` 流水记录（`biz_id=退货单 ID`，每张最多一条）；退货退款不改变订单/子单主状态；仅退款使子单全部商品数量退完时子单置为 `CANCELLED`，若父订单全部子单取消则父订单自动 `CANCELLED`（`cancelReason=订单商品已全部退款`），部分退款后仍可发货剩余数量。
+- **超时任务**：`ReturnTimeoutScheduler` 定时执行：`PENDING_REVIEW` 超过 `RETURN_REVIEW_TIMEOUT`（默认 7 天）自动 `CANCELLED` 且 `autoClosed=true`，通知买家 `RETURN_AUTO_CLOSED`；`RETURNING` 买家寄回超过 `RETURN_RECEIVE_TIMEOUT`（默认 7 天）自动确认收货并完成退款（记 `RETURN_COMPLETED`）。可通过环境变量调整超时/周期，E2E Profile 关闭。
+- **通知与指标**：站内通知新增 `RETURN_APPLIED`（申请通知卖家，文案区分仅退款/退货退款）、`RETURN_APPROVED`、`RETURN_REJECTED`、`RETURN_SHIPPED`、`RETURN_COMPLETED`、`RETURN_AUTO_CLOSED`，买家售后通知跳转 `/orders?section=returns`；Micrometer 指标 `flashmall.returns.events{action,type}` 记录申请/同意/拒绝/寄回/完成/取消/自动关闭，`flashmall.returns.refunded_amount{type}` 累计退款金额。
+- **权限**：买家/上传/原因读取与买家售后接口仅 `USER`/`SELLER` 本人（管理员访问 `/api/returns/**` 返回 403）；卖家接口仅当前店铺退货单，跨店铺 404；管理员 `/api/admin/returns` 只读分页/详情（支持 `shopId` 筛选），不提供审核/退款操作；`GET /api/returns/reasons` 与 `GET /api/uploads/evidence/**` 公开。
 
 ### 订单状态机与淘式父子订单（V19）
 
@@ -245,7 +252,8 @@
 - 防超卖兜底：`UPDATE product_skus SET stock = stock - ? WHERE id = ? AND enabled = 1 AND stock >= ?`，任一失败整单回滚；落库/消费失败补偿 Redis 预扣、释放优惠券与秒杀名额、释放幂等键。
 - 取消/超时取消通过状态条件更新抢占唯一取消权，事务内回补 MySQL SKU 库存并同步商品汇总库存，after-commit 回补 Redis SKU 库存；重复取消/重复消息幂等。
 - 下单幂等：`Idempotency-Key`（≤64 位字母/数字/下划线/连字符）；Redis 状态机记录处理中/完成/失败；提交状态额外保存 `idempotencyKey/idempotencyToken`，孤儿对账标记失败时可释放幂等键；失败后可重试。
-- **孤儿预留对账（`StaleReservationReconciler`）**：`@EnableScheduling` 定时任务默认启动 60 秒后首跑、之后每 5 分钟扫描一次；`orders.coupon_name` 等正常异常路径由业务补偿，任务仅兜底进程崩溃等导致的无订单遗留：`user_coupons.status=LOCKED` 且 `order_id IS NULL`、`locked_order_no` 对应订单不存在且 `updated_at` 超过 `stale-after`（默认 30m）时按订单号释放全部券；`seckill_orders.status=RESERVED` 且 `order_id IS NULL` 同条件释放名额与 Redis；若关联提交状态仍为 `QUEUED`，标记失败为「订单创建超时，请重新下单」并释放对应幂等键；有持久化订单的锁定券/秒杀单不处理（交支付/取消/超时链路）；指标 `flashmall.reconcile.runs{result}` 与 `flashmall.reconcile.released{type=coupon|seckill}`。
+- **下单 Outbox（V22）**：`POST /api/orders` 在预扣库存/锁定券/秒杀名额后先将 `OrderCreateMessage` 写入 `order_outbox(PENDING)`，再立即尝试投递（`SENDING → SENT`）；发布失败保留 `PENDING`，由每 5 秒扫描的 `OrderOutboxDispatcher` 按指数退避重试（单次最多 300 秒）；达到 `ORDER_OUTBOX_MAX_ATTEMPTS` 后标记 `DEAD`，补偿 Redis 库存、释放券与秒杀名额、将提交状态标为失败并释放幂等键；`SENDING` 超过 `ORDER_OUTBOX_TIMEOUT_SECONDS` 自动恢复为 `PENDING`；指标 `flashmall.order.outbox{result=sent|retry|dead}`。孤儿预留对账跳过仍有 `PENDING/SENDING` outbox 消息的订单号。
+- **孤儿预留对账（`StaleReservationReconciler`）**：`@EnableScheduling` 定时任务默认启动 60 秒后首跑、之后每 5 分钟扫描一次；`orders.coupon_name` 等正常异常路径由业务补偿，任务仅兜底进程崩溃等导致的无订单遗留：`user_coupons.status=LOCKED` 且 `order_id IS NULL`、`locked_order_no` 对应订单不存在且 `updated_at` 超过 `stale-after`（默认 30m）时按订单号释放全部券；`seckill_orders.status=RESERVED` 且 `order_id IS NULL` 同条件释放名额与 Redis；若关联提交状态仍为 `QUEUED`，标记失败为「订单创建超时，请重新下单」并释放对应幂等键；有持久化订单的锁定券/秒杀单不处理（交支付/取消/超时链路）；指标 `flashmall.reconcile.runs{result}` 与 `flashmall.reconcile.released{type=coupon|seckill}`；存在待重试 outbox 消息的订单号由 outbox 自行重试/补偿，不由对账任务提前释放。
 
 ### 优惠券规则（M14 基础 + M18 范围与叠加）
 

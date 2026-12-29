@@ -189,9 +189,14 @@ function retryDetail() {
             <el-table-column label="用户" min-width="130">
               <template #default="{ row }">{{ row.username || '—' }}</template>
             </el-table-column>
-            <el-table-column label="金额" width="115" align="right">
+            <el-table-column label="金额" width="130" align="right">
               <template #default="{ row }">
-                <span class="price-text">{{ formatMoney(row.totalAmount) }}</span>
+                <div class="order-info-cell align-right">
+                  <span class="price-text">{{ formatMoney(row.totalAmount) }}</span>
+                  <span v-if="Number(row.refundedAmount ?? 0) > 0" class="refund-note">
+                    已退 {{ formatMoney(row.refundedAmount) }}
+                  </span>
+                </div>
               </template>
             </el-table-column>
             <el-table-column label="店铺发货进度" min-width="210">
@@ -264,6 +269,10 @@ function retryDetail() {
             <span>订单金额</span>
             <strong class="price-text">{{ formatMoney(detailOrder.totalAmount) }}</strong>
           </div>
+          <div v-if="Number(detailOrder.refundedAmount ?? 0) > 0" class="drawer-row">
+            <span>已退款</span>
+            <strong class="refund-note">{{ formatMoney(detailOrder.refundedAmount) }}</strong>
+          </div>
           <div class="drawer-row">
             <span>下单时间</span>
             <span>{{ formatDateTime(detailOrder.createdAt) }}</span>
@@ -318,11 +327,17 @@ function retryDetail() {
             <div class="drawer-suborder-meta">
               <span>发货单 {{ sub.subOrderNo }}</span>
               <span>本店实收 {{ formatMoney(sub.totalAmount) }}</span>
+              <span v-if="Number(sub.refundedAmount ?? 0) > 0" class="refund-note">
+                已退款 {{ formatMoney(sub.refundedAmount) }}
+              </span>
               <span v-if="sub.shippedAt">发货 {{ formatDateTime(sub.shippedAt) }}</span>
               <span v-if="sub.completedAt">完成 {{ formatDateTime(sub.completedAt) }}</span>
             </div>
             <div v-for="item in sub.items" :key="item.id" class="drawer-suborder-item">
-              <span>{{ item.productName }} × {{ item.quantity }}</span>
+              <span>
+                {{ item.productName }} × {{ item.quantity }}
+                <template v-if="Number(item.refundedQuantity ?? 0) > 0">（已退 {{ item.refundedQuantity }} 件）</template>
+              </span>
               <strong>{{ formatMoney(item.subtotal) }}</strong>
             </div>
           </div>
@@ -344,6 +359,22 @@ function retryDetail() {
 .price-text {
   color: #f4511e;
   font-weight: 700;
+}
+
+.refund-note {
+  color: #c2410c;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.order-info-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.order-info-cell.align-right {
+  align-items: flex-end;
 }
 
 .drawer-detail {

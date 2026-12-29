@@ -36,6 +36,8 @@ Get-NetTCPConnection -State Listen -LocalPort 18080 -ErrorAction SilentlyContinu
   Select-Object -ExpandProperty OwningProcess -Unique |
   ForEach-Object { if ($_ -gt 4) { Stop-Process -Id $_ -Force } }
 
+# E2E 联调时加 --spring.profiles.active=e2e（限流提高并关闭超时/对账定时任务）
+# 可选：$env:UPLOAD_DIR='C:\Users\19342\AppData\Local\Temp\opencode\flashmall-uploads'
 Start-Process -FilePath 'C:\Program Files\BellSoft\LibericaJDK-22\bin\java.exe' `
   -ArgumentList '-jar','D:\ProjectFile\flashmall\backend\flashmall-app\target\flashmall-app-0.1.0-SNAPSHOT.jar' `
   -RedirectStandardOutput 'C:\Users\19342\AppData\Local\Temp\opencode\flashmall-backend.out.log' `
@@ -46,8 +48,9 @@ Start-Process -FilePath 'C:\Program Files\BellSoft\LibericaJDK-22\bin\java.exe' 
 Invoke-RestMethod 'http://127.0.0.1:18080/api/health'
 ```
 
-- 首次/迁移后启动会执行 Flyway（当前最新 v16），日志在 backend out log 或标准输出；启动耗时约数秒。转盘/签到/积分规则配置项见 `docs/configuration.md`（`POINTS_PER_YUAN`、`POINTS_CHECKIN_REWARDS`、`POINTS_GAME_REWARDS`、`POINTS_GAME_DAILY_LIMIT`）。
+- 首次/迁移后启动会执行 Flyway（当前最新 v22），日志在 backend out log 或标准输出；启动耗时约数秒。转盘/签到/积分规则配置项见 `docs/configuration.md`（`POINTS_PER_YUAN`、`POINTS_CHECKIN_REWARDS`、`POINTS_GAME_REWARDS`、`POINTS_GAME_DAILY_LIMIT`）。
 - 孤儿预留对账：启动 60 秒后首跑、每 5 分钟执行（`RECONCILE_ENABLED` / `RECONCILE_STALE_AFTER` / `RECONCILE_BATCH_SIZE` / `RECONCILE_FIXED_DELAY_MS` / `RECONCILE_INITIAL_DELAY_MS`）；`CouponIntegrationTest` 用 `flashmall.reconcile.enabled=false` 关闭定时触发并手动调用 `reconcileStaleReservations()` 验证。若测试日志出现对账在容器关闭时的一次 WARN（数据库已关闭），不影响测试结果。
+- 售后超时任务（`RETURN_TIMEOUT_*`）与下单 Outbox 重试（`ORDER_OUTBOX_*`）：启动 60 秒后首跑/每 5 秒扫描，E2E Profile 已关闭超时与对账任务；本地售后凭证存 `${UPLOAD_DIR}/evidence`（默认 `./uploads`）。
 - 本地默认管理员 `admin/admin123`、卖家 `seller/seller123`、示例买家 `chatbuyer_2ft517/pass1234`（详见 `README.md`）。
 
 ## 启动前端

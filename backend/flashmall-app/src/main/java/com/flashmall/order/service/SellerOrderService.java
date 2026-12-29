@@ -76,6 +76,8 @@ public class SellerOrderService {
         long cancelled = 0;
         BigDecimal totalSales = ZERO;
         BigDecimal todaySales = ZERO;
+        BigDecimal totalRefund = ZERO;
+        BigDecimal grossSales = ZERO;
         LocalDateTime todayStart = LocalDate.now(ZONE).atStartOfDay();
         for (OrderSubOrder subOrder : subOrders) {
             switch (subOrder.getStatus()) {
@@ -87,18 +89,28 @@ public class SellerOrderService {
                 default -> {
                 }
             }
-            if (OrderStatus.PAID.name().equals(subOrder.getStatus())
+            boolean activeSale = OrderStatus.PAID.name().equals(subOrder.getStatus())
                     || OrderStatus.SHIPPED.name().equals(subOrder.getStatus())
-                    || OrderStatus.COMPLETED.name().equals(subOrder.getStatus())) {
-                BigDecimal amount = subOrder.getTotalAmount() == null ? ZERO : subOrder.getTotalAmount();
-                totalSales = totalSales.add(amount);
-                if (subOrder.getPaidAt() != null && !subOrder.getPaidAt().isBefore(todayStart)) {
-                    todaySales = todaySales.add(amount);
+                    || OrderStatus.COMPLETED.name().equals(subOrder.getStatus());
+            BigDecimal gross = subOrder.getTotalAmount() == null ? ZERO : subOrder.getTotalAmount();
+            BigDecimal refund = subOrder.getRefundedAmount() == null ? ZERO : subOrder.getRefundedAmount();
+            if (activeSale || refund.signum() > 0) {
+                totalRefund = totalRefund.add(refund);
+                grossSales = grossSales.add(gross);
+                BigDecimal net = gross.subtract(refund).max(ZERO);
+                if (activeSale) {
+                    totalSales = totalSales.add(net);
+                    if (subOrder.getPaidAt() != null && !subOrder.getPaidAt().isBefore(todayStart)) {
+                        todaySales = todaySales.add(net);
+                    }
                 }
             }
         }
+        BigDecimal refundRate = grossSales.signum() <= 0 ? ZERO
+                : totalRefund.multiply(BigDecimal.valueOf(100))
+                        .divide(grossSales, 2, java.math.RoundingMode.HALF_UP);
         return new SellerOrderStatsView(subOrders.size(), pendingPayment, pendingShipment, shipped,
-                completed, cancelled, totalSales, todaySales);
+                completed, cancelled, totalSales, todaySales, totalRefund, refundRate);
     }
 
     @Transactional
@@ -110,6 +122,10 @@ public class SellerOrderService {
         if (OrderStatus.SHIPPED.name().equals(subOrder.getStatus())
                 || OrderStatus.COMPLETED.name().equals(subOrder.getStatus())) {
             return toView(subOrder);
+        }
+        if (subOrder.getRefundedAmount() != null && subOrder.getTotalAmount() != null
+                && subOrder.getRefundedAmount().compareTo(subOrder.getTotalAmount()) >= 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该发货单已全额退款，无需发货");
         }
         if (!OrderStatus.PAID.name().equals(subOrder.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "仅已支付订单可发货");
@@ -172,20 +188,28 @@ public class SellerOrderService {
 
     private static SellerOrderView toView(OrderSubOrder subOrder, Order order, List<OrderItem> items) {
         List<SellerOrderItemView> itemViews = items.stream()
-                .map(item -> new SellerOrderItemView(
-                        item.getId(),
-                        item.getProductId(),
-                        item.getSkuId(),
-                        item.getProductName(),
-                        item.getSkuName() == null ? "" : item.getSkuName(),
-                        item.getImageUrl(),
-                        item.getUnitPrice(),
-                        item.getQuantity() == null ? 0 : item.getQuantity(),
-                        item.getSubtotal()))
+                .map(item -> {
+                    int quantity = item.getQuantity() == null ? 0 : item.getQuantity();
+                    int refundedQuantity = item.getRefundedQuantity() == null ? 0 : item.getRefundedQuantity();
+                    return new SellerOrderItemView(
+                            item.getId(),
+                            item.getProductId(),
+                            item.getSkuId(),
+                            item.getProductName(),
+                            item.getSkuName() == null ? "" : item.getSkuName(),
+                            item.getImageUrl(),
+                            item.getUnitPrice(),
+                            quantity,
+                            item.getSubtotal(),
+                            refundedQuantity,
+                            Math.max(0, quantity - refundedQuantity));
+                })
                 .toList();
         int ownQuantity = items.stream()
                 .mapToInt(item -> item.getQuantity() == null ? 0 : item.getQuantity())
                 .sum();
+        BigDecimal ownAmount = subOrder.getTotalAmount() == null ? ZERO : subOrder.getTotalAmount();
+        BigDecimal refundedAmount = subOrder.getRefundedAmount() == null ? ZERO : subOrder.getRefundedAmount();
         return new SellerOrderView(
                 subOrder.getId(),
                 subOrder.getSubOrderNo(),
@@ -194,7 +218,9 @@ public class SellerOrderService {
                 subOrder.getStatus(),
                 subOrder.getOriginalAmount(),
                 subOrder.getDiscountAmount(),
-                subOrder.getTotalAmount(),
+                ownAmount,
+                refundedAmount,
+                ownAmount.subtract(refundedAmount).max(ZERO),
                 ownQuantity,
                 order.getReceiverName(),
                 order.getReceiverPhone(),

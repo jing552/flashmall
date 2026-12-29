@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import type { UploadFile, UploadRequestOptions, UploadUserFile } from 'element-plus'
 import { ApiError, getErrorMessage } from '../api/http'
 import { cancelOrderApi, confirmSubOrderApi, getOrderApi, payOrderApi } from '../api/order'
-import { applyReturnApi } from '../api/returns'
+import { applyReturnApi, listReturnReasonsApi, uploadReturnEvidenceApi } from '../api/returns'
 import ProductImage from '../components/ProductImage.vue'
 import ReviewDialog from '../components/ReviewDialog.vue'
 import { useCartStore } from '../stores/cart'
@@ -33,7 +34,15 @@ const reviewVisible = ref(false)
 const reviewItem = ref<OrderItemView | null>(null)
 const returnVisible = ref(false)
 const returnSubmitting = ref(false)
-const returnTarget = ref<{ itemId: number; productName: string; maxQuantity: number } | null>(null)
+const returnTarget = ref<{
+  itemId: number
+  productName: string
+  maxQuantity: number
+  returnType: 'RETURN_REFUND' | 'REFUND_ONLY'
+} | null>(null)
+const returnReasons = ref<string[]>([...RETURN_REASON_OPTIONS])
+const evidenceFiles = ref<UploadUserFile[]>([])
+const evidenceUrls = ref<string[]>([])
 const returnForm = reactive({
   quantity: 1,
   reason: RETURN_REASON_OPTIONS[0],
@@ -41,6 +50,15 @@ const returnForm = reactive({
 })
 
 let requestSeq = 0
+
+onMounted(async () => {
+  try {
+    const reasons = await listReturnReasonsApi()
+    if (reasons.length > 0) returnReasons.value = reasons.map((item) => item.label)
+  } catch {
+    // 原因配置加载失败时使用内置原因兜底
+  }
+})
 
 const stepActive = computed(() => {
   if (!order.value) return 0
@@ -83,43 +101,77 @@ function canReviewItem(item: OrderItemView): boolean {
 
 function canApplyReturn(item: OrderItemView): boolean {
   return (
-    (item.subOrderStatus === 'SHIPPED' || item.subOrderStatus === 'COMPLETED') &&
+    (item.subOrderStatus === 'PAID' ||
+      item.subOrderStatus === 'SHIPPED' ||
+      item.subOrderStatus === 'COMPLETED') &&
     (item.returnableQuantity ?? 0) > 0
   )
 }
 
 function openReturnDialog(item: OrderItemView) {
   if (!order.value) return
+  const returnType = item.subOrderStatus === 'PAID' ? 'REFUND_ONLY' : 'RETURN_REFUND'
   returnTarget.value = {
     itemId: item.id,
     productName: item.productName,
     maxQuantity: Math.max(1, item.returnableQuantity ?? item.quantity),
+    returnType,
   }
-  returnForm.quantity = 1
-  returnForm.reason = RETURN_REASON_OPTIONS[0]
+  returnForm.quantity = returnType === 'REFUND_ONLY' ? (item.returnableQuantity ?? item.quantity) : 1
+  returnForm.reason = returnReasons.value[0] ?? RETURN_REASON_OPTIONS[0]
   returnForm.description = ''
+  evidenceFiles.value = []
+  evidenceUrls.value = []
   returnVisible.value = true
+}
+
+async function uploadEvidence(options: UploadRequestOptions) {
+  try {
+    const result = await uploadReturnEvidenceApi(options.file)
+    return result
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '凭证图片上传失败，请稍后重试'))
+    throw error
+  }
+}
+
+function handleEvidenceSuccess(response: unknown, uploadFile: UploadFile) {
+  const url = (response as { url?: string } | undefined)?.url
+  if (url) {
+    uploadFile.url = url
+    if (!evidenceUrls.value.includes(url)) evidenceUrls.value.push(url)
+  }
+}
+
+function handleEvidenceRemove(file: UploadFile) {
+  const url = (file.response as { url?: string } | undefined)?.url || file.url
+  if (url) evidenceUrls.value = evidenceUrls.value.filter((item) => item !== url)
 }
 
 async function submitReturn() {
   if (!order.value || !returnTarget.value || returnSubmitting.value) return
   const max = returnTarget.value.maxQuantity
   if (returnForm.quantity < 1 || returnForm.quantity > max) {
-    ElMessage.warning(`退货数量需在 1-${max} 件之间`)
+    ElMessage.warning(`申请数量需在 1-${max} 件之间`)
     return
   }
   returnSubmitting.value = true
   try {
+    const refundOnly = returnTarget.value.returnType === 'REFUND_ONLY'
     await applyReturnApi(order.value.id, returnTarget.value.itemId, {
       quantity: returnForm.quantity,
       reason: returnForm.reason,
       description: returnForm.description.trim(),
+      returnType: returnTarget.value.returnType,
+      evidenceImages: evidenceUrls.value,
     })
-    ElMessage.success('退货申请已提交，请等待卖家审核')
+    ElMessage.success(
+      refundOnly ? '仅退款申请已提交，请等待卖家审核' : '退货申请已提交，请等待卖家审核',
+    )
     returnVisible.value = false
     await loadOrder()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '提交退货申请失败，请稍后重试'))
+    ElMessage.error(getErrorMessage(error, '提交售后申请失败，请稍后重试'))
   } finally {
     returnSubmitting.value = false
   }
@@ -541,6 +593,12 @@ async function handleReviewed() {
               >
                 退货处理中
               </span>
+              <span
+                v-else-if="item.subOrderStatus === 'PAID' && (item.returnableQuantity ?? 0) === 0"
+                class="refund-tag"
+              >
+                退款处理中
+              </span>
               <template v-if="canReviewItem(item)">
                 <span v-if="item.reviewed" class="reviewed-tag">已评价</span>
                 <el-button
@@ -563,7 +621,7 @@ async function handleReviewed() {
                 :disabled="acting !== ''"
                 @click="openReturnDialog(item)"
               >
-                申请退货
+                {{ item.subOrderStatus === 'PAID' ? '申请仅退款' : '申请退货' }}
               </el-button>
             </div>
           </div>
@@ -613,23 +671,32 @@ async function handleReviewed() {
       @submitted="handleReviewed"
     />
 
-    <el-dialog v-model="returnVisible" title="申请退货退款" width="460px">
+    <el-dialog
+      v-model="returnVisible"
+      :title="returnTarget?.returnType === 'REFUND_ONLY' ? '申请仅退款' : '申请退货退款'"
+      width="480px"
+    >
       <template v-if="returnTarget">
         <p class="return-target-tip">
-          商品：<strong>{{ returnTarget.productName }}</strong>（最多可退 {{ returnTarget.maxQuantity }} 件）。
-          退款金额按商品实付及优惠分摊计算，卖家确认收到退货后完成模拟退款。
+          商品：<strong>{{ returnTarget.productName }}</strong>（最多可申请 {{ returnTarget.maxQuantity }} 件）。
+          <template v-if="returnTarget.returnType === 'REFUND_ONLY'">
+            订单尚未发货，退款金额按商品实付及优惠分摊计算，卖家同意后将直接完成模拟退款，无需寄回商品。
+          </template>
+          <template v-else>
+            退款金额按商品实付及优惠分摊计算，卖家确认收到退货后完成模拟退款。
+          </template>
         </p>
         <el-form label-position="top">
-          <el-form-item label="退货数量">
+          <el-form-item :label="returnTarget.returnType === 'REFUND_ONLY' ? '退款数量' : '退货数量'">
             <el-input-number
               v-model="returnForm.quantity"
               :min="1"
               :max="returnTarget.maxQuantity"
             />
           </el-form-item>
-          <el-form-item label="退货原因">
+          <el-form-item :label="returnTarget.returnType === 'REFUND_ONLY' ? '退款原因' : '退货原因'">
             <el-select v-model="returnForm.reason" style="width: 100%">
-              <el-option v-for="reason in RETURN_REASON_OPTIONS" :key="reason" :label="reason" :value="reason" />
+              <el-option v-for="reason in returnReasons" :key="reason" :label="reason" :value="reason" />
             </el-select>
           </el-form-item>
           <el-form-item label="补充说明">
@@ -639,8 +706,21 @@ async function handleReviewed() {
               :rows="3"
               maxlength="500"
               show-word-limit
-              placeholder="选填，可补充商品问题描述"
+              placeholder="选填，可补充问题描述"
             />
+          </el-form-item>
+          <el-form-item label="凭证图片（选填，最多 3 张）">
+            <el-upload
+              v-model:file-list="evidenceFiles"
+              list-type="picture-card"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              :limit="3"
+              :http-request="uploadEvidence"
+              :on-success="handleEvidenceSuccess"
+              :on-remove="handleEvidenceRemove"
+            >
+              +
+            </el-upload>
           </el-form-item>
         </el-form>
       </template>

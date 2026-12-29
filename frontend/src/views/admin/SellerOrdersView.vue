@@ -162,7 +162,12 @@ onMounted(() => {
       <div class="fm-card seller-stat-card">
         <span>累计销售额</span>
         <strong>{{ formatMoney(stats?.totalSalesAmount ?? 0) }}</strong>
-        <small>已支付/已发货/已完成发货单的实收金额（优惠分摊后）</small>
+        <small>
+          已支付/已发货/已完成发货单净销售额（扣除退款）
+          <template v-if="Number(stats?.refundAmount ?? 0) > 0">
+            · 退款 {{ formatMoney(stats?.refundAmount) }} · 退款率 {{ Number(stats?.refundRate ?? 0).toFixed(2) }}%
+          </template>
+        </small>
       </div>
       <div class="fm-card seller-stat-card">
         <span>今日销售额</span>
@@ -226,6 +231,9 @@ onMounted(() => {
                       <strong>{{ item.productName }}</strong>
                       <span v-if="item.skuName && item.skuName !== '默认规格'">{{ item.skuName }}</span>
                       <span>{{ formatMoney(item.unitPrice) }} × {{ item.quantity }} = {{ formatMoney(item.subtotal) }}</span>
+                      <span v-if="Number(item.refundedQuantity ?? 0) > 0" class="seller-refund-note">
+                        已退 {{ item.refundedQuantity }} 件，剩余发货 {{ item.shippableQuantity ?? 0 }} 件
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -234,9 +242,12 @@ onMounted(() => {
             <el-table-column label="本店实收" width="125" align="right">
               <template #default="{ row }">
                 <div class="order-info-cell">
-                  <strong class="own-amount">{{ formatMoney(row.ownAmount) }}</strong>
+                  <strong class="own-amount">{{ formatMoney(row.netAmount ?? row.ownAmount) }}</strong>
                   <span>共 {{ row.ownQuantity }} 件</span>
                   <span v-if="Number(row.discountAmount ?? 0) > 0">优惠 {{ formatMoney(row.discountAmount) }}</span>
+                  <span v-if="Number(row.refundedAmount ?? 0) > 0" class="seller-refund-note">
+                    已退款 {{ formatMoney(row.refundedAmount) }}
+                  </span>
                 </div>
               </template>
             </el-table-column>
@@ -268,7 +279,7 @@ onMounted(() => {
             <el-table-column label="操作" width="110" fixed="right" align="center">
               <template #default="{ row }">
                 <el-button
-                  v-if="row.status === 'PAID'"
+                  v-if="row.status === 'PAID' && Number(row.netAmount ?? row.ownAmount) > 0"
                   type="primary"
                   size="small"
                   round
@@ -278,6 +289,7 @@ onMounted(() => {
                 >
                   发货
                 </el-button>
+                <span v-else-if="row.status === 'PAID'" class="muted">已全额退款</span>
                 <span v-else class="muted">—</span>
               </template>
             </el-table-column>
@@ -370,6 +382,11 @@ onMounted(() => {
   color: #3a302b;
   font-size: 13px;
   word-break: break-all;
+}
+
+.seller-refund-note {
+  color: #c2410c !important;
+  font-size: 11px;
 }
 
 .own-amount {

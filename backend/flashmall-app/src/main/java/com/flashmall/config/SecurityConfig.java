@@ -52,12 +52,15 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/categories/**", "/api/products", "/api/products/**",
                                 "/api/shops", "/api/shops/**",
                                 "/api/site-contents", "/api/site-contents/**", "/api/search/hot",
-                                "/api/coupons", "/api/seckill/activities", "/api/seckill/activities/**").permitAll()
+                                "/api/coupons", "/api/seckill/activities", "/api/seckill/activities/**",
+                                "/api/returns/reasons", "/api/uploads/evidence/**").permitAll()
                         .requestMatchers("/ws", "/ws/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/seller/**").hasRole("SELLER")
                         .requestMatchers("/api/chat/**").hasAnyRole("USER", "SELLER")
                         .requestMatchers("/api/points/**").hasAnyRole("USER", "SELLER")
+                        .requestMatchers(HttpMethod.POST, "/api/orders/*/items/*/returns").hasAnyRole("USER", "SELLER")
+                        .requestMatchers("/api/returns/**", "/api/uploads/**").hasAnyRole("USER", "SELLER")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, exception) ->

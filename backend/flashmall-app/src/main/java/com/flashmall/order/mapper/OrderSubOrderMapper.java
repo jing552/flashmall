@@ -12,6 +12,9 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface OrderSubOrderMapper extends BaseMapper<OrderSubOrder> {
 
+    @Select("SELECT * FROM order_sub_orders WHERE id = #{id} FOR UPDATE")
+    OrderSubOrder selectByIdForUpdate(@Param("id") Long id);
+
     @Update("UPDATE order_sub_orders SET refunded_amount = refunded_amount + #{amount}, "
             + "updated_at = CURRENT_TIMESTAMP(3) WHERE id = #{id}")
     int addRefundedAmount(@Param("id") Long id, @Param("amount") BigDecimal amount);
