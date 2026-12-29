@@ -12,6 +12,7 @@ import com.flashmall.favorite.vo.FavoriteView;
 import com.flashmall.product.entity.Category;
 import com.flashmall.product.entity.Product;
 import com.flashmall.product.enums.ProductStatus;
+import com.flashmall.product.entity.ProductSku;
 import com.flashmall.product.mapper.CategoryMapper;
 import com.flashmall.product.mapper.ProductMapper;
 import com.flashmall.product.service.ProductSkuService;
@@ -55,6 +56,8 @@ public class FavoriteService {
         Map<Long, Product> products = productMapper.selectByIds(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
         Map<Long, Integer> stocks = skuService.currentProductStocks(productIds);
+        Map<Long, Long> skuCounts = skuService.listEnabledByProductIds(productIds).stream()
+                .collect(Collectors.groupingBy(ProductSku::getProductId, Collectors.counting()));
         Set<Long> categoryIds = products.values().stream().map(Product::getCategoryId).collect(Collectors.toSet());
         Map<Long, String> categoryNames = categoryIds.isEmpty()
                 ? Map.of()
@@ -74,6 +77,7 @@ public class FavoriteService {
                     product.getImageUrl() == null ? "" : product.getImageUrl(),
                     product.getPrice(),
                     stocks.getOrDefault(product.getId(), 0),
+                    skuCounts.getOrDefault(product.getId(), 0L).intValue(),
                     product.getSalesCount() == null ? 0 : product.getSalesCount(),
                     ProductStatus.ON_SALE.name().equals(product.getStatus()),
                     favorite.getCreatedAt()));

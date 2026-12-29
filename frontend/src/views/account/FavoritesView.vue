@@ -86,6 +86,10 @@ async function handleAddToCart(item: FavoriteView) {
     ElMessage.warning('该商品暂时缺货，请稍后再来看看')
     return
   }
+  if ((item.skuCount ?? 0) > 1) {
+    void router.push({ name: 'product-detail', params: { id: String(item.productId) } })
+    return
+  }
   actingKey.value = `cart-${item.productId}`
   try {
     await cart.addItem(item.productId, 1)

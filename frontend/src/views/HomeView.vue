@@ -10,6 +10,7 @@ import ProductCard from '../components/ProductCard.vue'
 import ProductImage from '../components/ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
+import { hasMultipleActiveSkus } from '../utils/product'
 import { formatMoney } from '../utils/format'
 import { HOT_KEYWORDS, readSearchHistory } from '../utils/searchHistory'
 import type { Category, Product, SiteContent } from '../types'
@@ -210,6 +211,10 @@ function goCategories() {
 
 async function quickAddHot(product: Product) {
   if (addingId.value !== null) return
+  if (hasMultipleActiveSkus(product.skus)) {
+    goDetail(product.id)
+    return
+  }
   if (auth.isAdmin) {
     ElMessage.info('管理员账号仅支持浏览商品')
     return

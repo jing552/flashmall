@@ -11,6 +11,7 @@ public record FavoriteView(
         String imageUrl,
         BigDecimal price,
         int stock,
+        int skuCount,
         int salesCount,
         boolean onSale,
         LocalDateTime createdAt) {

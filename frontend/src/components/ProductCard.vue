@@ -6,6 +6,7 @@ import { ApiError, getErrorMessage } from '../api/http'
 import { useAuthStore } from '../stores/auth'
 import { useCartStore } from '../stores/cart'
 import { formatMoney, salesTierLabel } from '../utils/format'
+import { hasMultipleActiveSkus } from '../utils/product'
 import type { Product } from '../types'
 import ProductImage from './ProductImage.vue'
 
@@ -29,6 +30,10 @@ function goDetail() {
 
 async function quickAdd() {
   if (adding.value) return
+  if (hasMultipleActiveSkus(props.product.skus)) {
+    goDetail()
+    return
+  }
   if (auth.isAdmin) {
     ElMessage.info('管理员账号仅支持浏览商品')
     return
