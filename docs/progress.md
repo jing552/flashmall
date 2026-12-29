@@ -4,7 +4,7 @@
 
 ## 快速概览
 
-- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V27**）；`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并部署 AI 客服（V24）、AI 知识库 RAG 与百炼 Embedding（V25–V26）、服务端用户画像（V27）；后续优化在 `ai-service` 分支进行，P0 体验优化已完成（待合并 `main`）。
+- **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>，主分支/云端当前 **V27**）；`feature/ai-customer-service` 已合并到 `main`（merge commit `8234d6c`）并部署 AI 客服（V24）、AI 知识库 RAG 与百炼 Embedding（V25–V26）、服务端用户画像（V27）；后续优化在 `ai-service` 分支进行，P0 体验优化与 P1 RAG/知识库管理二期已完成（V28 仅分支，待合并 `main`）。
 - **后端质量**：`main` / AI 合并后全量 **68 个**测试通过（含 `AiCustomerServiceIntegrationTest` 5（只读查询/写操作确认/AI 下单/失败兜底/知识库/用户画像）、`AiCompactionIntegrationTest` 1、`AiContextCompactionMiddlewareTest` 1、`AiKnowledgeUnitTest` 1，以及既有 V23 正向物流/找回密码、V22 Outbox、V21 售后、V20 退货、V19 父子订单等；`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4–7 分钟）。
 - **前端质量**：`pnpm build` 通过（当前云端入口 `index-C2GB7QiE.js`）；Playwright（Edge 通道）**19 个**冒烟用例通过（AI 客服 4 个：悬浮窗隐藏/查询/写确认/取消/历史、刷新恢复上次会话、知识库检索、服务端画像读取与个人中心无修改入口；以及原有找回密码/运费/积分/售后退货等 15 个；需本地后端以 `--spring.profiles.active=e2e` 启动）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
 - **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围/叠加与逐张快照、优化包 → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 领券中心原地更新修复 → M19 积分系统一期 → **M20 积分系统二期（优惠券与实物奖励兑换、后台积分管理、规则后台可编辑、手动调账、个人中心侧边栏加回「我的积分」）** → 订单页新增积分兑换分区 → 独立店铺主页与商品详情店铺入口 → 商品卡片销量档位 → 积分兑换同款券多张持有与每日/每周限次 → 四项体验与权限优化 → **卖家负责商城订单发货与淘式父子订单（V19）、按店铺选券、管理员订单只读** → 退货退款模块（V20） → 售后与工程优化（V21–V22） → **基础能力补齐方案 A（V23）：正向发货物流、发货 7 天自动确认收货、手机号验证码找回密码**。
@@ -26,6 +26,14 @@
 | 积分体系 | M19 积分系统一期（积分账户与流水、购物返积分、7 日签到、每日幸运转盘、我的积分页、结算页预计积分）；M20 积分系统二期（优惠券/实物奖励兑换、后台积分管理、规则可编辑、侧边栏入口、订单页兑换分区、同款券多张持有、每日/每周限次） |
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
+
+## 2026-12-29 `ai-service` P1 RAG 质量与知识库管理二期（V28，待合并 `main`）
+
+- **混合检索 + Rerank + 查询改写**：`AiKnowledgeSearchService` 改为向量（0.7）+ 关键词（0.3）混合打分，关键词分由查询片段覆盖度与短语命中构成，向量 ≥ `minScore` 或关键词 ≥ 0.35 即可入选；Embedding 调用异常自动降级关键词检索。检索后按标题覆盖度与短语命中做本地 Rerank；新增 `AiQueryRewriter` 去除礼貌前缀/语气词并扩展售后、物流、积分、优惠券等同义表达，原始查询仍用于向量化。
+- **检索日志（V28）**：Flyway V28 新增 `ai_knowledge_retrieval_logs` 记录原始查询、改写后查询、过滤条件、命中数、最高分、耗时、Embedding Provider/模型与命中摘要 JSON（日志写入失败不影响检索）。
+- **评估集**：新增 `backend/flashmall-app/src/main/resources/ai/retrieval-eval.json`（8 条 FAQ/售后规则用例）与 `AiKnowledgeEvalService`；本地 E2E mock + 混合检索评估 **8/8 通过**，支持通过管理接口/页面随时运行。
+- **知识库管理二期**：管理员新增 `/api/admin/ai/knowledge/docs`（列表/详情/新建/更新/启停/删除）、`POST /reindex`、`GET /logs`、`GET /eval`，新增 `/admin/ai-knowledge` 页面（筛选、编辑、重建索引、检索评估与日志弹窗）；卖家新增 `GET/PUT /api/seller/ai/knowledge/rule` 与 `/seller/ai-rule` 页面选择本店优先使用的平台售后规则模板；保留 SQL 维护方式。
+- **验证**：后端 `AiCustomerServiceIntegrationTest` 7 个用例通过（新增混合检索/日志/评估、知识库管理 CRUD/权限/卖家规则选择 2 个）；`AiKnowledgeUnitTest`、`AiQueryRewriterTest`（规则改写与关键词评分）通过；`pnpm build` 通过；Playwright Edge 全量 **21 个**用例通过（新增管理员知识库维护、卖家规则选择 2 个）。全量后端测试将在 P1 全部完成后统一复跑并记录最终数量。
 
 ## 2026-12-29 `ai-service` P0 体验优化（待合并 `main`）
 

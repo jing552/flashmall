@@ -869,3 +869,76 @@ export interface AiLink {
   url: string
 }
 
+export interface AiKnowledgeDoc {
+  id: number
+  docType: string
+  ownerType: string
+  shopId?: number | null
+  productId?: number | null
+  title: string
+  content: string
+  sourceUrl: string
+  template: boolean
+  status: string
+  version: number
+  indexedVersion: number
+  chunkCount: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface AiKnowledgeDocPayload {
+  docType: string
+  ownerType?: string
+  shopId?: number | null
+  productId?: number | null
+  title: string
+  content: string
+  sourceUrl?: string
+  isTemplate?: boolean
+  status?: string
+}
+
+export interface AiKnowledgeRetrievalLog {
+  id: number
+  queryText: string
+  rewrittenQuery?: string | null
+  docType?: string | null
+  hitCount: number
+  topScore?: number | null
+  latencyMs: number
+  embeddingProvider?: string | null
+  embeddingModel?: string | null
+  hitsJson?: string | null
+  createdAt?: string
+}
+
+export interface AiKnowledgeEvalCaseResult {
+  query: string
+  docType?: string | null
+  expectedTitleContains?: string | null
+  hitTitles: string[]
+  passed: boolean
+  latencyMs: number
+  error?: string | null
+}
+
+export interface AiKnowledgeEvalReport {
+  total: number
+  passed: number
+  passRate: number
+  cases: AiKnowledgeEvalCaseResult[]
+}
+
+export interface AiSellerRuleTemplate {
+  id: number
+  title: string
+}
+
+export interface AiSellerRuleView {
+  shopId: number
+  shopName: string
+  selectedRuleDocId?: number | null
+  templates: AiSellerRuleTemplate[]
+}
+

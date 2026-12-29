@@ -194,6 +194,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '退货管理', requiresSeller: true },
       },
       {
+        path: 'ai-rule',
+        name: 'seller-ai-rule',
+        component: () => import('../views/admin/SellerAiRuleView.vue'),
+        meta: { title: '售后规则', requiresSeller: true },
+      },
+      {
         path: 'reviews',
         name: 'seller-reviews',
         component: () => import('../views/admin/AdminReviewsView.vue'),
@@ -287,6 +293,12 @@ const routes: RouteRecordRaw[] = [
         name: 'admin-points',
         component: () => import('../views/admin/AdminPointsView.vue'),
         meta: { title: '积分管理' },
+      },
+      {
+        path: 'ai-knowledge',
+        name: 'admin-ai-knowledge',
+        component: () => import('../views/admin/AdminAiKnowledgeView.vue'),
+        meta: { title: 'AI 知识库' },
       },
       {
         path: 'notifications',

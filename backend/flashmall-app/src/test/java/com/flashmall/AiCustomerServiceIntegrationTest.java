@@ -33,6 +33,7 @@ import org.testcontainers.containers.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+import com.flashmall.ai.knowledge.AiKnowledgeEvalService;
 import com.flashmall.ai.knowledge.AiKnowledgeSearchService;
 import com.flashmall.ai.knowledge.AiKnowledgeSearchService.KnowledgeHit;
 import com.flashmall.ai.service.AiActionExpiryScheduler;
@@ -87,6 +88,9 @@ class AiCustomerServiceIntegrationTest {
 
     @Autowired
     AiKnowledgeSearchService knowledgeSearchService;
+
+    @Autowired
+    AiKnowledgeEvalService knowledgeEvalService;
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -455,6 +459,82 @@ class AiCustomerServiceIntegrationTest {
                 "SELECT COUNT(*) FROM ai_tool_calls WHERE tool_name = 'search_knowledge_base' "
                         + "AND status = 'SUCCESS'", Long.class);
         assertThat(toolCallCount).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    void knowledgeHybridRetrievalLogsAndEvalSetWork() {
+        AiKnowledgeEvalService.EvalReport report = knowledgeEvalService.runEval();
+        assertThat(report.total()).isGreaterThanOrEqualTo(8);
+        assertThat(report.passRate()).isGreaterThanOrEqualTo(0.75);
+        assertThat(report.cases()).anySatisfy(item -> assertThat(item.hitTitles()).isNotEmpty());
+
+        Long logCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_knowledge_retrieval_logs", Long.class);
+        assertThat(logCount).isGreaterThanOrEqualTo((long) report.total());
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT rewritten_query, hits_json FROM ai_knowledge_retrieval_logs "
+                        + "WHERE query_text = ? ORDER BY id DESC LIMIT 1", "积分怎么获得");
+        assertThat(String.valueOf(row.get("rewritten_query"))).contains("积分");
+        assertThat(String.valueOf(row.get("hits_json")))
+                .contains("vectorScore").contains("keywordScore");
+    }
+
+    @Test
+    void knowledgeAdminManagementSellerRuleAndEvalWork() throws Exception {
+        String adminToken = login("admin", "admin123");
+        JsonNode page = data(call("GET", "/api/admin/ai/knowledge/docs?page=1&size=50",
+                adminToken, null, 200));
+        assertThat(page.get("total").asLong()).isGreaterThanOrEqualTo(4);
+
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        JsonNode created = data(call("POST", "/api/admin/ai/knowledge/docs", adminToken, Map.of(
+                "docType", "PLATFORM_FAQ",
+                "title", "AI管理测试FAQ-" + suffix,
+                "content", "问：测试优惠码怎么使用？\n答：在结算页输入测试优惠码即可抵扣。"), 200));
+        long docId = created.get("id").asLong();
+        assertThat(created.get("status").asText()).isEqualTo("ENABLED");
+        assertThat(created.get("indexedVersion").asInt()).isEqualTo(1);
+        assertThat(knowledgeSearchService.search("测试优惠码怎么使用", "PLATFORM_FAQ", null, null))
+                .extracting(KnowledgeHit::docId).contains(docId);
+
+        JsonNode updated = data(call("PUT", "/api/admin/ai/knowledge/docs/" + docId, adminToken, Map.of(
+                "docType", "PLATFORM_FAQ",
+                "title", "AI管理测试FAQ更新-" + suffix,
+                "content", "问：测试积分兑换怎么使用？\n答：打开我的积分页面即可兑换。"), 200));
+        assertThat(updated.get("version").asInt()).isEqualTo(2);
+        assertThat(updated.get("title").asText()).contains("更新");
+
+        call("PATCH", "/api/admin/ai/knowledge/docs/" + docId + "/status", adminToken,
+                Map.of("status", "DISABLED"), 200);
+        assertThat(knowledgeSearchService.search("测试积分兑换怎么使用", "PLATFORM_FAQ", null, null))
+                .extracting(KnowledgeHit::docId).doesNotContain(docId);
+        call("PATCH", "/api/admin/ai/knowledge/docs/" + docId + "/status", adminToken,
+                Map.of("status", "ENABLED"), 200);
+
+        JsonNode reindex = data(call("POST", "/api/admin/ai/knowledge/reindex", adminToken, Map.of(), 200));
+        assertThat(reindex.get("indexed").asInt()).isGreaterThanOrEqualTo(1);
+        JsonNode logs = data(call("GET", "/api/admin/ai/knowledge/logs?limit=5", adminToken, null, 200));
+        assertThat(logs.isArray()).isTrue();
+        assertThat(logs.size()).isGreaterThan(0);
+        JsonNode eval = data(call("GET", "/api/admin/ai/knowledge/eval", adminToken, null, 200));
+        assertThat(eval.get("total").asInt()).isGreaterThanOrEqualTo(8);
+        assertThat(eval.get("passRate").asDouble()).isGreaterThanOrEqualTo(0.75);
+
+        String sellerToken = login("seller", "seller123");
+        JsonNode rule = data(call("GET", "/api/seller/ai/knowledge/rule", sellerToken, null, 200));
+        assertThat(rule.get("templates").size()).isGreaterThanOrEqualTo(2);
+        long ruleDocId = rule.get("templates").get(0).get("id").asLong();
+        JsonNode selected = data(call("PUT", "/api/seller/ai/knowledge/rule", sellerToken,
+                Map.of("ruleDocId", ruleDocId), 200));
+        assertThat(selected.get("selectedRuleDocId").asLong()).isEqualTo(ruleDocId);
+        JsonNode cleared = data(call("PUT", "/api/seller/ai/knowledge/rule", sellerToken,
+                Map.of(), 200));
+        assertThat(cleared.hasNonNull("selectedRuleDocId")).isFalse();
+        call("GET", "/api/seller/ai/knowledge/rule", adminToken, null, 403);
+        call("GET", "/api/admin/ai/knowledge/docs", sellerToken, null, 403);
+
+        call("DELETE", "/api/admin/ai/knowledge/docs/" + docId, adminToken, null, 200);
+        call("GET", "/api/admin/ai/knowledge/docs/" + docId, adminToken, null, 404);
     }
 
     @Test

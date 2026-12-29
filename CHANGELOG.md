@@ -39,3 +39,5 @@
 - v-12.29.8 按用户要求画像仅保存在服务端，不在个人中心提供修改入口（移除 AI 偏好页面/路由/菜单与前端 profile API 封装，服务端维护接口保留）
 - v-12.29.9 合并 `feature/ai-customer-service` 到 `main`（`8234d6c`）并部署云端：Flyway V24–V27、DeepSeek + 百炼 Embedding、nginx `/api/ai/` SSE 长连接配置（180s、关闭 buffering/gzip）；云端 53 商品/10 篇知识库文档/真实知识库问答与画像接口验证通过
 - v-12.29.10 `ai-service` 分支 P0 体验优化：AI 回复 Markdown 安全渲染（marked + DOMPurify 白名单）、SSE 15 秒心跳与 45 秒模型/空闲超时、客户端断开/超时统一收尾且错误统一返回 JSON、停止生成/重新生成重试/复制/消息耗时/来源提示/确认卡片倒计时/上滑暂停自动滚动/历史会话搜索
+- v-12.29.11 `ai-service` 分支 P1 知识库能力：向量+关键词混合检索、规则化查询改写、本地 Rerank、Embedding 异常自动降级关键词检索；新增 V28 `ai_knowledge_retrieval_logs` 检索日志与 8 条评估集（mock 评估 8/8 通过）
+- v-12.29.12 知识库管理二期：管理员新增 `/admin/ai-knowledge` 页面与管理接口（文档增删改/启停/重建索引/检索日志/检索评估），卖家新增 `/seller/ai-rule` 页面选择本店优先使用的售后规则模板（`/api/seller/ai/knowledge/rule`）

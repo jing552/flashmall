@@ -1,0 +1,42 @@
+[
+  {
+    "query": "积分怎么获得",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "积分、签到与优惠券常见问题"
+  },
+  {
+    "query": "下单后多久发货",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "平台配送与订单常见问题"
+  },
+  {
+    "query": "待支付订单多久自动取消",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "平台配送与订单常见问题"
+  },
+  {
+    "query": "优惠券怎么叠加使用",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "积分、签到与优惠券常见问题"
+  },
+  {
+    "query": "收到商品多久自动确认收货",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "平台配送与订单常见问题"
+  },
+  {
+    "query": "七天无理由退货规则",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "通用七天无理由退货规则模板"
+  },
+  {
+    "query": "生鲜商品破损怎么售后",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "生鲜与定制商品售后规则模板"
+  },
+  {
+    "query": "数码家电质保多久",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "数码家电质保售后规则模板"
+  }
+]
