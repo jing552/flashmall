@@ -89,7 +89,10 @@ test('买家申请退货、卖家审核发货收货退款，管理员只读查�
     `/api/orders/${orderId}`,
     buyer.login.accessToken,
   )
-  await api('POST', `/api/seller/orders/${orderDetail.subOrders[0].id}/ship`, sellerLogin.accessToken)
+  await api('POST', `/api/seller/orders/${orderDetail.subOrders[0].id}/ship`, sellerLogin.accessToken, {
+    logisticsCompany: '顺丰速运',
+    logisticsNo: `SF${suffix}`,
+  })
 
   // 买家在订单详情申请退货（先进入同源页面再写入会话，避免 init script 覆盖后续角色切换）
   await page.goto('/login')
@@ -165,6 +168,9 @@ test('买家申请退货、卖家审核发货收货退款，管理员只读查�
   await expect(doneCard).toContainText('已原路退回')
   await expect(doneCard).toContainText('¥66.00')
   await page.goto(`/orders/${orderId}`)
+  await expect(page.locator('.detail-suborder').filter({ hasText: productName })).toContainText(
+    `物流信息：顺丰速运 SF${suffix}`,
+  )
   await expect(page.locator('.detail-item').filter({ hasText: productName })).toContainText('已退 1 件')
   await expect(page.locator('.info-card').filter({ hasText: '订单信息' })).toContainText('已退款')
   await expect(page.locator('.info-card').filter({ hasText: '订单信息' })).toContainText('¥66.00')

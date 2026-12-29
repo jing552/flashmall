@@ -15,6 +15,8 @@
 |---|---|---|---|
 | GET | `/api/health` | 公开 | 健康检查 |
 | POST | `/api/auth/sms-code` | 公开 | 发送注册验证码：`{ phone }`；校验 11 位手机号格式与未注册，返回 `{ expiresIn, resendAfter, demoCode }`；当前演示通道不接第三方短信，验证码固定为 `111111`（可通过 `MOCK_SMS_CODE` 配置），Redis 保存 5 分钟、60 秒重发冷却，受认证接口限流 |
+| POST | `/api/auth/password-reset/sms-code` | 公开 | 发送找回密码验证码：`{ phone }`；校验手机号格式且已注册（未注册返回 404「该手机号尚未注册，请核对手机号或先注册账号」），返回 `{ expiresIn, resendAfter, demoCode }`；使用独立 Redis 验证码/冷却键，演示环境验证码固定 `111111`，受认证接口限流 |
+| POST | `/api/auth/password-reset` | 公开 | 通过手机号验证码重置密码：`{ phone, smsCode, newPassword }`（新密码 6–64 位且不能与原密码相同）；校验通过后更新密码并消耗验证码，旧密码立即失效，使用新密码登录；受认证接口限流 |
 | POST | `/api/auth/register` | 公开 | 注册买家账号（默认 `USER`）：`{ username, phone, smsCode, password, nickname? }`；`username` 为 3-30 位字母/数字/下划线账号，`phone` 为 11 位唯一手机号，`smsCode` 必须为已发送且未使用的验证码；账号与手机号不允许互相冲突；昵称选填，默认同账号 |
 | POST | `/api/auth/login` | 公开 | 登录：`{ username, password }`，其中 `username` 字段可填**账号或手机号**；返回 access/refresh token 与用户信息（含账号、手机号、角色、`shopId`） |
 | POST | `/api/auth/refresh` | 公开 | 轮换刷新令牌（旧 refresh token 立即失效） |
@@ -54,9 +56,9 @@
 | DELETE | `/api/cart` | 登录 | 清空购物车 |
 | POST | `/api/orders` | 登录 | 异步下单受理：`items[{ productId, skuId?, quantity }]` + 收货信息，可选 **`shopCoupons[{ shopId, userCouponIds[] }]`（按店铺选券，每个店铺最多 3 张可叠加券，同一张券不能用于多个店铺）**、`seckillId`、`Idempotency-Key`；兼容旧 `userCouponId`/`userCouponIds` 整单字段（仅单店铺订单可用，多店铺订单需按店铺传 `shopCoupons`；不能与 `shopCoupons` 同时提交）；未传 `skuId` 时取首个启用规格；按 SKU 校验在售/限购/价格并预扣库存，将消息写入 `order_outbox` 后立即尝试投递 RabbitMQ，返回 `{ orderNo, status: "CREATING" }`；发布失败保留 `PENDING` 由定时任务重试，达到最大次数标记 `DEAD` 并释放预扣库存/优惠券/秒杀名额与标记受理失败 |
 | GET | `/api/orders/submissions/{orderNo}` | 登录（仅本人） | 查询异步下单结果；完成后返回 `{ id, orderNo, status }`，失败返回业务错误 |
-| GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（父订单 + `subOrders[]` 店铺发货单：`id`/`subOrderNo`/`shopId`/`shopName`/`status`/`originalAmount`/`discountAmount`/`totalAmount`/`refundedAmount`/`paidAt`/`shippedAt`/`receivedAt`/`completedAt`/`cancelledAt`/`items`；订单项含 `skuId`/`skuName` 规格快照、是否已评价及 `subOrderId`/`subOrderNo`/`shopName`/`subOrderStatus`/`refundedQuantity`/`returnableQuantity`；订单本身带 `refundedAmount`；优惠券按店铺实收比例分摊到发货单） |
+| GET | `/api/orders?page=&size=&status=` | 登录（仅本人） | 我的订单分页（父订单 + `subOrders[]` 店铺发货单：`id`/`subOrderNo`/`shopId`/`shopName`/`status`/`originalAmount`/`discountAmount`/`totalAmount`/`refundedAmount`/`paidAt`/`shippedAt`/`logisticsCompany`/`logisticsNo`/`receivedAt`/`completedAt`/`cancelledAt`/`items`；订单项含 `skuId`/`skuName` 规格快照、是否已评价及 `subOrderId`/`subOrderNo`/`shopName`/`subOrderStatus`/`refundedQuantity`/`returnableQuantity`；订单本身带 `refundedAmount`；优惠券按店铺实收比例分摊到发货单） |
 | GET | `/api/orders/active-count` | 登录 | 未处理父订单数量（`PENDING_PAYMENT` / `PAID` / `SHIPPED`），用于头像菜单数字提示 |
-| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情（含规格快照、各店铺 `subOrders[]` 发货单与退款字段） |
+| GET | `/api/orders/{id}` | 登录（仅本人） | 订单详情（含规格快照、各店铺 `subOrders[]` 发货单、发货物流 `logisticsCompany/logisticsNo` 与退款字段） |
 | POST | `/api/orders/{id}/pay` | 登录（仅本人） | 模拟支付（`MOCK` 渠道），重复支付返回同一支付流水 |
 | POST | `/api/orders/{id}/cancel` | 登录（仅本人） | 取消待支付订单，回补库存并释放优惠券/秒杀名额，父订单与全部发货单置为 `CANCELLED`；重复取消幂等 |
 | POST | `/api/orders/{orderId}/sub-orders/{subOrderId}/confirm` | 登录（仅本人） | 按店铺对已发货发货单确认收货：仅该子单 `SHIPPED` 可确认，子单变 `COMPLETED` 并记录 `receivedAt/completedAt`；全部子单完成后父订单变 `COMPLETED`；重复确认幂等，非本人订单 404「订单不存在」，子单不存在 404「发货单不存在」 |
@@ -93,8 +95,8 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET / POST | `/api/seller/products` | 卖家 | 本店铺商品分页 / 新增商品（默认下架，归属当前卖家店铺）；请求体支持 `skus[{ specs, price, stock, imageUrl }]`，省略时按单个默认规格创建 |
-| GET | `/api/seller/orders?page=&size=&status=&keyword=` | 卖家 | 本店铺发货单分页（按 `order_sub_orders.shop_id = 当前卖家店铺` 隔离）：每条 `id` 为发货单 ID，返回 `subOrderNo`、`orderId`、`orderNo`、`status`、`originalAmount`、`discountAmount`、`ownAmount`（优惠分摊后本店原实收）、`refundedAmount`、`netAmount`（扣除已退款后的净额）、`ownQuantity`、买家收货人/电话/地址、节点时间与本店商品明细（每项含 `refundedQuantity`、`shippableQuantity`）；`keyword` 匹配发货单号、父订单号或本店商品名称；`status` 非法返回 400 |
-| POST | `/api/seller/orders/{id}/ship` | 卖家 | 对本店铺已支付发货单发货：仅 `PAID` 可发货，跨店铺/不存在返回 404「发货单不存在」，重复发货幂等；已全额退款的发货单返回 409「该发货单已全额退款，无需发货」；发货后该子单 `SHIPPED` 并通知买家；当订单所有未取消子单均 `SHIPPED`/`COMPLETED` 时按进度同步父订单；部分仅退款后仍可发出剩余商品 |
+| GET | `/api/seller/orders?page=&size=&status=&keyword=` | 卖家 | 本店铺发货单分页（按 `order_sub_orders.shop_id = 当前卖家店铺` 隔离）：每条 `id` 为发货单 ID，返回 `subOrderNo`、`orderId`、`orderNo`、`status`、`originalAmount`、`discountAmount`、`ownAmount`（优惠分摊后本店原实收）、`refundedAmount`、`netAmount`（扣除已退款后的净额）、`ownQuantity`、买家收货人/电话/地址、节点时间、`logisticsCompany/logisticsNo` 与本店商品明细（每项含 `refundedQuantity`、`shippableQuantity`）；`keyword` 匹配发货单号、父订单号或本店商品名称；`status` 非法返回 400 |
+| POST | `/api/seller/orders/{id}/ship` | 卖家 | 对本店铺已支付发货单发货：请求体 `{ logisticsCompany, logisticsNo }`（均必填、≤100 字，保存到发货单并在买家订单、卖家/管理员订单中展示；为兼容旧调用请求体可省略，此时物流字段为空）；仅 `PAID` 可发货，跨店铺/不存在返回 404「发货单不存在」，重复发货幂等；已全额退款的发货单返回 409「该发货单已全额退款，无需发货」；发货后该子单 `SHIPPED`、向买家发送含物流信息的通知；当订单所有未取消子单均 `SHIPPED`/`COMPLETED` 时按进度同步父订单；部分仅退款后仍可发出剩余商品 |
 | GET | `/api/seller/orders/stats` | 卖家 | 本店铺经营统计：`totalOrders`（发货单数）、各状态数量、`totalSalesAmount`/`todaySalesAmount`（**净销售额**：已支付/已发货/已完成发货单实收减去已退款金额，已全额退款的取消子单不计入销售额，今日按 `Asia/Shanghai` 支付时间统计）、`refundAmount`（累计已退款金额）、`refundRate`（退款金额占含退款前成交额百分比，两位小数） |
 | GET / PUT | `/api/seller/shop` | 卖家 | 查看 / 更新本店铺设置：`{ shopId, shopName, returnAddress }`；`returnAddress` ≤255 字，用于买家申请退货退款时快照展示退货寄回地址 |
 | GET / PUT | `/api/seller/products/{id}` | 卖家 | 查看 / 编辑自己店铺商品（跨店铺 404）；返回启用 SKU 列表；传入 `skus` 时按规格组合同步增改/停用旧规格；无手机号（账号登录） |
@@ -193,6 +195,7 @@
 - 账号与手机号互斥占用：账号不能与任何已有用户的手机号相同，手机号也不能与任何已有用户的账号相同，避免登录标识歧义；登录时先按账号查找，未命中再按手机号查找，并校验密码。
 - 注册验证码：`POST /api/auth/sms-code` 校验手机号格式为 `1[3-9]` 开头 11 位且未注册；同一手机号 60 秒内不可重复发送，验证码有效期 5 分钟，验证成功后立即从 Redis 消耗；演示环境不接短信服务商，固定返回/提示 `111111`，通过 `MOCK_SMS_CODE` 可配置（接入真实短信时替换 `SmsCodeService.sendRegisterCode` 的发送实现即可）。
 - 验证码接口与登录/注册/刷新共用按 IP 的认证限流桶；验证码错误返回 400「验证码不正确，请重新输入」，未发送或过期返回 400「验证码已失效，请重新获取」，频繁发送返回 429。
+- 找回密码：`POST /api/auth/password-reset/sms-code` 仅向已注册手机号发送独立验证码（Redis 键 `flashmall:auth:sms:reset:code:{phone}` 与独立冷却键，不与注册验证码混用）；`POST /api/auth/password-reset` 校验手机号、6 位验证码、新密码 6–64 位且不能与原密码相同，成功后立即消耗验证码并更新 BCrypt 密码哈希；旧密码登录返回 401，新密码可正常登录，验证码复用返回「验证码已失效，请重新获取」。
 
 ### 积分系统规则（V16–V18 / M19–M20）
 
@@ -232,7 +235,8 @@
 
 - **下单拆单**：一次结算仍生成一个父订单与一次合并支付；落库时按商品所属店铺拆出 `order_sub_orders`（`sub_order_no`、`shop_id/shop_name` 快照、`original_amount`、`discount_amount`、`total_amount`、`paid_at/shipped_at/received_at/completed_at/cancelled_at`），`order_items.sub_order_id` 关联所属发货单。按店铺选券后，各店铺优惠直接写入对应子单 `discount_amount`（MQ 消息携带 `shopDiscounts` 快照）；历史/旧消息无 `shopDiscounts` 时按各店原价比例最大余数法兜底分摊，保证子单 `discount_amount` 之和等于父订单优惠、子单 `total_amount` 之和等于父订单实付。
 - **支付与取消**：支付成功父订单 `PENDING_PAYMENT → PAID`，全部子单同步 `PAID` 并记录 `paid_at`；取消/超时仅允许父订单 `PENDING_PAYMENT`，父订单与全部子单同步 `CANCELLED` 并回补库存/释放优惠券/秒杀名额。
-- **发货与收货**：卖家在 `/seller/orders` 仅能操作自己店铺的子单（`POST /api/seller/orders/{id}/ship`，`PAID → SHIPPED`）；同一父订单可包含多个店铺包裹，部分发货时父订单保持 `PAID`（前端显示「部分发货」），全部子单 `SHIPPED`/`COMPLETED` 后父订单变 `SHIPPED`；买家在订单页/详情页按店铺逐个确认收货（`POST /api/orders/{orderId}/sub-orders/{subOrderId}/confirm`，`SHIPPED → COMPLETED`），全部子单 `COMPLETED` 后父订单变 `COMPLETED`；管理员订单页只读，`POST /api/admin/orders/{id}/ship` 返回 403。
+- **发货与收货**：卖家在 `/seller/orders` 仅能操作自己店铺的子单（`POST /api/seller/orders/{id}/ship`，`PAID → SHIPPED`），发货时填写物流公司+物流单号（`order_sub_orders.logistics_company/logistics_no`，V23），买家在订单列表/详情可见物流信息并收到含物流的发货通知；同一父订单可包含多个店铺包裹，部分发货时父订单保持 `PAID`（前端显示「部分发货」），全部子单 `SHIPPED`/`COMPLETED` 后父订单变 `SHIPPED`；买家在订单页/详情页按店铺逐个确认收货（`POST /api/orders/{orderId}/sub-orders/{subOrderId}/confirm`，`SHIPPED → COMPLETED`），全部子单 `COMPLETED` 后父订单变 `COMPLETED`；管理员订单页只读，`POST /api/admin/orders/{id}/ship` 返回 403。
+- **发货后自动确认收货**：`OrderAutoConfirmScheduler` 默认启动 60 秒后首跑、每 10 分钟扫描 `SHIPPED` 且 `shipped_at` 早于 `now - autoConfirmTimeout`（默认 7 天）的子单，自动置为 `COMPLETED`（记录 `receivedAt/completedAt`）并按进度同步父订单状态、全部完成时通知买家 `ORDER_COMPLETED`；`ORDER_AUTO_CONFIRM_ENABLED=false` 可关闭，`ORDER_AUTO_CONFIRM_TIMEOUT` / `ORDER_AUTO_CONFIRM_FIXED_DELAY_MS` / `ORDER_AUTO_CONFIRM_INITIAL_DELAY_MS` 可调，E2E Profile 关闭。
 - 已支付订单不支持取消/退款；取消仅限待支付订单。
 - 支付流水、订单商品名称与价格、每张优惠券名称与抵扣金额（`order_coupons` 快照）、秒杀信息均为下单/支付时快照，后续改价不影响历史订单。
 - 评价按订单商品所属发货单判断：该子单 `COMPLETED`（或父订单 `COMPLETED`）即可评价，`order_item_id` 唯一约束保证每个订单商品只能评价一次。

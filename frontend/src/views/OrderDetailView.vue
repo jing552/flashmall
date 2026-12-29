@@ -556,6 +556,9 @@ async function handleReviewed() {
           <div class="detail-suborder-meta">
             <span v-if="sub.paidAt">支付时间：{{ formatDateTime(sub.paidAt) }}</span>
             <span v-if="sub.shippedAt">发货时间：{{ formatDateTime(sub.shippedAt) }}</span>
+            <span v-if="sub.logisticsCompany || sub.logisticsNo" class="sub-logistics">
+              物流信息：{{ sub.logisticsCompany }} {{ sub.logisticsNo }}
+            </span>
             <span v-if="sub.completedAt">完成时间：{{ formatDateTime(sub.completedAt) }}</span>
             <span v-if="sub.status === 'PAID'" class="muted">等待商家发货</span>
           </div>
@@ -936,6 +939,12 @@ async function handleReviewed() {
   padding: 8px 0 0;
   color: #9a8f88;
   font-size: 12px;
+}
+
+.sub-logistics {
+  color: #3a302b;
+  font-weight: 600;
+  word-break: break-all;
 }
 
 .detail-suborder-total {

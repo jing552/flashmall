@@ -64,6 +64,28 @@ public class OrderService {
         return orderQueryService.toView(orderMapper.selectById(orderId));
     }
 
+    @Transactional
+    public boolean autoConfirmSubOrder(Long subOrderId, LocalDateTime cutoff) {
+        OrderSubOrder subOrder = orderSubOrderMapper.selectById(subOrderId);
+        if (subOrder == null || !OrderStatus.SHIPPED.name().equals(subOrder.getStatus())) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        int updated = orderSubOrderMapper.update(null, Wrappers.<OrderSubOrder>lambdaUpdate()
+                .eq(OrderSubOrder::getId, subOrderId)
+                .eq(OrderSubOrder::getStatus, OrderStatus.SHIPPED.name())
+                .le(OrderSubOrder::getShippedAt, cutoff)
+                .set(OrderSubOrder::getStatus, OrderStatus.COMPLETED.name())
+                .set(OrderSubOrder::getReceivedAt, now)
+                .set(OrderSubOrder::getCompletedAt, now)
+                .set(OrderSubOrder::getUpdatedAt, now));
+        if (updated == 0) {
+            return false;
+        }
+        syncParentStatus(subOrder.getOrderId(), now);
+        return true;
+    }
+
     /**
      * Keeps the parent order status in step with its per-shop sub-orders:
      * all shipped/completed moves PAID -> SHIPPED, all completed moves the parent -> COMPLETED.

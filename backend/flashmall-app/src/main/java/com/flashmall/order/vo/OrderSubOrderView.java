@@ -16,6 +16,8 @@ public record OrderSubOrderView(
         BigDecimal refundedAmount,
         LocalDateTime paidAt,
         LocalDateTime shippedAt,
+        String logisticsCompany,
+        String logisticsNo,
         LocalDateTime receivedAt,
         LocalDateTime completedAt,
         LocalDateTime cancelledAt,

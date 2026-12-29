@@ -7,12 +7,14 @@ import com.flashmall.shop.entity.Shop;
 import com.flashmall.shop.mapper.ShopMapper;
 import com.flashmall.user.dto.LoginRequest;
 import com.flashmall.user.dto.RegisterRequest;
+import com.flashmall.user.dto.ResetPasswordRequest;
 import com.flashmall.user.entity.User;
 import com.flashmall.user.mapper.UserMapper;
 import com.flashmall.user.security.AuthenticatedUser;
 import com.flashmall.user.security.TokenService;
 import com.flashmall.user.vo.AuthResponse;
 import com.flashmall.user.vo.UserView;
+import java.time.LocalDateTime;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -72,6 +74,22 @@ public class AuthService {
             throw new BusinessException(ErrorCode.CONFLICT, "账号或手机号已被注册，请检查后重试");
         }
         return UserView.from(user, null);
+    }
+
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) {
+        String phone = request.phone().trim();
+        User user = userMapper.selectOne(Wrappers.<User>lambdaQuery().eq(User::getPhone, phone));
+        if (user == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "该手机号尚未注册，请核对手机号或先注册账号");
+        }
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "新密码不能与原密码相同");
+        }
+        smsCodeService.verifyPasswordResetCode(phone, request.smsCode().trim());
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setUpdatedAt(LocalDateTime.now());
+        userMapper.updateById(user);
     }
 
     public AuthResponse login(LoginRequest request) {

@@ -2,11 +2,13 @@ package com.flashmall.order.controller;
 
 import com.flashmall.common.api.ApiResponse;
 import com.flashmall.common.api.PageResult;
+import com.flashmall.order.dto.ShipOrderRequest;
 import com.flashmall.order.service.SellerOrderService;
 import com.flashmall.order.vo.SellerOrderStatsView;
 import com.flashmall.order.vo.SellerOrderView;
 import com.flashmall.shop.service.ShopService;
 import com.flashmall.user.security.AuthenticatedUser;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -14,6 +16,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,8 +54,11 @@ public class SellerOrderController {
 
     @PostMapping("/{id}/ship")
     public ApiResponse<SellerOrderView> ship(@AuthenticationPrincipal AuthenticatedUser currentUser,
-                                             @PathVariable Long id) {
+                                             @PathVariable Long id,
+                                             @Valid @RequestBody(required = false) ShipOrderRequest request) {
         Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
-        return ApiResponse.ok(sellerOrderService.ship(shopId, id));
+        return ApiResponse.ok(sellerOrderService.ship(shopId, id,
+                request == null ? "" : request.logisticsCompany(),
+                request == null ? "" : request.logisticsNo()));
     }
 }

@@ -5,10 +5,10 @@
 ## 快速概览
 
 - **当前完成范围**：M1–M20 全部功能已完成并部署云端（在线演示：<http://47.115.218.199>）。
-- **后端质量**：全量 **58 个**集成测试通过（`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4 分钟；含 `OrderReturnIntegrationTest` 5 个用例覆盖退货完整生命周期/仅退款全量与部分/凭证地址原因/超时与并发，`OrderOutboxIntegrationTest` 重试投递与死信资源补偿；`TradeApiIntegrationTest` 7、`CouponIntegrationTest` 8、`PointsIntegrationTest` 7、`SeckillIntegrationTest` 4 等既有用例保持通过）。
-- **前端质量**：`pnpm build` 通过（入口 `index-408N593r.js`）；Playwright（Edge 通道）**14 个**冒烟用例通过（需本地后端以 `--spring.profiles.active=e2e` 启动；含原 13 条 + **仅退款/凭证上传/店铺退货地址/买家时间线/后台原因配置与 390px 窄屏检查**）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
-- **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围/叠加与逐张快照、优化包 → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 领券中心原地更新修复 → M19 积分系统一期 → **M20 积分系统二期（优惠券与实物奖励兑换、后台积分管理、规则后台可编辑、手动调账、个人中心侧边栏加回「我的积分」）** → 订单页新增积分兑换分区 → 独立店铺主页与商品详情店铺入口 → 商品卡片销量档位 → 积分兑换同款券多张持有与每日/每周限次 → 四项体验与权限优化 → **卖家负责商城订单发货与淘式父子订单（V19）、按店铺选券、管理员订单只读** → 退货退款模块（V20） → **售后与工程优化（V21–V22）：仅退款、凭证上传、退货地址与原因配置、超时任务、看板退款指标、下单 Outbox、测试并行与 `e2e` Profile、权限边界收紧**。
-- **本地运行**：后端 `http://localhost:18080`（Flyway V22，E2E 联调加 `--spring.profiles.active=e2e`）、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
+- **后端质量**：全量 **60 个**集成测试通过（`mvn -B -ntp test`，Surefire `forkCount=4` 并行约 4–5 分钟；含 `TradeApiIntegrationTest` 8 个用例新增正向物流/自动确认收货，`CoreApiIntegrationTest` 8 个用例新增找回密码，`OrderReturnIntegrationTest` 5、`OrderOutboxIntegrationTest` 1 等既有用例保持通过；首次全量因 Docker Desktop 瞬时不可达 12 个测试类报 ContainerFetch，重跑 60/60 全部通过）。
+- **前端质量**：`pnpm build` 通过（入口 `index-fgAig6vK.js`）；Playwright（Edge 通道）**15 个**冒烟用例通过（需本地后端以 `--spring.profiles.active=e2e` 启动；含新增找回密码与 390px 检查、卖家发货物流弹窗与买家订单物流展示）；E2E 通过临时文件跨进程共享管理员登录会话与 `e2e` Profile 限流解耦；CI 工作流 `.github/workflows/ci.yml` 自动跑后端测试与前端构建。
+- **近期重点**：M13 首页改版与个性化推荐 → M14 优惠券与年终好物节 → M15 限时秒杀 → M16 商品多规格 SKU → M17 账号更名与手机号注册/登录、验证码流程 → M18 优惠券适用范围/叠加与逐张快照、优化包 → 12-27 演示券数据、孤儿预留对账、CI、CouponService 拆分与后台筛选 → 领券中心原地更新修复 → M19 积分系统一期 → **M20 积分系统二期（优惠券与实物奖励兑换、后台积分管理、规则后台可编辑、手动调账、个人中心侧边栏加回「我的积分」）** → 订单页新增积分兑换分区 → 独立店铺主页与商品详情店铺入口 → 商品卡片销量档位 → 积分兑换同款券多张持有与每日/每周限次 → 四项体验与权限优化 → **卖家负责商城订单发货与淘式父子订单（V19）、按店铺选券、管理员订单只读** → 退货退款模块（V20） → 售后与工程优化（V21–V22） → **基础能力补齐方案 A（V23）：正向发货物流、发货 7 天自动确认收货、手机号验证码找回密码**。
+- **本地运行**：后端 `http://localhost:18080`（Flyway V23，E2E 联调加 `--spring.profiles.active=e2e`）、前端 `http://localhost:5173`、Docker 基础设施 MySQL `3307` / Redis `6381` / RabbitMQ `5672`。
 
 ## 阶段索引
 
@@ -26,6 +26,19 @@
 | 积分体系 | M19 积分系统一期（积分账户与流水、购物返积分、7 日签到、每日幸运转盘、我的积分页、结算页预计积分）；M20 积分系统二期（优惠券/实物奖励兑换、后台积分管理、规则可编辑、侧边栏入口、订单页兑换分区、同款券多张持有、每日/每周限次） |
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
+
+## 基础能力补齐方案 A（2026-12-29）
+
+- **范围**：用户确认补充方案 A：① 正向发货物流（卖家填写物流公司+物流单号，买家/卖家/管理员订单展示）；② 发货后自动确认收货（默认 7 天，可配置/可关闭）；③ 忘记密码/手机号验证码重置密码。
+- **数据库（Flyway V23）**：`order_sub_orders` 新增 `logistics_company`、`logistics_no`（`VARCHAR(100) NOT NULL DEFAULT ''`），历史已发货订单物流为空仍正常展示与确认收货；找回密码复用 Redis，不需要新表。
+- **后端**：
+  - 物流：`ShipOrderRequest`（`logisticsCompany`、`logisticsNo`，@NotBlank 且 ≤100 字）；`POST /api/seller/orders/{id}/ship` 请求体可选（省略兼容旧调用，提供时校验并 trim 保存）；`OrderSubOrder`/`SellerOrderView`/`OrderSubOrderView` 增加物流字段并由 `OrderQueryService`、`SellerOrderService` 返回；发货通知 `notifySubOrderShipped` 内容携带「物流：公司 单号」。
+  - 自动确认：`OrderAutoConfirmProperties`（`flashmall.order.auto-confirm-enabled/auto-confirm-timeout/auto-confirm-fixed-delay-ms/auto-confirm-initial-delay-ms`，默认启用/7 天/10 分钟/60 秒），`OrderAutoConfirmScheduler` 定时调用 `OrderAutoConfirmService.autoConfirmOverdueSubOrders(cutoff)`：`OrderSubOrderMapper.selectShippedBefore` 每批 100 条，逐单走 `OrderService.autoConfirmSubOrder` 事务条件更新 `SHIPPED → COMPLETED`（写 `receivedAt/completedAt`）并 `syncParentStatus`，父订单完成时通知 `ORDER_COMPLETED`；E2E Profile 关闭该任务。
+  - 找回密码：`SmsCodeService` 增加独立键 `flashmall:auth:sms:reset:code:{phone}` 与独立冷却键，`sendPasswordResetCode` 校验手机号已注册（404「该手机号尚未注册，请核对手机号或先注册账号」），`verifyPasswordResetCode` 校验后立即删除；`AuthService.resetPassword` 校验新密码不能与原密码相同（先于验证码消耗）后更新密码哈希与 `updated_at`；`POST /api/auth/password-reset/sms-code` 与 `/api/auth/password-reset` 加入 `SecurityConfig` permitAll 与 `RateLimitFilter` 认证限流桶。
+- **前端**：`LoginView` 增加「忘记密码？」入口；新增 `/forgot-password` `ForgotPasswordView`（手机号、验证码+60 秒倒计时+演示码提示、新密码、确认新密码，成功后跳转登录并预填手机号）；`SellerOrdersView` 发货改为弹窗必填物流公司/物流单号并在表格展示物流；`OrderDetailView`/`OrderListView`/`AdminOrdersView` 展示物流信息；`api/seller.ts`/`api/auth.ts` 与类型同步。
+- **本地验证**：定向 `CoreApiIntegrationTest,TradeApiIntegrationTest` 16 个测试通过（1:53）；全量 `mvn -B -ntp test` **60 个测试全部通过**（`Tests run: 60, Failures: 0, Errors: 0`，`BUILD SUCCESS`，4:47）；`pnpm build` 通过（入口 `index-fgAig6vK.js`）；本地后端 `--spring.profiles.active=e2e` 启动日志确认 V23 `23 - order shipping logistics` 迁移成功；`pnpm test:e2e` **15 个用例全部通过**（1.0m），新增 `account-recovery.spec.ts`（登录页忘记密码→获取验证码→重置→新密码登录、旧密码 401、390px 无溢出），并更新 `seller-orders.spec.ts`（发货弹窗填写物流与 API/页面断言）与 `returns.spec.ts`（发货带物流、买家订单详情展示物流）。
+- **云端部署**：2026-12-29 13:03:10 部署（旧 jar 备份 `/opt/flashmall/flashmall-app.jar.bak-20261229130310`）；Flyway V23 于 13:03:16 成功应用（`23 - order shipping logistics`，当前 v23）；systemd `active`、健康 `UP`、前端入口 `index-fgAig6vK.js`。
+- **云端冒烟**：新买家 `v23_smoke_my88qm7c` 验证找回密码：未注册手机号取码 404、已注册取码返回 `111111`、错误验证码 400、与原密码相同 400、重置成功、旧密码登录 401、新密码登录成功、验证码复用 400；`seller2`（店铺 6）用商品 45（¥129）下单支付（订单 17/子单 41），发货缺物流单号/物流公司分别 400「请填写物流单号」「请填写物流公司」，填写「顺丰速运 SFV23my88ql3y」发货成功；卖家列表、买家订单详情、管理员订单详情均返回物流字段，买家 `ORDER_SHIPPED` 通知内容含物流且链接 `/orders/17`；省略 body 重复发货幂等且保留原物流；目录 53 在售商品/6 活动券/8 店铺不变，入口脚本及 `/forgot-password`、`/login`、`/seller/orders`、`/orders` SPA 路由 200。自动确认收货云端验证：将子单 41 的 `shipped_at` 调至 8 天前后，应用启动 60 秒首轮任务于 13:04:20 日志输出 `Auto confirmed 1 overdue shipped sub-order(s)`，订单 17 与子单 41 均为 `COMPLETED`（`receivedAt/completedAt=2026-12-29T13:04:20.381`），买家收到 `ORDER_COMPLETED` 通知且原物流单号保留。
 
 ## 售后与工程优化包（2026-12-29）
 

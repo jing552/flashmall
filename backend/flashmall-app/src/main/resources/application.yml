@@ -114,6 +114,10 @@ flashmall:
     outbox-max-attempts: ${ORDER_OUTBOX_MAX_ATTEMPTS:10}
     outbox-base-backoff-seconds: ${ORDER_OUTBOX_BASE_BACKOFF_SECONDS:5}
     outbox-timeout-seconds: ${ORDER_OUTBOX_TIMEOUT_SECONDS:300}
+    auto-confirm-enabled: ${ORDER_AUTO_CONFIRM_ENABLED:true}
+    auto-confirm-timeout: ${ORDER_AUTO_CONFIRM_TIMEOUT:7d}
+    auto-confirm-fixed-delay-ms: ${ORDER_AUTO_CONFIRM_FIXED_DELAY_MS:600000}
+    auto-confirm-initial-delay-ms: ${ORDER_AUTO_CONFIRM_INITIAL_DELAY_MS:60000}
   reconcile:
     enabled: ${RECONCILE_ENABLED:true}
     stale-after: ${RECONCILE_STALE_AFTER:30m}

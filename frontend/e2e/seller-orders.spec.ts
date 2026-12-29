@@ -87,22 +87,36 @@ test('卖家后台店铺订单支持查看买家收货信息并独立发货', as
   await page.getByRole('button', { name: '查询' }).click()
   await expect(page.locator('.el-table__body tbody tr', { hasText: orderNo })).toHaveCount(1)
 
-  await page.locator('.el-table__body tbody tr', { hasText: orderNo }).getByRole('button', { name: '发货' }).click()
-  await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+  await page.locator('.el-table__body tbody tr', { hasText: orderNo }).getByRole('button', { name: '发货', exact: true }).click()
+  const shipDialog = page.locator('.el-dialog').filter({ hasText: '订单发货' })
+  await expect(shipDialog).toBeVisible()
+  await shipDialog.getByPlaceholder('请输入物流公司，如：顺丰速运').fill('顺丰速运')
+  await shipDialog.getByPlaceholder('请输入物流单号').fill(`SF${suffix}`)
+  await shipDialog.getByRole('button', { name: '确认发货' }).click()
   await expect(page.locator('.el-message').filter({ hasText: '发货成功' })).toBeVisible()
   await expect(page.locator('.el-table__body tbody tr', { hasText: orderNo })).toContainText('已发货', {
     timeout: 10_000,
   })
+  await expect(page.locator('.el-table__body tbody tr', { hasText: orderNo })).toContainText(
+    `顺丰速运 SF${suffix}`,
+  )
   await expect(statCards.filter({ hasText: '待发货订单' })).toContainText('0')
   await expect(statCards.filter({ hasText: '累计销售额' })).toContainText('¥132.00')
 
   const buyerOrder = await api<{
     status: string
-    subOrders: Array<{ status: string; shippedAt?: string }>
+    subOrders: Array<{
+      status: string
+      shippedAt?: string
+      logisticsCompany?: string
+      logisticsNo?: string
+    }>
   }>('GET', `/api/orders/${orderId}`, buyer.login.accessToken)
   expect(buyerOrder.status).toBe('SHIPPED')
   expect(buyerOrder.subOrders[0].status).toBe('SHIPPED')
   expect(buyerOrder.subOrders[0].shippedAt).toBeTruthy()
+  expect(buyerOrder.subOrders[0].logisticsCompany).toBe('顺丰速运')
+  expect(buyerOrder.subOrders[0].logisticsNo).toBe(`SF${suffix}`)
 })
 
 test('管理员订单管理为只读视图且不提供商城订单发货按钮', async ({ page }) => {

@@ -588,6 +588,14 @@
 - **卖家订单只读面板**：新增 `/api/seller/orders` 与 `/api/seller/orders/stats`（仅 `SELLER`，按当前卖家店铺隔离）：订单按“包含本店商品”筛选，只返回本店商品项、本店金额/数量与订单节点时间，不返回买家收货人/电话/地址（隐私隔离，发货仍由平台管理员操作）；统计返回各状态订单数、累计销售额（已支付/已发货/已完成本店商品金额）与今日销售额（`Asia/Shanghai` 支付日期）。前端新增 `/seller/orders` 与菜单「店铺订单」。
 - **验证与部署**：定向测试 `PointsIntegrationTest` 7、`SellerApplicationIntegrationTest` 3、`CouponIntegrationTest` 8、`TradeApiIntegrationTest` 6 通过；后端全量 **51 个测试通过**；`pnpm build` 通过（入口 `index-HLcCl6JL.js`）；`pnpm test:e2e` **10 个用例通过**（新增积分确认收货、卖家订单面板 E2E）。2026-12-28 21:04 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261228210355`），无新迁移（Flyway v18）、健康 `UP`、入口 `index-HLcCl6JL.js`；云端冒烟：先积分兑换券后领券中心仍可领取并持有 2 张同款券；实物兑换发货后买家确认收货 `RECEIVED`、重复 409、后台筛选命中；店铺列表 8 个按在售数倒序、关键词搜索与店内筛选/计数一致；卖家订单面板按店铺隔离且无买家隐私字段、买家/管理员 403；53 商品/6 活动券不变，静态资源与 SPA 路由 200（详见 `docs/progress.md`）。
 
+## 2026-12-29：基础能力补齐方案 A（V23：正向物流、自动确认收货、找回密码）
+
+- **背景**：用户询问基础电商模块还有哪些缺口后选择方案 A：补齐交易履约与账号基础闭环。决定 ① 卖家发货填写物流信息并在买家/卖家/管理员订单展示；② 发货后超时自动确认收货；③ 手机号验证码找回密码。
+- **正向物流**：Flyway V23 为 `order_sub_orders` 增加 `logistics_company/logistics_no` 默认空字符串（兼容历史订单）。`POST /api/seller/orders/{id}/ship` 支持 `{ logisticsCompany, logisticsNo }`：**请求体保持可选**，提供时通过 `@Valid` 要求两项必填 ≤100 字并 trim 保存，省略时维持旧调用兼容（物流为空），前端发货弹窗始终要求填写；发货通知带物流信息；买家订单列表/详情、卖家订单列表、管理员订单详情均返回/展示物流字段。
+- **自动确认收货**：新增 `OrderAutoConfirmProperties` + `OrderAutoConfirmScheduler` + `OrderAutoConfirmService`，默认启动 60 秒后每 10 分钟扫描 `SHIPPED` 且 `shipped_at <= now - 7d` 的子单，每批 100 条逐单调用 `OrderService.autoConfirmSubOrder` 事务（条件更新 `SHIPPED → COMPLETED`、写 `receivedAt/completedAt`、同步父订单并在全部完成后通知 `ORDER_COMPLETED`），避免单笔失败拖累整批；`ORDER_AUTO_CONFIRM_*` 可配置/关闭，E2E Profile 关闭以免干扰测试；历史订单超过 7 天未确认也会在首轮任务处理（云端冒烟已验证）。
+- **找回密码**：登录页新增「忘记密码？」→ `/forgot-password`；后端新增 `POST /api/auth/password-reset/sms-code` 与 `POST /api/auth/password-reset`，采用独立 Redis 验证码/冷却键避免与注册验证码串用，未注册手机号取码返回 404；重置时校验新密码 6–64 位且不能与原密码相同，验证码一次性消耗；两个接口与登录/注册共用按 IP 认证限流桶；不新增数据库表，沿用演示固定验证码 `111111`。
+- **验证与部署**：后端全量 60 个测试通过（4:47；首次因 Docker Desktop 瞬时不可达失败后重跑全部通过）；`pnpm build` 通过（入口 `index-fgAig6vK.js`）；Playwright 15 个用例通过（1.0m，含新找回密码与 390px 检查）；2026-12-29 13:03:10 部署云端（旧 jar 备份 `flashmall-app.jar.bak-20261229130310`），Flyway V23 于 13:03:16 成功应用（v23），健康 `UP`，前端入口 `index-fgAig6vK.js`；云端冒烟通过找回密码全流程与物流展示，并将冒烟订单子单发货时间调至 8 天前后首轮定时任务于 13:04:20 自动确认订单 17 完成（日志 `Auto confirmed 1 overdue shipped sub-order(s)`、通知 `ORDER_COMPLETED`、物流保留），目录 53 商品/6 活动券/8 店铺与关键路由 200 不变。
+
 ## 2026-12-29：售后与工程优化包（V21–V22）
 
 - **背景**：用户要求按顺序执行四类优化：① 退货模块补齐（未发货仅退款、卖家/管理员订单退款展示与净销售统计、退货地址与原因配置、管理员店铺筛选）；② 售后体验（超时自动关闭/自动确认、详情时间线、凭证图片上传、390px 窄屏检查）；③ 工程质量（后端测试提速、E2E 限流解耦、退货业务指标与看板、下单 MQ Outbox）；④ 权限边界（买家售后/上传接口仅 `USER/SELLER`、买家售后通知跳转退货记录）。

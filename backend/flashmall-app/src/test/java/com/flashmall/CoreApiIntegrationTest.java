@@ -183,6 +183,49 @@ class CoreApiIntegrationTest extends ApiTestSupport {
     }
 
     @Test
+    void passwordResetWithSmsCodeWorks() throws Exception {
+        String username = uniqueUsername();
+        String phone = uniquePhone();
+        sendRegisterSmsCode(phone);
+        expectOk(post("/api/auth/register"), null, Map.of("username", username, "phone", phone,
+                "smsCode", "111111", "password", "pass1234"), 200);
+
+        String unregisteredPhone = uniquePhone();
+        expectError(post("/api/auth/password-reset/sms-code"), null, 404, 40400,
+                "该手机号尚未注册，请核对手机号或先注册账号", Map.of("phone", unregisteredPhone));
+        expectError(post("/api/auth/password-reset/sms-code"), null, 400, 40000,
+                "请输入正确的 11 位手机号", Map.of("phone", "12345"));
+
+        JsonNode code = expectOk(post("/api/auth/password-reset/sms-code"), null,
+                Map.of("phone", phone), 200).get("data");
+        assertThat(code.get("demoCode").asText()).isEqualTo("111111");
+        JsonNode resend = perform(post("/api/auth/password-reset/sms-code"), null,
+                Map.of("phone", phone), 429);
+        assertThat(resend.get("code").asInt()).isEqualTo(42900);
+
+        expectError(post("/api/auth/password-reset"), null, 400, 40000,
+                "新密码长度需为 6-64 个字符",
+                Map.of("phone", phone, "smsCode", "111111", "newPassword", "123"));
+        expectError(post("/api/auth/password-reset"), null, 400, 40000,
+                "验证码不正确，请重新输入",
+                Map.of("phone", phone, "smsCode", "000000", "newPassword", "newpass123"));
+        expectError(post("/api/auth/password-reset"), null, 400, 40000,
+                "新密码不能与原密码相同",
+                Map.of("phone", phone, "smsCode", "111111", "newPassword", "pass1234"));
+        expectOk(post("/api/auth/password-reset"), null,
+                Map.of("phone", phone, "smsCode", "111111", "newPassword", "newpass123"), 200);
+
+        expectError(post("/api/auth/login"), null, 401, 40100,
+                "账号或密码错误，请检查后重试",
+                Map.of("username", username, "password", "pass1234"));
+        JsonNode loggedIn = login(username, "newpass123");
+        assertThat(loggedIn.get("user").get("phone").asText()).isEqualTo(phone);
+        expectError(post("/api/auth/password-reset"), null, 400, 40000,
+                "验证码已失效，请重新获取",
+                Map.of("phone", phone, "smsCode", "111111", "newPassword", "another123"));
+    }
+
+    @Test
     void hotSearchMergesRedisRankingWithFallback() throws Exception {
         redisTemplate.delete(HotSearchService.HOT_SEARCH_KEY);
         JsonNode initial = okData(get("/api/search/hot?limit=8"), null, null);

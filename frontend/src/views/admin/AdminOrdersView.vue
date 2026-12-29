@@ -331,6 +331,9 @@ function retryDetail() {
                 已退款 {{ formatMoney(sub.refundedAmount) }}
               </span>
               <span v-if="sub.shippedAt">发货 {{ formatDateTime(sub.shippedAt) }}</span>
+              <span v-if="sub.logisticsCompany || sub.logisticsNo">
+                物流 {{ sub.logisticsCompany }} {{ sub.logisticsNo }}
+              </span>
               <span v-if="sub.completedAt">完成 {{ formatDateTime(sub.completedAt) }}</span>
             </div>
             <div v-for="item in sub.items" :key="item.id" class="drawer-suborder-item">

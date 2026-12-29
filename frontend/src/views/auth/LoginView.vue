@@ -111,6 +111,9 @@ async function submit() {
             @keyup.enter="submit"
           />
         </el-form-item>
+        <div class="login-helper">
+          <router-link :to="{ name: 'forgot-password' }" class="login-link">忘记密码？</router-link>
+        </div>
         <el-button
           type="primary"
           size="large"
@@ -179,6 +182,13 @@ async function submit() {
 .login-head p {
   margin: 0;
   color: #9a8f88;
+  font-size: 13px;
+}
+
+.login-helper {
+  display: flex;
+  justify-content: flex-end;
+  margin: -8px 0 14px;
   font-size: 13px;
 }
 

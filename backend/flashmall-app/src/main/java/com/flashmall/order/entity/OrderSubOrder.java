@@ -22,6 +22,8 @@ public class OrderSubOrder {
     private BigDecimal refundedAmount;
     private LocalDateTime paidAt;
     private LocalDateTime shippedAt;
+    private String logisticsCompany;
+    private String logisticsNo;
     private LocalDateTime receivedAt;
     private LocalDateTime completedAt;
     private LocalDateTime cancelledAt;
@@ -52,6 +54,10 @@ public class OrderSubOrder {
     public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
     public LocalDateTime getShippedAt() { return shippedAt; }
     public void setShippedAt(LocalDateTime shippedAt) { this.shippedAt = shippedAt; }
+    public String getLogisticsCompany() { return logisticsCompany; }
+    public void setLogisticsCompany(String logisticsCompany) { this.logisticsCompany = logisticsCompany; }
+    public String getLogisticsNo() { return logisticsNo; }
+    public void setLogisticsNo(String logisticsNo) { this.logisticsNo = logisticsNo; }
     public LocalDateTime getReceivedAt() { return receivedAt; }
     public void setReceivedAt(LocalDateTime receivedAt) { this.receivedAt = receivedAt; }
     public LocalDateTime getCompletedAt() { return completedAt; }

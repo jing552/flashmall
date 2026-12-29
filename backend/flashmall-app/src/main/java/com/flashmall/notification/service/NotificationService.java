@@ -58,9 +58,21 @@ public class NotificationService {
 
     public void notifySubOrderShipped(Long userId, Long orderId, String orderNo, String shopName,
                                       String subOrderNo, Long subOrderId) {
+        notifySubOrderShipped(userId, orderId, orderNo, shopName, subOrderNo, subOrderId, "", "");
+    }
+
+    public void notifySubOrderShipped(Long userId, Long orderId, String orderNo, String shopName,
+                                      String subOrderNo, Long subOrderId,
+                                      String logisticsCompany, String logisticsNo) {
+        String logistics = "";
+        if (logisticsCompany != null && !logisticsCompany.isBlank()
+                || logisticsNo != null && !logisticsNo.isBlank()) {
+            logistics = "，物流：" + (logisticsCompany == null ? "" : logisticsCompany.trim()) + " "
+                    + (logisticsNo == null ? "" : logisticsNo.trim());
+        }
         create(userId, TYPE_ORDER_SHIPPED, "包裹已发货",
                 "订单 " + orderNo + " 中「" + shopName + "」的商品已发货（发货单 " + subOrderNo
-                        + "），收到商品后请及时确认收货。",
+                        + "）" + logistics + "，收到商品后请及时确认收货。",
                 "/orders/" + orderId, subOrderId);
     }
 

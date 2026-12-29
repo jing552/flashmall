@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.flashmall.order.entity.OrderSubOrder;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -18,6 +20,12 @@ public interface OrderSubOrderMapper extends BaseMapper<OrderSubOrder> {
     @Update("UPDATE order_sub_orders SET refunded_amount = refunded_amount + #{amount}, "
             + "updated_at = CURRENT_TIMESTAMP(3) WHERE id = #{id}")
     int addRefundedAmount(@Param("id") Long id, @Param("amount") BigDecimal amount);
+
+    @Select("SELECT * FROM order_sub_orders WHERE status = 'SHIPPED' "
+            + "AND shipped_at IS NOT NULL AND shipped_at <= #{cutoff} "
+            + "ORDER BY shipped_at ASC, id ASC LIMIT #{limit}")
+    List<OrderSubOrder> selectShippedBefore(@Param("cutoff") LocalDateTime cutoff,
+                                            @Param("limit") int limit);
 
     @Select("""
             <script>

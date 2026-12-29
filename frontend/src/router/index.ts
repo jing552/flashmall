@@ -164,6 +164,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '注册账号' },
   },
   {
+    path: '/forgot-password',
+    name: 'forgot-password',
+    component: () => import('../views/auth/ForgotPasswordView.vue'),
+    meta: { title: '找回密码' },
+  },
+  {
     path: '/seller',
     component: () => import('../layouts/AdminLayout.vue'),
     meta: { requiresAuth: true, requiresSeller: true },

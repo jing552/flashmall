@@ -213,6 +213,8 @@ public class OrderQueryService {
                                             ? java.math.BigDecimal.ZERO : subOrder.getRefundedAmount(),
                                     subOrder.getPaidAt(),
                                     subOrder.getShippedAt(),
+                                    subOrder.getLogisticsCompany() == null ? "" : subOrder.getLogisticsCompany(),
+                                    subOrder.getLogisticsNo() == null ? "" : subOrder.getLogisticsNo(),
                                     subOrder.getReceivedAt(),
                                     subOrder.getCompletedAt(),
                                     subOrder.getCancelledAt(),

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { onMounted, reactive, ref } from 'vue'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { ApiError, getErrorMessage } from '../../api/http'
 import { sellerListOrdersApi, sellerOrderStatsApi, sellerShipOrderApi } from '../../api/seller'
-import { confirmDialog } from '../../utils/dialog'
 import { formatDateTime, formatMoney, ORDER_STATUS_OPTIONS, orderStatusClass, orderStatusLabel } from '../../utils/format'
 import type { SellerOrderStatsView, SellerOrderView } from '../../types'
 
@@ -23,6 +22,23 @@ const stats = ref<SellerOrderStatsView | null>(null)
 const statsLoading = ref(false)
 const statsError = ref('')
 const shippingId = ref<number | null>(null)
+const shipDialogVisible = ref(false)
+const shipTarget = ref<SellerOrderView | null>(null)
+const shipFormRef = ref<FormInstance>()
+const shipForm = reactive({
+  logisticsCompany: '',
+  logisticsNo: '',
+})
+const shipRules: FormRules = {
+  logisticsCompany: [
+    { required: true, message: '请填写物流公司', trigger: 'blur' },
+    { max: 100, message: '物流公司不能超过 100 个字符', trigger: 'blur' },
+  ],
+  logisticsNo: [
+    { required: true, message: '请填写物流单号', trigger: 'blur' },
+    { max: 100, message: '物流单号不能超过 100 个字符', trigger: 'blur' },
+  ],
+}
 let requestSeq = 0
 let statsSeq = 0
 
@@ -99,18 +115,27 @@ function changePage(nextPage: number) {
   void loadOrders()
 }
 
-async function handleShip(row: SellerOrderView) {
+function handleShip(row: SellerOrderView) {
   if (shippingId.value !== null) return
-  const ok = await confirmDialog(
-    `确认发货单 ${row.subOrderNo} 已发出吗？发货后买家可确认收货。`,
-    '订单发货',
-    'info',
-  )
-  if (!ok) return
-  shippingId.value = row.id
+  shipTarget.value = row
+  shipForm.logisticsCompany = ''
+  shipForm.logisticsNo = ''
+  shipDialogVisible.value = true
+}
+
+async function submitShip() {
+  if (!shipTarget.value || shippingId.value !== null) return
+  const valid = await shipFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  const target = shipTarget.value
+  shippingId.value = target.id
   try {
-    await sellerShipOrderApi(row.id)
+    await sellerShipOrderApi(target.id, {
+      logisticsCompany: shipForm.logisticsCompany.trim(),
+      logisticsNo: shipForm.logisticsNo.trim(),
+    })
     ElMessage.success('发货成功')
+    shipDialogVisible.value = false
     await Promise.all([loadOrders(), loadStats()])
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '发货失败，请稍后重试'))
@@ -266,11 +291,14 @@ onMounted(() => {
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="节点时间" width="165">
+            <el-table-column label="节点时间 / 物流" width="185">
               <template #default="{ row }">
                 <div class="order-time-cell">
                   <span v-if="row.paidAt">支付 {{ shortTime(row.paidAt) }}</span>
                   <span v-if="row.shippedAt">发货 {{ shortTime(row.shippedAt) }}</span>
+                  <span v-if="row.logisticsCompany || row.logisticsNo" class="logistics-text">
+                    {{ row.logisticsCompany }} {{ row.logisticsNo }}
+                  </span>
                   <span v-if="row.completedAt">完成 {{ shortTime(row.completedAt) }}</span>
                   <span v-if="!row.paidAt && !row.shippedAt && !row.completedAt" class="muted">—</span>
                 </div>
@@ -308,6 +336,40 @@ onMounted(() => {
         </div>
       </template>
     </div>
+
+    <el-dialog v-model="shipDialogVisible" title="订单发货" width="440px">
+      <p v-if="shipTarget" class="ship-dialog-tip">
+        发货单 <strong>{{ shipTarget.subOrderNo }}</strong>（订单 {{ shipTarget.orderNo }}），请填写物流信息，发货后买家可在订单详情查看。
+      </p>
+      <el-form ref="shipFormRef" :model="shipForm" :rules="shipRules" label-position="top" @submit.prevent>
+        <el-form-item label="物流公司" prop="logisticsCompany">
+          <el-input
+            v-model="shipForm.logisticsCompany"
+            placeholder="请输入物流公司，如：顺丰速运"
+            maxlength="100"
+          />
+        </el-form-item>
+        <el-form-item label="物流单号" prop="logisticsNo">
+          <el-input
+            v-model="shipForm.logisticsNo"
+            placeholder="请输入物流单号"
+            maxlength="100"
+            @keyup.enter="submitShip"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button round :disabled="shippingId !== null" @click="shipDialogVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          round
+          :loading="shippingId !== null"
+          @click="submitShip"
+        >
+          确认发货
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -464,6 +526,23 @@ onMounted(() => {
   color: #9a8f88;
   font-size: 11.5px;
   line-height: 1.5;
+}
+
+.logistics-text {
+  color: #3a302b;
+  word-break: break-all;
+}
+
+.ship-dialog-tip {
+  margin: 0 0 14px;
+  color: #7c716a;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ship-dialog-tip strong {
+  color: #3a302b;
+  word-break: break-all;
 }
 
 @media (max-width: 1100px) {

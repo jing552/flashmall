@@ -22,6 +22,8 @@ public record SellerOrderView(
         LocalDateTime createdAt,
         LocalDateTime paidAt,
         LocalDateTime shippedAt,
+        String logisticsCompany,
+        String logisticsNo,
         LocalDateTime completedAt,
         LocalDateTime cancelledAt,
         List<SellerOrderItemView> items) {

@@ -90,6 +90,7 @@ export async function getAdminLogin(): Promise<AuthResult> {
 
 export interface RegisteredBuyer {
   username: string
+  phone: string
   password: string
   login: AuthResult
 }
@@ -108,7 +109,7 @@ export async function registerBuyer(nickname = 'E2E积分买家'): Promise<Regis
     nickname,
   })
   const loginResult = await login(username, password)
-  return { username, password, login: loginResult }
+  return { username, phone, password, login: loginResult }
 }
 
 export function iso(hoursFromNow: number): string {

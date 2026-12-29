@@ -681,6 +681,12 @@ async function handleReviewed() {
                   </div>
                 </div>
               </div>
+              <div v-if="sub.shippedAt || sub.logisticsCompany || sub.logisticsNo" class="order-suborder-meta">
+                <span v-if="sub.shippedAt">发货时间：{{ formatDateTime(sub.shippedAt) }}</span>
+                <span v-if="sub.logisticsCompany || sub.logisticsNo" class="order-sub-logistics">
+                  物流信息：{{ sub.logisticsCompany }} {{ sub.logisticsNo }}
+                </span>
+              </div>
               <div class="order-suborder-foot">
                 <span>
                   本店共 {{ sub.items.reduce((sum, item) => sum + item.quantity, 0) }} 件，小计
@@ -1311,6 +1317,22 @@ async function handleReviewed() {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
+}
+
+.order-suborder-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0 20px 6px;
+  color: #9a8f88;
+  font-size: 12px;
+}
+
+.order-sub-logistics {
+  color: #3a302b;
+  font-weight: 600;
+  word-break: break-all;
 }
 
 .order-suborder-foot {

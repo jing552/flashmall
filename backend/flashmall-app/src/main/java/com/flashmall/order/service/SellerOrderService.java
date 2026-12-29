@@ -114,7 +114,7 @@ public class SellerOrderService {
     }
 
     @Transactional
-    public SellerOrderView ship(Long shopId, Long subOrderId) {
+    public SellerOrderView ship(Long shopId, Long subOrderId, String logisticsCompany, String logisticsNo) {
         OrderSubOrder subOrder = orderSubOrderMapper.selectById(subOrderId);
         if (subOrder == null || !shopId.equals(subOrder.getShopId())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "发货单不存在");
@@ -130,6 +130,8 @@ public class SellerOrderService {
         if (!OrderStatus.PAID.name().equals(subOrder.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "仅已支付订单可发货");
         }
+        String company = logisticsCompany == null ? "" : logisticsCompany.trim();
+        String no = logisticsNo == null ? "" : logisticsNo.trim();
         LocalDateTime now = LocalDateTime.now();
         int updated = orderSubOrderMapper.update(null, Wrappers.<OrderSubOrder>lambdaUpdate()
                 .eq(OrderSubOrder::getId, subOrderId)
@@ -137,6 +139,8 @@ public class SellerOrderService {
                 .eq(OrderSubOrder::getStatus, OrderStatus.PAID.name())
                 .set(OrderSubOrder::getStatus, OrderStatus.SHIPPED.name())
                 .set(OrderSubOrder::getShippedAt, now)
+                .set(OrderSubOrder::getLogisticsCompany, company)
+                .set(OrderSubOrder::getLogisticsNo, no)
                 .set(OrderSubOrder::getUpdatedAt, now));
         if (updated == 0) {
             OrderSubOrder current = orderSubOrderMapper.selectById(subOrderId);
@@ -149,7 +153,7 @@ public class SellerOrderService {
         orderService.syncParentStatus(subOrder.getOrderId(), now);
         if (order != null) {
             notificationService.notifySubOrderShipped(order.getUserId(), order.getId(), order.getOrderNo(),
-                    subOrder.getShopName(), subOrder.getSubOrderNo(), subOrder.getId());
+                    subOrder.getShopName(), subOrder.getSubOrderNo(), subOrder.getId(), company, no);
         }
         return toView(orderSubOrderMapper.selectById(subOrderId));
     }
@@ -228,6 +232,8 @@ public class SellerOrderService {
                 subOrder.getCreatedAt(),
                 subOrder.getPaidAt(),
                 subOrder.getShippedAt(),
+                subOrder.getLogisticsCompany() == null ? "" : subOrder.getLogisticsCompany(),
+                subOrder.getLogisticsNo() == null ? "" : subOrder.getLogisticsNo(),
                 subOrder.getCompletedAt(),
                 subOrder.getCancelledAt(),
                 itemViews);

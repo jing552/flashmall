@@ -7,9 +7,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.flashmall.order.entity.OrderItem;
+import com.flashmall.order.entity.OrderSubOrder;
 import com.flashmall.order.mapper.OrderItemMapper;
+import com.flashmall.order.mapper.OrderSubOrderMapper;
+import com.flashmall.order.service.OrderAutoConfirmService;
 import com.flashmall.product.entity.Inventory;
 import com.flashmall.product.mapper.InventoryMapper;
 import com.flashmall.support.ApiTestSupport;
@@ -77,6 +81,72 @@ class TradeApiIntegrationTest extends ApiTestSupport {
 
     @Autowired
     private InventoryMapper inventoryMapper;
+
+    @Autowired
+    private OrderSubOrderMapper orderSubOrderMapper;
+
+    @Autowired
+    private OrderAutoConfirmService orderAutoConfirmService;
+
+    @Test
+    void shipmentLogisticsAndAutoConfirmWork() throws Exception {
+        String adminToken = adminToken();
+        String sellerToken = loginToken("seller", "seller123");
+        long categoryId = createCategory(adminToken, "物流");
+        long productId = createSellerPublishedProduct(sellerToken, categoryId, "物流测试商品", "80.00", 10);
+        String username = registerUser();
+        String userToken = login(username, "pass1234").get("accessToken").asText();
+        JsonNode order = createOrderAndAwait(userToken,
+                orderBody(List.of(cartItem(productId, 1))));
+        long orderId = order.get("id").asLong();
+        String orderNo = order.get("orderNo").asText();
+        long subOrderId = order.get("subOrders").get(0).get("id").asLong();
+        okData(post("/api/orders/" + orderId + "/pay"), userToken, null);
+
+        expectError(post("/api/seller/orders/" + subOrderId + "/ship"), sellerToken,
+                400, 40000, "请填写物流单号", Map.of("logisticsCompany", "顺丰速运"));
+        expectError(post("/api/seller/orders/" + subOrderId + "/ship"), sellerToken,
+                400, 40000, "请填写物流公司", Map.of("logisticsNo", "SF1000000001"));
+
+        JsonNode shipped = okData(post("/api/seller/orders/" + subOrderId + "/ship"), sellerToken,
+                Map.of("logisticsCompany", " 顺丰速运 ", "logisticsNo", " SF1000000001 "));
+        assertThat(shipped.get("status").asText()).isEqualTo("SHIPPED");
+        assertThat(shipped.get("logisticsCompany").asText()).isEqualTo("顺丰速运");
+        assertThat(shipped.get("logisticsNo").asText()).isEqualTo("SF1000000001");
+
+        JsonNode buyerDetail = okData(get("/api/orders/" + orderId), userToken, null);
+        assertThat(buyerDetail.get("status").asText()).isEqualTo("SHIPPED");
+        JsonNode buyerSubOrder = buyerDetail.get("subOrders").get(0);
+        assertThat(buyerSubOrder.get("logisticsCompany").asText()).isEqualTo("顺丰速运");
+        assertThat(buyerSubOrder.get("logisticsNo").asText()).isEqualTo("SF1000000001");
+        assertThat(okData(get("/api/notifications?page=1&size=20"), userToken, null)
+                .get("records").findValuesAsText("content"))
+                .anyMatch(content -> content.contains("顺丰速运") && content.contains("SF1000000001"));
+        JsonNode sellerPage = okData(get("/api/seller/orders?page=1&size=10&keyword=" + orderNo),
+                sellerToken, null);
+        assertThat(sellerPage.get("records").get(0).get("logisticsNo").asText()).isEqualTo("SF1000000001");
+        JsonNode adminDetail = okData(get("/api/admin/orders/" + orderId), adminToken, null);
+        assertThat(adminDetail.get("subOrders").get(0).get("logisticsCompany").asText()).isEqualTo("顺丰速运");
+
+        orderAutoConfirmService.autoConfirmOverdueSubOrders(LocalDateTime.now().minusDays(7));
+        assertThat(okData(get("/api/orders/" + orderId), userToken, null).get("status").asText())
+                .isEqualTo("SHIPPED");
+        orderSubOrderMapper.update(null, Wrappers.<OrderSubOrder>lambdaUpdate()
+                .eq(OrderSubOrder::getId, subOrderId)
+                .set(OrderSubOrder::getShippedAt, LocalDateTime.now().minusDays(8)));
+        int confirmed = orderAutoConfirmService.autoConfirmOverdueSubOrders(LocalDateTime.now().minusDays(7));
+        assertThat(confirmed).isGreaterThanOrEqualTo(1);
+
+        JsonNode completed = okData(get("/api/orders/" + orderId), userToken, null);
+        assertThat(completed.get("status").asText()).isEqualTo("COMPLETED");
+        JsonNode completedSub = completed.get("subOrders").get(0);
+        assertThat(completedSub.get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(completedSub.get("receivedAt").isNull()).isFalse();
+        assertThat(completedSub.get("completedAt").isNull()).isFalse();
+        assertThat(okData(get("/api/orders/active-count"), userToken, null).get("count").asLong()).isZero();
+        assertThat(okData(get("/api/notifications?page=1&size=20"), userToken, null)
+                .get("records").findValuesAsText("type")).contains("ORDER_COMPLETED");
+    }
 
     @Test
     void tradeLifecycleAndReviewFlowWorks() throws Exception {

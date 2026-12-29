@@ -65,6 +65,10 @@
 | `ORDER_OUTBOX_MAX_ATTEMPTS` | `10` | 单条下单消息最大投递尝试次数，超过后置为 `DEAD` 并释放预扣库存/券/秒杀名额、标记受理失败 |
 | `ORDER_OUTBOX_BASE_BACKOFF_SECONDS` | `5` | 失败重试退避基数（指数退避，单次最多 300 秒） |
 | `ORDER_OUTBOX_TIMEOUT_SECONDS` | `300` | `SENDING` 状态超时恢复阈值（进程崩溃/卡住后回到 `PENDING` 重新投递） |
+| `ORDER_AUTO_CONFIRM_ENABLED` | `true` | 是否启用发货后自动确认收货定时任务 |
+| `ORDER_AUTO_CONFIRM_TIMEOUT` | `7d` | 发货后超过该时长未确认收货的发货单自动确认收货并完成订单 |
+| `ORDER_AUTO_CONFIRM_FIXED_DELAY_MS` | `600000` | 自动确认收货任务扫描间隔（毫秒） |
+| `ORDER_AUTO_CONFIRM_INITIAL_DELAY_MS` | `60000` | 启动后首次执行自动确认收货任务的延迟（毫秒） |
 | `RECONCILE_ENABLED` | `true` | 是否启用孤儿预留定时对账任务 |
 | `RECONCILE_STALE_AFTER` | `30m` | `LOCKED` 券/`RESERVED` 秒杀单无订单且超过该时长才视为孤儿释放 |
 | `RECONCILE_BATCH_SIZE` | `100` | 每轮每类最多扫描的孤儿记录数 |
@@ -84,7 +88,7 @@
 | `CACHE_LOCAL_TTL` / `CACHE_LOCAL_MAX_SIZE` | `60s` / `10000` | 本地缓存 TTL 与最大条目数 |
 | `CACHE_VERSION_LOCAL_TTL` | `200ms` | 本地缓存版本号刷新间隔（跨实例失效感知延迟） |
 | `RATE_LIMIT_ENABLED` | `true` | 是否启用 Redis 滑动窗口限流 |
-| `RATE_LIMIT_AUTH_PER_MINUTE` | `60` | 登录/注册/刷新令牌每 IP 每窗口上限 |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | `60` | 登录/注册/刷新令牌/验证码/找回密码每 IP 每窗口上限 |
 | `RATE_LIMIT_ORDER_PER_MINUTE` | `60` | 下单接口每用户每窗口上限 |
 | `RATE_LIMIT_WINDOW` | `1m` | 限流滑动窗口时长 |
 
@@ -102,7 +106,7 @@
 | `UPLOAD_MAX_REQUEST_SIZE` | `16MB` | 单次上传请求总大小上限 |
 | `UPLOAD_MAX_SIZE_BYTES` | `5242880` | 服务端二次校验的图片字节数上限 |
 
-> 本地 E2E 可使用 Spring Profile `--spring.profiles.active=e2e`（`application-e2e.yml`）：认证/下单限流提升到 1000 次/分钟并关闭售后超时与孤儿对账定时任务，避免全套 Playwright 用例受 60 次/分钟认证限流影响；云端生产不启用该 Profile。
+> 本地 E2E 可使用 Spring Profile `--spring.profiles.active=e2e`（`application-e2e.yml`）：认证/下单限流提升到 1000 次/分钟并关闭售后超时、自动确认收货与孤儿对账定时任务，避免全套 Playwright 用例受 60 次/分钟认证限流影响；云端生产不启用该 Profile。
 
 ## 七、积分规则配置（V16–V18）
 
@@ -115,7 +119,7 @@
 
 > 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。积分兑换奖励的限兑频率（`NONE` 不限制 / `DAILY` 每日 / `WEEKLY` 每周）与周期次数由 `/admin/points` 奖励配置维护，不通过环境变量配置。
 
-## 八、Flyway 迁移（V1–V22）
+## 八、Flyway 迁移（V1–V23）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -143,3 +147,4 @@
 | V20 | 退货退款：新增 `order_returns`（退货单号、订单/子单/店铺/买家/订单项/商品快照、退货数量、退款金额、状态 `PENDING_REVIEW/APPROVED/RETURNING/COMPLETED/REJECTED/CANCELLED`、原因/说明/拒绝原因、退货物流、扣回积分与各节点时间，索引 `(user_id,created_at)`/`(shop_id,status,created_at)`/`(order_id)`/`(order_item_id)`）；`orders`/`order_sub_orders` 新增 `refunded_amount`（默认 0），`order_items` 新增 `refunded_quantity`（默认 0） |
 | V21 | 售后增强：`shops.return_address`；`order_returns` 新增 `return_type`（`RETURN_REFUND`/`REFUND_ONLY`）、`return_address`、`auto_closed`、`evidence_images`（TEXT，换行分隔凭证图片 URL）；新增 `return_reasons` 并初始化 6 个默认退货原因 |
 | V22 | 下单 Outbox：新增 `order_outbox`（`order_no` 唯一、消息 `payload`、状态 `PENDING/SENDING/SENT/DEAD`、`attempts`、`next_retry_at`、`last_error`、`sent_at`，索引 `(status,next_retry_at)`），用于 MQ 发布失败重试与死信资源补偿 |
+| V23 | 正向发货物流：`order_sub_orders` 新增 `logistics_company`、`logistics_no`（`VARCHAR(100)` 默认空字符串），用于卖家发货填写物流公司/单号并在买家、卖家、管理员订单中展示 |

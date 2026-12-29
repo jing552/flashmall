@@ -144,6 +144,8 @@ export interface OrderSubOrderView {
   refundedAmount?: number
   paidAt?: string
   shippedAt?: string
+  logisticsCompany?: string
+  logisticsNo?: string
   receivedAt?: string
   completedAt?: string
   cancelledAt?: string
@@ -270,6 +272,8 @@ export interface SellerOrderView {
   createdAt: string
   paidAt?: string
   shippedAt?: string
+  logisticsCompany?: string
+  logisticsNo?: string
   completedAt?: string
   cancelledAt?: string
   items: SellerOrderItemView[]

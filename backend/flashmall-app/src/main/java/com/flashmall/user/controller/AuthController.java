@@ -5,6 +5,7 @@ import com.flashmall.user.dto.LoginRequest;
 import com.flashmall.user.dto.LogoutRequest;
 import com.flashmall.user.dto.RefreshTokenRequest;
 import com.flashmall.user.dto.RegisterRequest;
+import com.flashmall.user.dto.ResetPasswordRequest;
 import com.flashmall.user.dto.SmsCodeRequest;
 import com.flashmall.user.security.AuthenticatedUser;
 import com.flashmall.user.service.AuthService;
@@ -35,6 +36,17 @@ public class AuthController {
     @PostMapping("/sms-code")
     public ApiResponse<SmsCodeView> sendSmsCode(@Valid @RequestBody SmsCodeRequest request) {
         return ApiResponse.ok(smsCodeService.sendRegisterCode(request.phone()));
+    }
+
+    @PostMapping("/password-reset/sms-code")
+    public ApiResponse<SmsCodeView> sendPasswordResetCode(@Valid @RequestBody SmsCodeRequest request) {
+        return ApiResponse.ok(smsCodeService.sendPasswordResetCode(request.phone()));
+    }
+
+    @PostMapping("/password-reset")
+    public ApiResponse<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ApiResponse.ok();
     }
 
     @PostMapping("/register")

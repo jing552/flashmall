@@ -2,6 +2,8 @@ flashmall:
   rate-limit:
     auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:1000}
     order-per-minute: ${RATE_LIMIT_ORDER_PER_MINUTE:1000}
+  order:
+    auto-confirm-enabled: false
   reconcile:
     enabled: false
   returns:

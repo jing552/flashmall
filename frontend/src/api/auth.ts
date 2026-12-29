@@ -14,6 +14,12 @@ export interface RegisterPayload {
   nickname?: string
 }
 
+export interface ResetPasswordPayload {
+  phone: string
+  smsCode: string
+  newPassword: string
+}
+
 export interface SmsCodeResponse {
   expiresIn: number
   resendAfter: number
@@ -25,6 +31,22 @@ export function sendSmsCodeApi(phone: string): Promise<SmsCodeResponse> {
     url: '/auth/sms-code',
     method: 'post',
     data: { phone },
+  })
+}
+
+export function sendPasswordResetCodeApi(phone: string): Promise<SmsCodeResponse> {
+  return apiRequest<SmsCodeResponse>({
+    url: '/auth/password-reset/sms-code',
+    method: 'post',
+    data: { phone },
+  })
+}
+
+export function resetPasswordApi(data: ResetPasswordPayload): Promise<void> {
+  return apiRequest<void>({
+    url: '/auth/password-reset',
+    method: 'post',
+    data,
   })
 }
 
