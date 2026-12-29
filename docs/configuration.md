@@ -119,7 +119,7 @@
 
 > 对应后端 `PointsProperties`（前缀 `flashmall.points`），仅作为默认值；M20 起管理员可在 `/admin/points`「积分规则」标签页修改并保存到 `points_rules` 单行表（`id=1`），保存后立即覆盖上述环境变量默认值，无需重启服务；未保存/无有效行时回退到环境变量默认值。积分兑换奖励的限兑频率（`NONE` 不限制 / `DAILY` 每日 / `WEEKLY` 每周）与周期次数由 `/admin/points` 奖励配置维护，不通过环境变量配置。
 
-## 八、Flyway 迁移（V1–V24）
+## 八、Flyway 迁移（V1–V26）
 
 启动时自动执行 `backend/flashmall-app/src/main/resources/db/migration` 下的迁移脚本：
 
@@ -149,6 +149,8 @@
 | V22 | 下单 Outbox：新增 `order_outbox`（`order_no` 唯一、消息 `payload`、状态 `PENDING/SENDING/SENT/DEAD`、`attempts`、`next_retry_at`、`last_error`、`sent_at`，索引 `(status,next_retry_at)`），用于 MQ 发布失败重试与死信资源补偿 |
 | V23 | 正向发货物流：`order_sub_orders` 新增 `logistics_company`、`logistics_no`（`VARCHAR(100)` 默认空字符串），用于卖家发货填写物流公司/单号并在买家、卖家、管理员订单中展示 |
 | V24 | AI 客服：新增 `ai_conversations`、`ai_messages`、`ai_pending_actions`、`ai_tool_calls`、`ai_model_calls`、`agentscope_sessions`（会话状态存储，支持跨实例恢复） |
+| V25 | AI 知识库：新增 `ai_knowledge_docs`（知识文档，支持平台 FAQ / 售后规则模板 / 商品说明与版本）、`ai_knowledge_chunks`（分块与向量，随文档级联删除）、`ai_shop_rule_selections`（预留店铺选择的售后规则模板） |
+| V26 | AI 知识库种子：SQL 初始化 2 篇平台 FAQ、3 份平台售后规则模板，并为现有前 5 个在售商品生成初始商品说明文档（测试库无商品时仅写入平台文档） |
 
 ## 九、AI 客服配置
 
@@ -175,5 +177,15 @@
 | `AI_COMPACT_MIN_TURNS` | `10` | 触发压缩的最小对话轮次 |
 | `AI_KEEP_RECENT_TURNS` | `4` | 压缩时保留最近轮次数 |
 | `AI_SUMMARY_MAX_TOKENS` | `300` | 摘要输出最大 token |
+| `AI_KNOWLEDGE_ENABLED` | `true` | 是否启用知识库检索（`search_knowledge_base` 工具） |
+| `AI_EMBEDDING_PROVIDER` | `mock` | 向量模型供应方；首版仅 `mock`（确定性哈希假向量，用于本地/E2E），后续接入真实 Embedding API 时扩展 |
+| `AI_EMBEDDING_DIMENSIONS` | `512` | 假向量维度（真实 Provider 按其模型维度为准） |
+| `AI_KNOWLEDGE_TOP_K` | `5` | 检索最多返回片段数 |
+| `AI_KNOWLEDGE_MIN_SCORE` | `0.08` | 相似度阈值，低于该值不返回 |
+| `AI_KNOWLEDGE_CHUNK_SIZE` | `400` | 文档分块目标字符数 |
+| `AI_KNOWLEDGE_CHUNK_OVERLAP` | `60` | 分块重叠字符数 |
+| `AI_KNOWLEDGE_MAX_SNIPPET_CHARS` | `600` | 返回给模型的单片段最大字符数 |
+
+> 知识库首版通过 SQL 录入/维护：`ai_knowledge_docs` 写入文档后，应用启动或调用 `search_knowledge_base` 时会自动增量分块并生成假向量；更新文档内容时请执行 `UPDATE ... , version = version + 1` 触发重建。`doc_type` 支持 `PLATFORM_FAQ` / `AFTER_SALES_RULE` / `PRODUCT_DESCRIPTION`；平台售后规则模板标记 `is_template=1`，店铺选择关系可写入 `ai_shop_rule_selections`（卖家选择接口留到第二阶段）；在售商品说明随商品下架自动不可检索。
 
 > 首版可观测性实现 `traceId`、OpenTelemetry API/SDK Span 与 Prometheus 指标（`flashmall.ai.*`），暂不接导出器/Langfuse；默认脱敏手机号与地址；模型调用费用由平台承担。

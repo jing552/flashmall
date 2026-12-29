@@ -59,8 +59,18 @@ test('登录买家可使用 AI 客服查询、确认写操作并管理历史会�
   await expect(page).toHaveURL(/\/account\/points$/)
   await expect(page.getByTestId('ai-panel')).toHaveCount(0)
 
-  // 写操作确认卡片：确认执行
+  // 知识库检索 + 来源链接
   await page.getByTestId('ai-fab').click()
+  await page.getByTestId('ai-input').fill('七天无理由退货规则是什么')
+  await page.getByTestId('ai-send-btn').click()
+  await expect(
+    page.locator('[data-testid="ai-message"]').filter({ hasText: '已为你查询到知识库资料' }),
+  ).toBeVisible({ timeout: 15_000 })
+  await expect(
+    page.getByTestId('ai-link').filter({ hasText: '通用七天无理由退货规则模板' }),
+  ).toBeVisible()
+
+  // 写操作确认卡片：确认执行
   await page.getByTestId('ai-input').fill(`把商品${productId}加入购物车`)
   await page.getByTestId('ai-send-btn').click()
   const firstCard = page.getByTestId('ai-action-card').last()

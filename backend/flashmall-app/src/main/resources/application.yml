@@ -158,3 +158,12 @@ flashmall:
     compact-min-turns: ${AI_COMPACT_MIN_TURNS:10}
     keep-recent-turns: ${AI_KEEP_RECENT_TURNS:4}
     summary-max-tokens: ${AI_SUMMARY_MAX_TOKENS:300}
+    knowledge:
+      enabled: ${AI_KNOWLEDGE_ENABLED:true}
+      embedding-provider: ${AI_EMBEDDING_PROVIDER:mock}
+      embedding-dimensions: ${AI_EMBEDDING_DIMENSIONS:512}
+      top-k: ${AI_KNOWLEDGE_TOP_K:5}
+      min-score: ${AI_KNOWLEDGE_MIN_SCORE:0.08}
+      chunk-size: ${AI_KNOWLEDGE_CHUNK_SIZE:400}
+      chunk-overlap: ${AI_KNOWLEDGE_CHUNK_OVERLAP:60}
+      max-snippet-chars: ${AI_KNOWLEDGE_MAX_SNIPPET_CHARS:600}

@@ -11,6 +11,8 @@ import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -99,7 +101,20 @@ public class MockAiServer {
                 }
                 return;
             }
-            if (lastUser.contains("批量")) {
+            if (lastUser.contains("知识库") || lastUser.contains("平台规则")
+                    || lastUser.contains("售后规则") || lastUser.contains("退货规则")
+                    || lastUser.contains("商品说明")) {
+                Map<String, Object> args = new LinkedHashMap<>();
+                args.put("query", lastUser);
+                if (lastUser.contains("商品说明")) {
+                    args.put("docType", "PRODUCT_DESCRIPTION");
+                    args.put("productId", extractLong(PRODUCT_ID, lastUser, 1L));
+                } else if (lastUser.contains("售后规则") || lastUser.contains("退货规则")) {
+                    args.put("docType", "AFTER_SALES_RULE");
+                }
+                writeToolCall(exchange, stream, "search_knowledge_base",
+                        objectMapper.writeValueAsString(args));
+            } else if (lastUser.contains("批量")) {
                 long productId = extractLong(PRODUCT_ID, lastUser, 1L);
                 writeToolCalls(exchange, stream,
                         "set_favorite", "{\"productId\":" + productId + ",\"favorite\":true}",
@@ -207,6 +222,13 @@ public class MockAiServer {
 
     private static String toolAnswer(String toolContent) {
         log.info("Mock AI received tool result: {}", toolContent);
+        String normalizedToolContent = toolContent.replace("\\\"", "\"");
+        if (normalizedToolContent.contains("\"results\"")) {
+            if (normalizedToolContent.contains("\"total\":0")) {
+                return "未查询到相关知识库资料，请补充关键词或前往对应页面查看。";
+            }
+            return "已为你查询到知识库资料，请查看相关说明和来源链接。";
+        }
         if (toolContent.contains("已加入购物车")) {
             return "已为你加入购物车。";
         }

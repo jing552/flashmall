@@ -33,8 +33,11 @@ import org.testcontainers.containers.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+import com.flashmall.ai.knowledge.AiKnowledgeSearchService;
+import com.flashmall.ai.knowledge.AiKnowledgeSearchService.KnowledgeHit;
 import com.flashmall.ai.service.AiActionExpiryScheduler;
 import com.flashmall.order.mq.OrderTimeoutPublisher;
+import java.util.List;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("e2e")
@@ -81,6 +84,9 @@ class AiCustomerServiceIntegrationTest {
 
     @Autowired
     AiActionExpiryScheduler actionExpiryScheduler;
+
+    @Autowired
+    AiKnowledgeSearchService knowledgeSearchService;
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -348,6 +354,93 @@ class AiCustomerServiceIntegrationTest {
         assertThat(failedView.get("status").asText()).isEqualTo("FAILED");
         assertThat(failedView.path("result").path("message").asText()).isNotBlank();
         assertThat(data(call("GET", "/api/cart", buyerC, null, 200)).get("items")).isEmpty();
+    }
+
+    @Test
+    void knowledgeBaseSearchAndMockAgentToolWork() throws Exception {
+        List<KnowledgeHit> faqHits = knowledgeSearchService.search("积分怎么获得", "PLATFORM_FAQ", null, null);
+        assertThat(faqHits).isNotEmpty();
+        assertThat(faqHits.get(0).docType()).isEqualTo("PLATFORM_FAQ");
+        assertThat(faqHits.get(0).title()).contains("积分");
+
+        List<KnowledgeHit> templates = knowledgeSearchService.search(
+                "七天无理由退货规则", "AFTER_SALES_RULE", null, null);
+        assertThat(templates).isNotEmpty();
+        assertThat(templates.get(0).title()).isEqualTo("通用七天无理由退货规则模板");
+
+        Long freshRuleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM ai_knowledge_docs WHERE title = ?", Long.class,
+                "生鲜与定制商品售后规则模板");
+        long selectionShopId = 777_777L;
+        jdbcTemplate.update("DELETE FROM ai_shop_rule_selections WHERE shop_id = ?", selectionShopId);
+        jdbcTemplate.update("INSERT INTO ai_shop_rule_selections (shop_id, rule_doc_id) VALUES (?, ?)",
+                selectionShopId, freshRuleId);
+        List<KnowledgeHit> selectedRule = knowledgeSearchService.search(
+                "生鲜商品破损怎么售后", "AFTER_SALES_RULE", null, selectionShopId);
+        assertThat(selectedRule).hasSize(1);
+        assertThat(selectedRule.get(0).docId()).isEqualTo(freshRuleId);
+        assertThat(selectedRule.get(0).snippet()).contains("24 小时");
+        assertThat(knowledgeSearchService.search("🦄🦄", null, null, null)).isEmpty();
+
+        String adminToken = login("admin", "admin123");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        long categoryId = data(call("POST", "/api/admin/categories", adminToken,
+                Map.of("name", "AI知识库分类-" + suffix, "sortOrder", 1), 200)).get("id").asLong();
+        long productId = data(call("POST", "/api/admin/products", adminToken, Map.of(
+                "categoryId", categoryId,
+                "name", "AI知识库商品-" + suffix,
+                "description", "用于知识库测试的商品",
+                "imageUrl", "/demo-products/keyboard.jpg",
+                "price", 99,
+                "stock", 10), 200)).get("id").asLong();
+        call("PATCH", "/api/admin/products/" + productId + "/status", adminToken,
+                Map.of("status", "ON_SALE"), 200);
+        jdbcTemplate.update("INSERT INTO ai_knowledge_docs "
+                        + "(doc_type, owner_type, product_id, title, content, source_url, version) "
+                        + "VALUES ('PRODUCT_DESCRIPTION', 'SELLER', ?, ?, ?, ?, 1)",
+                productId, "AI知识库商品说明",
+                "这款AI知识库测试蓝牙键盘支持蓝牙5.3三模连接，续航约120小时，包装内含键盘和数据线。",
+                "/products/" + productId);
+
+        List<KnowledgeHit> productHits = knowledgeSearchService.search(
+                "蓝牙键盘续航多久", "PRODUCT_DESCRIPTION", productId, null);
+        assertThat(productHits).isNotEmpty();
+        assertThat(productHits.get(0).title()).isEqualTo("AI知识库商品说明");
+        assertThat(productHits.get(0).snippet()).contains("续航约120小时");
+        assertThat(productHits.get(0).sourceUrl()).isEqualTo("/products/" + productId);
+
+        Long docId = jdbcTemplate.queryForObject(
+                "SELECT id FROM ai_knowledge_docs WHERE title = ? AND product_id = ?",
+                Long.class, "AI知识库商品说明", productId);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_knowledge_chunks WHERE doc_id = ?", Long.class, docId)).isEqualTo(1);
+
+        jdbcTemplate.update("UPDATE ai_knowledge_docs SET title = ?, content = ?, version = version + 1 "
+                        + "WHERE id = ?",
+                "AI知识库商品说明（更新）",
+                "这款纯棉T恤采用精梳棉面料，尺码偏大，建议选择小一码，支持机洗。", docId);
+        List<KnowledgeHit> updatedHits = knowledgeSearchService.search(
+                "纯棉T恤尺码怎么选", "PRODUCT_DESCRIPTION", productId, null);
+        assertThat(updatedHits).isNotEmpty();
+        assertThat(updatedHits.get(0).title()).contains("更新");
+        assertThat(updatedHits.get(0).snippet()).contains("纯棉T恤");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_knowledge_chunks WHERE doc_id = ?", Long.class, docId)).isEqualTo(1);
+
+        call("PATCH", "/api/admin/products/" + productId + "/status", adminToken,
+                Map.of("status", "OFF_SHELF"), 200);
+        assertThat(knowledgeSearchService.search(
+                "纯棉T恤尺码怎么选", "PRODUCT_DESCRIPTION", productId, null)).isEmpty();
+
+        String buyer = registerBuyer("ai_kb_" + suffix);
+        String chatResponse = chat(buyer, null, "七天无理由退货规则是什么");
+        assertThat(chatResponse).contains("tool_status").contains("search_knowledge_base")
+                .contains("/orders?section=returns").contains("message_end");
+        assertThat(streamText(chatResponse)).contains("知识库");
+        Long toolCallCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_tool_calls WHERE tool_name = 'search_knowledge_base' "
+                        + "AND status = 'SUCCESS'", Long.class);
+        assertThat(toolCallCount).isGreaterThanOrEqualTo(1);
     }
 
     @Test

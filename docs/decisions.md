@@ -18,6 +18,14 @@
 | 前端体验 | 简洁登录/注册、三栏顶部导航、活动信息透出、地址自动保存、窄屏适配 | M13、体验打磨、顶部导航、地址保存 |
 | 部署与监控 | 云端 4C8G 单机部署，nginx 前端 + 反代；Prometheus/Grafana + k6 压测 | M6、部署文档 |
 
+## 2026-12-29：AI 知识库 RAG 第一阶段（`feature/ai-customer-service`，V25–V26）
+
+- **用户确认方案**：知识范围包括平台 FAQ、平台多份售后规则模板（供商家后续选择）和商品说明（每个商品可关联多份文档）；向量存储先走轻量自建方案 A（MySQL 存文档/分块/向量），暂不引入 Qdrant；向量先用 E2E mock 假向量，跑通后再接外部 Embedding API；知识管理首版只通过 SQL 维护，不做管理员/卖家后台页面。
+- **数据表（V25）**：`ai_knowledge_docs`（`doc_type`=`PLATFORM_FAQ`/`AFTER_SALES_RULE`/`PRODUCT_DESCRIPTION`、`owner_type`、`shop_id`、`product_id`、`title`、`content`、`source_url`、`is_template`、`status`、`version`、`indexed_version`）；`ai_knowledge_chunks`（分块内容、embedding JSON、provider/model、token 数，随文档级联删除）；`ai_shop_rule_selections`（预留店铺售后规则选择，后续接卖家接口）。V26 SQL 种子写入 2 篇平台 FAQ、3 份售后规则模板，并为已有前 5 个在售商品生成商品说明文档。
+- **索引与检索**：新增 `AiEmbeddingProvider` SPI 与 `AiEmbeddingResolver`，首版 `MockAiEmbeddingProvider` 使用确定性字符/词哈希向量（512 维、L2 归一化），供本地/E2E 使用；`AiKnowledgeIndexer` 在启动及每次检索前增量扫描 `indexed_version < version` 的文档，按标题/段落分块（默认 400 字、重叠 60 字）生成向量并替换旧分块，SQL 更新文档内容后需递增 `version` 触发重建。
+- **工具与过滤**：新增只读工具 `search_knowledge_base(query, docType?, productId?, shopId?)`，按余弦相似度 + 阈值返回 Top K（默认 5）片段与来源链接；`PRODUCT_DESCRIPTION` 仅当商品 `ON_SALE` 时可检索；`AFTER_SALES_RULE` 仅检索平台模板（`is_template=1`），若 `ai_shop_rule_selections` 中该店铺已选择模板则只返回所选模板；纯符号/表情等无关查询无特征向量时返回空结果。
+- **后续扩展**：真实 Embedding API 通过新增 Provider 并切换 `AI_EMBEDDING_PROVIDER` 接入，不改工具协议；卖家上传商品说明、卖家选择售后规则模板、后台知识管理页面与向量库（Qdrant）扩展均留到后续阶段。
+
 ## 2026-12-29：AI 客服（`feature/ai-customer-service`，V24）
 
 - **分支与上线边界**：全部改动在 `feature/ai-customer-service`；`main` 与云端保持 V23，待开发验收并用户确认后再合并、部署及执行云端 V24。

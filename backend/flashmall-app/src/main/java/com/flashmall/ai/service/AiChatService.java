@@ -466,6 +466,7 @@ public class AiChatService {
             case "list_my_returns", "get_return_detail" -> "正在查询售后记录";
             case "list_my_favorites" -> "正在查询我的收藏";
             case "list_my_addresses" -> "正在查询收货地址";
+            case "search_knowledge_base" -> "正在查询知识库";
             default -> "正在处理";
         };
     }
