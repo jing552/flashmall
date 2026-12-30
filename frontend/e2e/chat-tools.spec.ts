@@ -52,9 +52,10 @@ test('买家和卖家聊天窗口支持常用语与本地表情', async ({ page 
   await expect(page.getByTestId('chat-quick-panel')).toHaveCount(0)
 
   // 买家表情：插入输入框并保存最近使用到本地
+  await expect(composer).not.toContainText('WebSocket')
   await page.getByTestId('chat-emoji-toggle').click()
   await expect(page.getByTestId('chat-emoji-panel')).toBeVisible()
-  await expect(page.getByTestId('chat-emoji-panel')).toContainText('表情保存在本地')
+  await expect(page.getByTestId('chat-emoji-panel')).not.toContainText('保存在本地')
   await page
     .getByTestId('chat-emoji-item')
     .filter({ hasText: /^😀$/ })

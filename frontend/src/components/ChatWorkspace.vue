@@ -542,7 +542,7 @@ onBeforeUnmount(() => {
             </button>
 
             <div v-if="quickOpen" class="composer-popover quick-popover" data-testid="chat-quick-panel">
-              <div class="popover-title">常用语 · 点击直接发送</div>
+              <div class="popover-title">常用语</div>
               <div class="quick-list">
                 <button
                   v-for="phrase in quickPhrases"
@@ -599,7 +599,6 @@ onBeforeUnmount(() => {
                   {{ emoji }}
                 </button>
               </div>
-              <div class="emoji-hint">表情保存在本地，点击插入输入框</div>
             </div>
           </div>
 
@@ -618,7 +617,6 @@ onBeforeUnmount(() => {
             @keydown.enter.exact.prevent="sendMessage"
           />
           <div class="composer-foot">
-            <span class="composer-hint">消息将通过 WebSocket 实时送达</span>
             <el-button type="primary" round :loading="sending" :disabled="!draft.trim()" @click="sendMessage">
               发送消息
             </el-button>
@@ -1138,23 +1136,11 @@ onBeforeUnmount(() => {
   background: #fff4eb;
 }
 
-.emoji-hint {
-  margin-top: 8px;
-  color: #b4a9a1;
-  font-size: 11px;
-  text-align: right;
-}
-
 .composer-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
-}
-
-.composer-hint {
-  color: #a39891;
-  font-size: 12px;
 }
 
 .chat-empty {
