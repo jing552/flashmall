@@ -550,7 +550,7 @@ function handleUserCommand(command: string | number | object) {
       </div>
     </el-dialog>
 
-    <AiChatWidget v-if="auth.isLoggedIn && auth.isBuyer" />
+    <AiChatWidget v-if="auth.isLoggedIn && auth.isBuyer && route.name === 'home'" />
   </div>
 </template>
 

@@ -328,6 +328,26 @@ function homeForRole(role: string | undefined): string {
   return '/'
 }
 
+router.afterEach((to) => {
+  try {
+    const productMatch = /^\/products\/(\d+)/.exec(to.path)
+    const orderMatch = /^\/orders\/(\d+)/.exec(to.path)
+    if (productMatch) {
+      sessionStorage.setItem(
+        'flashmall_ai_last_context',
+        JSON.stringify({ productId: Number(productMatch[1]) }),
+      )
+    } else if (orderMatch) {
+      sessionStorage.setItem(
+        'flashmall_ai_last_context',
+        JSON.stringify({ orderId: Number(orderMatch[1]) }),
+      )
+    }
+  } catch {
+    // 无法保存浏览上下文时不影响页面导航
+  }
+})
+
 router.beforeEach(async (to) => {
   if (to.name === 'home') {
     if (typeof to.query.keyword === 'string' && to.query.keyword.trim().length > 0) {

@@ -31,6 +31,19 @@ test('游客与管理员不显示 AI 客服悬浮入口', async ({ page }) => {
   await expect(page.getByTestId('ai-fab')).toHaveCount(0)
 })
 
+test('AI 客服悬浮入口仅在登录买家首页显示', async ({ page }) => {
+  const buyer = await registerBuyer('AI入口范围E2E买家')
+  await applyBrowserSession(page, buyer.login)
+  for (const path of ['/messages', '/account/profile', '/account/points', '/cart']) {
+    await page.goto(path)
+    await expect(page.locator('.store-header')).toBeVisible()
+    await expect(page.getByTestId('ai-fab')).toHaveCount(0)
+    await expect(page.getByTestId('ai-widget')).toHaveCount(0)
+  }
+  await page.goto('/')
+  await expect(page.getByTestId('ai-fab')).toBeVisible()
+})
+
 test('登录买家可使用 AI 客服查询、确认写操作并管理历史会话', async ({ page }) => {
   const productId = await createOnSaleProduct()
   const buyer = await registerBuyer('AI客服E2E买家')
@@ -65,8 +78,10 @@ test('登录买家可使用 AI 客服查询、确认写操作并管理历史会�
   await pointsLink.click()
   await expect(page).toHaveURL(/\/account\/points$/)
   await expect(page.getByTestId('ai-panel')).toHaveCount(0)
+  await expect(page.getByTestId('ai-fab')).toHaveCount(0)
 
-  // 知识库检索 + 来源链接
+  // 知识库检索 + 来源链接（AI 入口仅首页显示）
+  await page.goto('/')
   await page.getByTestId('ai-fab').click()
   await page.getByTestId('ai-input').fill('七天无理由退货规则是什么')
   await page.getByTestId('ai-send-btn').click()
@@ -164,6 +179,7 @@ test('AI 购物偏好保存在服务端且不在个人中心展示修改入口',
   await api('PUT', '/api/ai/profile', token, profilePayload)
   await page.goto('/account/profile')
   await expect(page.locator('.account-menu')).not.toContainText('AI 偏好')
+  await expect(page.getByTestId('ai-fab')).toHaveCount(0)
 
   const cleared = await api<{ configured: boolean }>('DELETE', '/api/ai/profile', token).then(() =>
     api<{ configured: boolean }>('GET', '/api/ai/profile', token),
@@ -171,6 +187,7 @@ test('AI 购物偏好保存在服务端且不在个人中心展示修改入口',
   expect(cleared.configured).toBe(false)
   await api('PUT', '/api/ai/profile', token, profilePayload)
 
+  await page.goto('/')
   await page.getByTestId('ai-fab').click()
   await page.getByTestId('ai-input').fill('根据我的偏好推荐商品')
   await page.getByTestId('ai-send-btn').click()

@@ -156,6 +156,15 @@ function currentChatContext(): AiChatContext | undefined {
   if (productMatch) return { productId: Number(productMatch[1]) }
   const orderMatch = /^\/orders\/(\d+)/.exec(route.path)
   if (orderMatch) return { orderId: Number(orderMatch[1]) }
+  try {
+    const raw = sessionStorage.getItem('flashmall_ai_last_context')
+    if (raw) {
+      const parsed = JSON.parse(raw) as AiChatContext
+      if (parsed.productId || parsed.orderId) return parsed
+    }
+  } catch {
+    // 没有可用的浏览上下文时按无上下文处理
+  }
   return undefined
 }
 

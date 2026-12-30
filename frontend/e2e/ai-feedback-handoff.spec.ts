@@ -25,6 +25,8 @@ test('AI 客服支持回答点赞点踩反馈和转人工联系卖家', async ({
   await applyBrowserSession(page, buyer.login)
 
   await page.goto(`/products/${productId}`)
+  await expect(page.getByTestId('ai-fab')).toHaveCount(0)
+  await page.goto('/')
   await page.getByTestId('ai-fab').click()
   await expect(page.getByTestId('ai-panel')).toBeVisible()
 
