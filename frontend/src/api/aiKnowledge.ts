@@ -1,5 +1,6 @@
 import { apiRequest } from './http'
 import type {
+  AiAdminFeedbackRow,
   AiAdminStats,
   AiKnowledgeDoc,
   AiKnowledgeDocPayload,
@@ -73,6 +74,29 @@ export function adminReindexAiKnowledgeApi(): Promise<{ indexed: number }> {
   return apiRequest<{ indexed: number }>({
     url: '/admin/ai/knowledge/reindex',
     method: 'post',
+  })
+}
+
+export interface AiProductKnowledgeSyncResult {
+  created: number
+  updated: number
+  skipped: number
+  indexed: number
+  totalOnSale: number
+}
+
+export function adminSyncProductKnowledgeApi(): Promise<AiProductKnowledgeSyncResult> {
+  return apiRequest<AiProductKnowledgeSyncResult>({
+    url: '/admin/ai/knowledge/products/sync',
+    method: 'post',
+  })
+}
+
+export function adminListAiFeedbackApi(limit = 100): Promise<AiAdminFeedbackRow[]> {
+  return apiRequest<AiAdminFeedbackRow[]>({
+    url: '/admin/ai/feedback',
+    method: 'get',
+    params: { limit },
   })
 }
 

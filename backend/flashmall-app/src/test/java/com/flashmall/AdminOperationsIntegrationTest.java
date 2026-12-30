@@ -291,6 +291,125 @@ class AdminOperationsIntegrationTest extends ApiTestSupport {
         assertThat(top.get(0).get("status").asText()).isEqualTo("ON_SALE");
     }
 
+    @Test
+    void sellerOpsSettingsInventoryTemplatesAndExportWork() throws Exception {
+        String adminToken = adminToken();
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String sellerUsername = "seller_ops_" + suffix;
+        okData(post("/api/admin/sellers"), adminToken, Map.of(
+                "username", sellerUsername,
+                "password", "pass1234",
+                "nickname", "运营测试卖家",
+                "shopName", "运营测试店铺-" + suffix,
+                "description", "初始店铺简介"));
+        String sellerToken = loginToken(sellerUsername, "pass1234");
+
+        JsonNode settings = okData(get("/api/seller/shop"), sellerToken, null);
+        long shopId = settings.get("shopId").asLong();
+        assertThat(settings.get("shopName").asText()).contains("运营测试店铺");
+        assertThat(settings.get("lowStockThreshold").asInt()).isEqualTo(10);
+        assertThat(settings.get("logoUrl").asText()).isEmpty();
+        assertThat(settings.get("announcement").asText()).isEmpty();
+
+        Map<String, Object> shopUpdate = new LinkedHashMap<>();
+        shopUpdate.put("logoUrl", "/demo-products/keyboard.jpg");
+        shopUpdate.put("description", "更新后的店铺简介");
+        shopUpdate.put("announcement", "今日下单正常发货");
+        shopUpdate.put("returnAddress", "测试退货地址 1 号");
+        shopUpdate.put("lowStockThreshold", 10);
+        JsonNode updatedSettings = okData(put("/api/seller/shop"), sellerToken, shopUpdate);
+        assertThat(updatedSettings.get("logoUrl").asText()).isEqualTo("/demo-products/keyboard.jpg");
+        assertThat(updatedSettings.get("description").asText()).isEqualTo("更新后的店铺简介");
+        assertThat(updatedSettings.get("announcement").asText()).isEqualTo("今日下单正常发货");
+        assertThat(updatedSettings.get("returnAddress").asText()).isEqualTo("测试退货地址 1 号");
+        assertThat(updatedSettings.get("lowStockThreshold").asInt()).isEqualTo(10);
+        // 仅更新退货地址时其他设置保持不变
+        JsonNode partial = okData(put("/api/seller/shop"), sellerToken,
+                Map.of("returnAddress", "新的退货地址 2 号"));
+        assertThat(partial.get("returnAddress").asText()).isEqualTo("新的退货地址 2 号");
+        assertThat(partial.get("announcement").asText()).isEqualTo("今日下单正常发货");
+        assertThat(partial.get("lowStockThreshold").asInt()).isEqualTo(10);
+
+        JsonNode publicShop = okData(get("/api/shops/" + shopId), null, null);
+        assertThat(publicShop.get("logoUrl").asText()).isEqualTo("/demo-products/keyboard.jpg");
+        assertThat(publicShop.get("announcement").asText()).isEqualTo("今日下单正常发货");
+
+        long categoryId = okData(post("/api/admin/categories"), adminToken,
+                Map.of("name", "卖家运营分类-" + suffix, "sortOrder", 1)).get("id").asLong();
+        long productA = okData(post("/api/seller/products"), sellerToken, Map.of(
+                "categoryId", categoryId, "name", "卖家运营商品A-" + suffix,
+                "description", "商品A", "imageUrl", "/demo-products/keyboard.jpg",
+                "price", new BigDecimal("99.00"), "stock", 30)).get("id").asLong();
+        long productB = okData(post("/api/seller/products"), sellerToken, Map.of(
+                "categoryId", categoryId, "name", "卖家运营商品B-" + suffix,
+                "description", "商品B", "imageUrl", "/demo-products/keyboard.jpg",
+                "price", new BigDecimal("59.00"), "stock", 30)).get("id").asLong();
+        okData(patch("/api/seller/products/" + productA + "/status"), sellerToken,
+                Map.of("status", "ON_SALE"));
+        okData(patch("/api/seller/products/" + productB + "/status"), sellerToken,
+                Map.of("status", "ON_SALE"));
+
+        JsonNode batchOff = okData(post("/api/seller/products/batch-status"), sellerToken,
+                Map.of("ids", List.of(productA, productB), "status", "OFF_SHELF"));
+        assertThat(batchOff.get("updated").asInt()).isEqualTo(2);
+        assertThat(okData(get("/api/seller/products/" + productA), sellerToken, null)
+                .get("status").asText()).isEqualTo("OFF_SHELF");
+        okData(post("/api/seller/products/batch-status"), sellerToken,
+                Map.of("ids", List.of(productA, productB), "status", "ON_SALE"));
+
+        JsonNode inc = okData(post("/api/seller/products/batch-stock"), sellerToken,
+                Map.of("ids", List.of(productA, productB), "mode", "INCREASE", "value", 5));
+        assertThat(inc.get("updatedProducts").asInt()).isEqualTo(2);
+        assertThat(inc.get("updatedSkus").asInt()).isEqualTo(2);
+        assertThat(okData(get("/api/seller/products/" + productA), sellerToken, null)
+                .get("stock").asInt()).isEqualTo(35);
+        okData(post("/api/seller/products/batch-stock"), sellerToken,
+                Map.of("ids", List.of(productA), "mode", "SET", "value", 25));
+        assertThat(okData(get("/api/seller/products/" + productA), sellerToken, null)
+                .get("stock").asInt()).isEqualTo(25);
+        okData(post("/api/seller/products/batch-stock"), sellerToken,
+                Map.of("ids", List.of(productA), "mode", "DECREASE", "value", 5));
+        assertThat(okData(get("/api/seller/products/" + productA), sellerToken, null)
+                .get("stock").asInt()).isEqualTo(20);
+
+        JsonNode detail = okData(get("/api/seller/products/" + productA), sellerToken, null);
+        long skuId = detail.get("skus").get(0).get("id").asLong();
+        okData(put("/api/seller/products/" + productA + "/skus/" + skuId + "/inventory"),
+                sellerToken, Map.of("stock", 3));
+        JsonNode notifications = okData(get("/api/notifications?page=1&size=20"), sellerToken, null);
+        boolean lowStockNotified = false;
+        for (JsonNode item : notifications.get("records")) {
+            if ("LOW_STOCK".equals(item.get("type").asText())
+                    && item.get("content").asText().contains("卖家运营商品A-" + suffix)
+                    && item.get("content").asText().contains("3 件")) {
+                lowStockNotified = true;
+                assertThat(item.get("title").asText()).contains("库存不足");
+            }
+        }
+        assertThat(lowStockNotified).isTrue();
+
+        List<JsonNode> emptyTemplates = new java.util.ArrayList<>();
+        okData(get("/api/seller/return-reject-templates"), sellerToken, null)
+                .forEach(emptyTemplates::add);
+        assertThat(emptyTemplates).isEmpty();
+        JsonNode template = okData(post("/api/seller/return-reject-templates"), sellerToken,
+                Map.of("content", "商品已拆封影响二次销售"));
+        long templateId = template.get("id").asLong();
+        JsonNode templateUpdated = okData(put("/api/seller/return-reject-templates/" + templateId),
+                sellerToken, Map.of("content", "商品已使用影响二次销售"));
+        assertThat(templateUpdated.get("content").asText()).isEqualTo("商品已使用影响二次销售");
+        String buyerToken = loginToken(registerUser(), "pass1234");
+        expectError(post("/api/seller/return-reject-templates"), buyerToken,
+                403, 40300, "无权限执行该操作", Map.of("content", "越权"));
+        okData(delete("/api/seller/return-reject-templates/" + templateId), sellerToken, null);
+        assertThat(okData(get("/api/seller/return-reject-templates"), sellerToken, null)).isEmpty();
+
+        JsonNode export = okData(get("/api/seller/orders/export"), sellerToken, null);
+        assertThat(export.get("filename").asText()).endsWith(".csv");
+        assertThat(export.get("content").asText()).contains("发货单号,订单号,状态");
+        expectError(get("/api/seller/orders/export"), buyerToken, 403, 40300, "无权限执行该操作");
+    }
+
     private long createPublishedProduct(String adminToken, long categoryId, String name, String price, int stock)
             throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();

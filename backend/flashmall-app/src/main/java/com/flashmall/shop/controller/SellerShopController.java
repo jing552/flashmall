@@ -27,16 +27,25 @@ public class SellerShopController {
     @GetMapping
     public ApiResponse<SellerShopSettingsView> settings(@AuthenticationPrincipal AuthenticatedUser currentUser) {
         Shop shop = shopService.requireShopBySellerId(currentUser.id());
-        return ApiResponse.ok(new SellerShopSettingsView(shop.getId(), shop.getName(),
-                shop.getReturnAddress() == null ? "" : shop.getReturnAddress()));
+        return ApiResponse.ok(toView(shop));
     }
 
     @PutMapping
     public ApiResponse<SellerShopSettingsView> update(
             @AuthenticationPrincipal AuthenticatedUser currentUser,
             @Valid @RequestBody SellerShopSettingsRequest request) {
-        Shop shop = shopService.updateReturnAddress(currentUser.id(), request.returnAddress());
-        return ApiResponse.ok(new SellerShopSettingsView(shop.getId(), shop.getName(),
-                shop.getReturnAddress() == null ? "" : shop.getReturnAddress()));
+        Shop shop = shopService.updateSettings(currentUser.id(), request);
+        return ApiResponse.ok(toView(shop));
+    }
+
+    private static SellerShopSettingsView toView(Shop shop) {
+        return new SellerShopSettingsView(
+                shop.getId(),
+                shop.getName(),
+                shop.getLogoUrl() == null ? "" : shop.getLogoUrl(),
+                shop.getDescription() == null ? "" : shop.getDescription(),
+                shop.getAnnouncement() == null ? "" : shop.getAnnouncement(),
+                shop.getReturnAddress() == null ? "" : shop.getReturnAddress(),
+                shop.getLowStockThreshold() == null ? 10 : shop.getLowStockThreshold());
     }
 }

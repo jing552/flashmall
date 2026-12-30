@@ -66,6 +66,84 @@ public class SellerOrderService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.Map<String, String> exportForShop(Long shopId, String status, String keyword) {
+        String statusFilter = null;
+        if (status != null && !status.isBlank()) {
+            statusFilter = OrderStatus.parse(status).name();
+        }
+        String normalizedKeyword = keyword == null ? "" : keyword.trim();
+        List<SellerOrderView> views = toViews(orderSubOrderMapper.selectForShopExport(
+                shopId, statusFilter, normalizedKeyword, 5000));
+        StringBuilder csv = new StringBuilder("\uFEFF");
+        csv.append("发货单号,订单号,状态,收货人,收货电话,收货地址,商品明细,商品件数,原价,优惠金额,本店实收,已退款,净额,支付时间,发货时间,物流公司,物流单号,完成时间,创建时间\r\n");
+        for (SellerOrderView view : views) {
+            String items = view.items().stream()
+                    .map(item -> {
+                        String sku = item.skuName() == null || item.skuName().isBlank()
+                                || "默认规格".equals(item.skuName()) ? "" : "（" + item.skuName() + "）";
+                        return item.productName() + sku + "×" + item.quantity();
+                    })
+                    .collect(Collectors.joining("；"));
+            csv.append(String.join(",",
+                    field(view.subOrderNo()),
+                    field(view.orderNo()),
+                    field(statusLabel(view.status())),
+                    field(view.receiverName()),
+                    field(view.receiverPhone()),
+                    field(view.receiverAddress()),
+                    field(items),
+                    field(String.valueOf(view.ownQuantity())),
+                    field(money(view.originalAmount())),
+                    field(money(view.discountAmount())),
+                    field(money(view.ownAmount())),
+                    field(money(view.refundedAmount())),
+                    field(money(view.netAmount())),
+                    field(time(view.paidAt())),
+                    field(time(view.shippedAt())),
+                    field(view.logisticsCompany()),
+                    field(view.logisticsNo()),
+                    field(time(view.completedAt())),
+                    field(time(view.createdAt())))).append("\r\n");
+        }
+        String filename = "seller-orders-" + LocalDateTime.now(ZONE)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss")) + ".csv";
+        java.util.Map<String, String> result = new java.util.LinkedHashMap<>();
+        result.put("filename", filename);
+        result.put("content", csv.toString());
+        return result;
+    }
+
+    private static String field(String value) {
+        String text = value == null ? "" : value;
+        if (text.contains(",") || text.contains("\"") || text.contains("\n") || text.contains("\r")) {
+            return "\"" + text.replace("\"", "\"\"") + "\"";
+        }
+        return text;
+    }
+
+    private static String money(BigDecimal value) {
+        return value == null ? "0.00" : value.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private static String time(LocalDateTime value) {
+        return value == null ? "" : value.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+    }
+
+    private static String statusLabel(String status) {
+        if (status == null) {
+            return "";
+        }
+        return switch (status) {
+            case "PENDING_PAYMENT" -> "待支付";
+            case "PAID" -> "待发货";
+            case "SHIPPED" -> "已发货";
+            case "COMPLETED" -> "已完成";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    @Transactional(readOnly = true)
     public SellerOrderStatsView statsForShop(Long shopId) {
         List<OrderSubOrder> subOrders = orderSubOrderMapper.selectList(Wrappers.<OrderSubOrder>lambdaQuery()
                 .eq(OrderSubOrder::getShopId, shopId));

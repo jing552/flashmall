@@ -56,7 +56,8 @@ public class SecurityConfig {
                                 "/api/shops", "/api/shops/**",
                                 "/api/site-contents", "/api/site-contents/**", "/api/search/hot",
                                 "/api/coupons", "/api/seckill/activities", "/api/seckill/activities/**",
-                                "/api/returns/reasons", "/api/uploads/evidence/**").permitAll()
+                                "/api/returns/reasons", "/api/uploads/evidence/**",
+                                "/api/uploads/images/**").permitAll()
                         .requestMatchers("/ws", "/ws/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/seller/**").hasRole("SELLER")
@@ -64,6 +65,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/ai/**").hasAnyRole("USER", "SELLER")
                         .requestMatchers("/api/points/**").hasAnyRole("USER", "SELLER")
                         .requestMatchers(HttpMethod.POST, "/api/orders/*/items/*/returns").hasAnyRole("USER", "SELLER")
+                        .requestMatchers(HttpMethod.POST, "/api/uploads/images").hasAnyRole("USER", "SELLER", "ADMIN")
                         .requestMatchers("/api/returns/**", "/api/uploads/**").hasAnyRole("USER", "SELLER")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex

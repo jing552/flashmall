@@ -10,5 +10,6 @@ public record AiMessageView(
         String content,
         JsonNode metadata,
         AiActionView action,
-        LocalDateTime createdAt) {
+        LocalDateTime createdAt,
+        AiFeedbackView feedback) {
 }

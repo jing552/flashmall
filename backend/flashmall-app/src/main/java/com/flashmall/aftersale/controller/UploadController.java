@@ -23,6 +23,11 @@ public class UploadController {
         return ApiResponse.ok(new EvidenceUploadView(storageService.storeEvidence(file)));
     }
 
+    @PostMapping("/images")
+    public ApiResponse<EvidenceUploadView> uploadImage(@RequestParam("file") MultipartFile file) {
+        return ApiResponse.ok(new EvidenceUploadView(storageService.storeImage(file)));
+    }
+
     public record EvidenceUploadView(String url) {
     }
 }

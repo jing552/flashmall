@@ -27,6 +27,23 @@
 | 店铺主页 | 独立店铺主页 `/shops/:id`、商品详情店铺入口、公开店铺信息接口与公开商品 `shopId` 筛选 |
 | 验证与运行状态 | 文末「验证」「云服务器部署与本地监控」 |
 
+## 2026-12-30 AI 反馈/转人工与卖家运营能力（V29）
+
+> 用户选定方案：AI 转人工唤起卖家聊天；在售商品知识由管理员按钮手动同步；店铺设置做 Logo + 简介 + 公告；图片本地磁盘存储；每店统一库存预警阈值；批量上下架 + 批量调库存 + 订单导出；售后拒绝原因店铺自定义模板。**云端未触发真实 DeepSeek/百炼调用**（未点击同步/评估/重建，stats 今日 modelCalls=0）。
+
+- **数据库 V29**：`ai_message_feedback`（用户对 AI 回答的赞/踩、原因、补充、唯一键 user+message）；`shops` 增加 `logo_url`、`announcement`、`low_stock_threshold`（默认 10）；`shop_return_reject_templates`（店铺常用拒绝原因，最多 20 条）。
+- **AI 回答反馈**：新增 `POST /api/ai/messages/{messageId}/feedback`（仅本人 ASSISTANT TEXT 消息可评价，UP/DOWN 可切换更新，UP 清空原因/补充）；消息列表返回 `feedback`；`GET /api/admin/ai/stats` 增加今日 `feedbackUp/feedbackDown`，新增 `GET /api/admin/ai/feedback?limit=` 最近反馈；前端 AI 消息底部新增 👍/👎，点踩可填原因与补充说明，管理后台「AI 知识库」新增用户反馈统计与弹窗列表。
+- **AI 转人工（唤起卖家聊天）**：AI 输入含「转人工/人工客服/联系卖家」等直接返回转接文案（不调用模型）；前端按当前路由传入 `productId` 或 `orderId`，后端解析在售商品所属店铺，消息 metadata 与 `message_end` 返回 `handoff{productId,shopId,shopName}`，AI 兜底或回答出现无法处理信号时也附带；前端展示「联系卖家：店铺名」按钮，跳转 `/messages?productId=...`，聊天工作台自动创建/打开该商品会话；无关联商品/订单时提示去我的订单并附 `/orders` 链接。
+- **在售商品知识手动同步**：新增 `POST /api/admin/ai/knowledge/products/sync`，为全部在售商品补齐/更新 `PRODUCT_DESCRIPTION` 文档（跳过管理员停用文档，幂等）并索引新增/变更文档；管理后台 AI 知识库新增「同步商品知识」按钮（带确认提示）。**云端按钮未点击，仍为 10 篇知识文档，避免未经确认触发真实百炼 Embedding Token；需要时可手动确认后执行。**
+- **检索评估集扩充**：`retrieval-eval.json` 8 → **31 条**（FAQ、售后规则、商品说明三类），E2E mock 环境评估 31/31 通过（原集成断言 ≥8 更新为 ≥30 且通过率 ≥75%）。
+- **卖家店铺设置**：`GET/PUT /api/seller/shop` 扩展 Logo、简介、公告、退货地址、库存预警阈值（PUT 支持部分更新）；新增卖家后台 `/seller/shop`「店铺设置」页（菜单入口）；公开店铺接口增加 `logoUrl/announcement`，店铺主页展示 Logo 与公告；店铺 Logo/商品主图/SKU 图均支持填写 URL 或上传本地图片。
+- **本地图片上传**：`POST /api/uploads/images`（USER/SELLER/ADMIN 可上传，JPG/PNG/WEBP/GIF，≤5MB）返回 `/api/uploads/images/{uuid}`，`GET /api/uploads/images/**` 公开；存储目录 `${UPLOAD_DIR}/images`（云端已创建 `/opt/flashmall/uploads/images`）；复用 `EvidenceStorageService` 与 WebMvc 静态资源映射。
+- **库存预警**：每店统一阈值（默认 10），SKU 库存 ≤ 阈值时向卖家发送 `LOW_STOCK` 站内通知（同 SKU 24 小时内不重复提醒，内容含商品、规格、剩余数、阈值），库存调整/商品编辑/下单扣减触发；卖家商品列表对存在低库存规格的商品显示「低库存」标签。
+- **卖家批量操作**：新增 `POST /api/seller/products/batch-status`（批量上下架，校验本店商品）与 `POST /api/seller/products/batch-stock`（`INCREASE/DECREASE/SET` 对每个启用 SKU 统一调整，减少最低 0），商品列表新增勾选列与批量按钮/弹窗；`GET /api/seller/orders/export` 按当前状态/关键字导出本店发货单 CSV（最多 5000 条，含 BOM），订单页新增「导出订单」按钮。
+- **售后快捷拒绝原因**：新增 `GET/POST/PUT/DELETE /api/seller/return-reject-templates`（按店铺隔离、内容 ≤200 字、最多 20 条、重复校验）；卖家退货管理新增「常用拒绝原因」维护弹窗，拒绝弹窗新增下拉选择快速填入（仍可手工修改）。
+- **测试与构建**：后端全量 **75 个**测试通过（`AiCustomerServiceIntegrationTest` 10 个、`AdminOperationsIntegrationTest` 3 个，含反馈/转人工、商品同步幂等、店铺设置、上传后公开字段、批量操作、库存通知、快捷模板、订单导出与权限）；Playwright Edge 全量 **29 个**用例通过（新增 `ai-feedback-handoff` 与 `seller-ops` 3 个）；`pnpm build` 通过（入口 `index-C_LDt1o8.js`）。
+- **云端部署（2026-12-30 12:20:45）**：部署 jar + 前端静态资源；备份 `flashmall-app.jar.bak-20261230122045`、`flashmall.env.bak-20261230122045`、`flashmall-db-bak-20261230122045.sql.gz`、`frontend-bak-20261230122045.tar.gz`；Flyway 自动迁移至 **V29**，健康 `UP`，静态资源 200；云端只做只读冒烟（公开店铺字段、卖家设置/模板/导出、管理员 AI 统计和反馈列表均 200，商品总数仍 153，未触发真实 AI/Embedding 调用）。
+
 ## 2026-12-29 卖家 AI 售后规则卡片统一尺寸
 
 - **调整**：`/seller/ai-rule` 四个规则选项卡片改为等尺寸 2×2 网格（桌面端两列，窄屏 ≤960px 单列），所有卡片统一高度 240px（窄屏 210px），标题固定、规则正文区域内部滚动，避免卡片因文字长短出现大小不一致。

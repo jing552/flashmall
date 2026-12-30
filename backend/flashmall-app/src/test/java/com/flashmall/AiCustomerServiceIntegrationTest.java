@@ -468,7 +468,7 @@ class AiCustomerServiceIntegrationTest {
     @Test
     void knowledgeHybridRetrievalLogsAndEvalSetWork() {
         AiKnowledgeEvalService.EvalReport report = knowledgeEvalService.runEval();
-        assertThat(report.total()).isGreaterThanOrEqualTo(8);
+        assertThat(report.total()).isGreaterThanOrEqualTo(30);
         assertThat(report.passRate()).isGreaterThanOrEqualTo(0.75);
         assertThat(report.cases()).anySatisfy(item -> assertThat(item.hitTitles()).isNotEmpty());
 
@@ -556,10 +556,20 @@ class AiCustomerServiceIntegrationTest {
         assertThat(logs.isArray()).isTrue();
         assertThat(logs.size()).isGreaterThan(0);
         JsonNode eval = data(call("GET", "/api/admin/ai/knowledge/eval", adminToken, null, 200));
-        assertThat(eval.get("total").asInt()).isGreaterThanOrEqualTo(8);
+        assertThat(eval.get("total").asInt()).isGreaterThanOrEqualTo(30);
         assertThat(eval.get("passRate").asDouble()).isGreaterThanOrEqualTo(0.75);
 
         String sellerToken = login("seller", "seller123");
+        JsonNode syncFirst = data(call("POST", "/api/admin/ai/knowledge/products/sync", adminToken,
+                Map.of(), 200));
+        assertThat(syncFirst.get("totalOnSale").asInt()).isGreaterThanOrEqualTo(1);
+        JsonNode syncSecond = data(call("POST", "/api/admin/ai/knowledge/products/sync", adminToken,
+                Map.of(), 200));
+        assertThat(syncSecond.get("created").asInt()).isZero();
+        assertThat(syncSecond.get("updated").asInt()).isZero();
+        assertThat(syncSecond.get("indexed").asInt()).isZero();
+        call("POST", "/api/admin/ai/knowledge/products/sync", sellerToken, Map.of(), 403);
+
         JsonNode rule = data(call("GET", "/api/seller/ai/knowledge/rule", sellerToken, null, 200));
         assertThat(rule.get("templates").size()).isGreaterThanOrEqualTo(2);
         assertThat(rule.get("templates").get(0).get("content").asText()).isNotBlank();
@@ -741,6 +751,84 @@ class AiCustomerServiceIntegrationTest {
         assertThat(limited.get("message").asText()).contains("频繁");
     }
 
+    @Test
+    void aiFeedbackAndHumanHandoffFlowWorks() throws Exception {
+        String adminToken = login("admin", "admin123");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        long categoryId = data(call("POST", "/api/admin/categories", adminToken,
+                Map.of("name", "AI转人工分类-" + suffix, "sortOrder", 1), 200)).get("id").asLong();
+        long productId = data(call("POST", "/api/admin/products", adminToken, Map.of(
+                "categoryId", categoryId,
+                "name", "AI转人工测试商品-" + suffix,
+                "description", "用于测试 AI 转人工",
+                "imageUrl", "/demo-products/keyboard.jpg",
+                "price", 99,
+                "stock", 10), 200)).get("id").asLong();
+        call("PATCH", "/api/admin/products/" + productId + "/status", adminToken,
+                Map.of("status", "ON_SALE"), 200);
+
+        String buyerToken = registerBuyer("ai_handoff_" + suffix);
+        String sse = chatWithContext(buyerToken, "我要转人工", productId);
+        assertThat(streamText(sse)).contains("联系卖家");
+        JsonNode session = streamEvent(sse, "session");
+        JsonNode end = streamEvent(sse, "message_end");
+        long messageId = end.get("messageId").asLong();
+        assertThat(messageId).isPositive();
+        assertThat(end.path("handoff").path("productId").asLong()).isEqualTo(productId);
+        assertThat(end.path("handoff").path("shopName").asText()).isNotBlank();
+        String conversationNo = session.get("conversationNo").asText();
+
+        String otherBuyer = registerBuyer("ai_other_" + suffix);
+        call("POST", "/api/ai/messages/" + messageId + "/feedback", otherBuyer,
+                Map.of("rating", "UP"), 404);
+        call("POST", "/api/ai/messages/" + messageId + "/feedback", adminToken,
+                Map.of("rating", "UP"), 403);
+        call("POST", "/api/ai/messages/" + messageId + "/feedback", null,
+                Map.of("rating", "UP"), 401);
+
+        JsonNode down = data(call("POST", "/api/ai/messages/" + messageId + "/feedback", buyerToken,
+                Map.of("rating", "DOWN", "reason", "回答不准确", "comment", "测试补充"), 200));
+        assertThat(down.get("rating").asText()).isEqualTo("DOWN");
+        assertThat(down.get("reason").asText()).isEqualTo("回答不准确");
+        assertThat(down.get("comment").asText()).isEqualTo("测试补充");
+
+        JsonNode messages = data(call("GET",
+                "/api/ai/conversations/" + conversationNo + "/messages?page=1&size=50",
+                buyerToken, null, 200));
+        JsonNode saved = null;
+        for (JsonNode item : messages.get("records")) {
+            if (item.get("id").asLong() == messageId) {
+                saved = item;
+            }
+        }
+        assertThat(saved).isNotNull();
+        assertThat(saved.path("feedback").path("rating").asText()).isEqualTo("DOWN");
+
+        JsonNode up = data(call("POST", "/api/ai/messages/" + messageId + "/feedback", buyerToken,
+                Map.of("rating", "UP"), 200));
+        assertThat(up.get("rating").asText()).isEqualTo("UP");
+        assertThat(up.get("reason").asText()).isEmpty();
+        assertThat(up.get("comment").asText()).isEmpty();
+
+        JsonNode stats = data(call("GET", "/api/admin/ai/stats?days=7", adminToken, null, 200));
+        assertThat(stats.get("today").get("feedbackUp").asLong()).isGreaterThanOrEqualTo(1);
+        JsonNode feedbackList = data(call("GET", "/api/admin/ai/feedback?limit=20", adminToken, null, 200));
+        assertThat(feedbackList.isArray()).isTrue();
+        boolean foundFeedback = false;
+        for (JsonNode item : feedbackList) {
+            if (item.get("messageId").asLong() == messageId) {
+                foundFeedback = true;
+                assertThat(item.get("rating").asText()).isEqualTo("UP");
+                assertThat(item.get("messageContent").asText()).isNotBlank();
+            }
+        }
+        assertThat(foundFeedback).isTrue();
+
+        String noContext = chatWithContext(buyerToken, "转人工", null);
+        assertThat(streamText(noContext)).contains("我的订单");
+        assertThat(noContext).doesNotContain("\"handoff\"");
+    }
+
     private JsonNode waitForLatestOrder(String token) throws Exception {
         for (int i = 0; i < 50; i++) {
             JsonNode orders = data(call("GET", "/api/orders?page=1&size=10", token, null, 200));
@@ -812,6 +900,40 @@ class AiCustomerServiceIntegrationTest {
         Long count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM " + table + " WHERE conversation_id = ?", Long.class, conversationId);
         return count == null ? 0 : count;
+    }
+
+    private JsonNode streamEvent(String sse, String eventName) throws Exception {
+        String[] lines = sse.split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.equals("event:" + eventName) || line.equals("event: " + eventName)) {
+                for (int j = i + 1; j < lines.length; j++) {
+                    String dataLine = lines[j].trim();
+                    if (dataLine.startsWith("data:")) {
+                        return objectMapper.readTree(dataLine.substring(5).trim());
+                    }
+                }
+            }
+        }
+        throw new AssertionError("Missing SSE event " + eventName + " in response: " + sse);
+    }
+
+    private String chatWithContext(String token, String message, Long productId) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("message", message);
+        if (productId != null) {
+            body.put("productId", productId);
+        }
+        HttpResponse<String> response = http.send(HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/api/ai/chat"))
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .timeout(Duration.ofSeconds(40))
+                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
+                .build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        return response.body();
     }
 
     private String chat(String token, String conversationNo, String message) throws Exception {

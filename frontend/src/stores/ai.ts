@@ -9,8 +9,10 @@ import {
   renameAiConversationApi,
   streamAiChat,
   streamAiConfirmAction,
+  submitAiFeedbackApi,
   type AiActionRequiredPayload,
   type AiActionResultPayload,
+  type AiChatContext,
   type AiFallbackPayload,
   type AiMessageEndPayload,
   type AiSessionPayload,
@@ -19,7 +21,14 @@ import {
 } from '../api/ai'
 import { ApiError } from '../api/http'
 import { useAuthStore } from './auth'
-import type { AiActionView, AiConversation, AiLink, AiMessage } from '../types'
+import type {
+  AiActionView,
+  AiConversation,
+  AiHandoff,
+  AiLink,
+  AiMessage,
+  AiMessageFeedback,
+} from '../types'
 
 export interface AiDisplayMessage {
   key: string
@@ -29,6 +38,8 @@ export interface AiDisplayMessage {
   content: string
   action?: AiActionView | null
   links?: AiLink[]
+  handoff?: AiHandoff | null
+  feedback?: AiMessageFeedback | null
   streaming?: boolean
   error?: boolean
   elapsedMs?: number
@@ -194,6 +205,8 @@ export const useAiStore = defineStore('ai', () => {
       type: 'TEXT',
       content: message.content,
       links: message.metadata?.links ?? [],
+      handoff: message.metadata?.handoff ?? null,
+      feedback: message.feedback ?? null,
       elapsedMs: message.metadata?.elapsedMs,
       createdAt: message.createdAt,
     }
@@ -293,14 +306,18 @@ export const useAiStore = defineStore('ai', () => {
     links?: AiLink[],
     messageId?: number,
     elapsedMs?: number,
+    handoff?: AiHandoff | null,
   ): void {
     if (!key) return
     const index = messages.value.findIndex((item) => item.key === key)
     if (index === -1) return
     const target = messages.value[index]
     target.streaming = false
-    if (links && links.length > 0) {
+    if (links) {
       target.links = links
+    }
+    if (handoff) {
+      target.handoff = handoff
     }
     if (messageId && messageId > 0) {
       target.serverId = messageId
@@ -313,7 +330,11 @@ export const useAiStore = defineStore('ai', () => {
     }
   }
 
-  async function streamAssistant(rawText: string, appendUserBubble: boolean): Promise<void> {
+  async function streamAssistant(
+    rawText: string,
+    appendUserBubble: boolean,
+    context?: AiChatContext,
+  ): Promise<void> {
     const text = rawText.trim()
     if (!text || busy.value) return
     if (!configLoaded.value) await loadConfig()
@@ -411,11 +432,13 @@ export const useAiStore = defineStore('ai', () => {
               data?.links ?? [],
               data?.messageId,
               data?.elapsedMs ?? Date.now() - startedAt,
+              data?.handoff,
             )
             streamKeyRef.value = null
           }
         },
         controller.signal,
+        context,
       )
     } catch (error) {
       if (!isAbortError(error)) {
@@ -435,13 +458,13 @@ export const useAiStore = defineStore('ai', () => {
     }
   }
 
-  async function sendMessage(rawText: string): Promise<void> {
+  async function sendMessage(rawText: string, context?: AiChatContext): Promise<void> {
     const text = rawText.trim()
     if (!text || busy.value) return
-    await streamAssistant(text, true)
+    await streamAssistant(text, true, context)
   }
 
-  async function regenerateLast(): Promise<void> {
+  async function regenerateLast(context?: AiChatContext): Promise<void> {
     if (busy.value) return
     let lastUserIndex = -1
     for (let i = messages.value.length - 1; i >= 0; i--) {
@@ -454,7 +477,19 @@ export const useAiStore = defineStore('ai', () => {
     const text = messages.value[lastUserIndex].content.trim()
     if (!text) return
     messages.value.splice(lastUserIndex + 1)
-    await streamAssistant(text, false)
+    await streamAssistant(text, false, context)
+  }
+
+  async function submitFeedback(
+    message: AiDisplayMessage,
+    payload: { rating: 'UP' | 'DOWN'; reason?: string; comment?: string },
+  ): Promise<AiMessageFeedback> {
+    if (!message.serverId) {
+      throw new Error('消息尚未保存，请稍后再试')
+    }
+    const feedback = await submitAiFeedbackApi(message.serverId, payload)
+    message.feedback = feedback
+    return feedback
   }
 
   async function confirmAction(actionNo: string, approved: boolean): Promise<void> {
@@ -621,6 +656,7 @@ export const useAiStore = defineStore('ai', () => {
     deleteConversation,
     sendMessage,
     regenerateLast,
+    submitFeedback,
     confirmAction,
     stopStreaming,
     reset,

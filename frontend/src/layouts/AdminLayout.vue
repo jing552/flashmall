@@ -24,6 +24,7 @@ const sellerMenuItems = [
   { path: '/seller/ai-rule', label: '售后规则' },
   { path: '/seller/reviews', label: '评价回复' },
   { path: '/seller/chat', label: '聊天消息' },
+  { path: '/seller/shop', label: '店铺设置' },
   { path: '/seller/notifications', label: '消息通知' },
 ]
 

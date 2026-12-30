@@ -78,6 +78,32 @@ public class ShopService {
         return shop;
     }
 
+    @Transactional
+    public Shop updateSettings(Long sellerUserId, com.flashmall.shop.dto.SellerShopSettingsRequest request) {
+        Shop shop = requireShopBySellerId(sellerUserId);
+        if (request == null) {
+            return shop;
+        }
+        if (request.logoUrl() != null) {
+            shop.setLogoUrl(request.logoUrl().trim());
+        }
+        if (request.description() != null) {
+            shop.setDescription(request.description().trim());
+        }
+        if (request.announcement() != null) {
+            shop.setAnnouncement(request.announcement().trim());
+        }
+        if (request.returnAddress() != null) {
+            shop.setReturnAddress(request.returnAddress().trim());
+        }
+        if (request.lowStockThreshold() != null) {
+            shop.setLowStockThreshold(request.lowStockThreshold());
+        }
+        shop.setUpdatedAt(LocalDateTime.now());
+        shopMapper.updateById(shop);
+        return shop;
+    }
+
     public Shop requireShop(Long shopId) {
         Shop shop = shopMapper.selectById(shopId);
         if (shop == null) {
@@ -98,6 +124,8 @@ public class ShopService {
                 shop.getId(),
                 shop.getName(),
                 shop.getDescription() == null ? "" : shop.getDescription(),
+                shop.getLogoUrl() == null ? "" : shop.getLogoUrl(),
+                shop.getAnnouncement() == null ? "" : shop.getAnnouncement(),
                 productCount == null ? 0 : productCount.intValue());
     }
 
@@ -124,6 +152,8 @@ public class ShopService {
                         shop.getId(),
                         shop.getName(),
                         shop.getDescription() == null ? "" : shop.getDescription(),
+                        shop.getLogoUrl() == null ? "" : shop.getLogoUrl(),
+                        shop.getAnnouncement() == null ? "" : shop.getAnnouncement(),
                         counts.getOrDefault(shop.getId(), 0L).intValue()))
                 .sorted(Comparator.comparingInt(ShopPublicView::productCount).reversed()
                         .thenComparing(ShopPublicView::id))

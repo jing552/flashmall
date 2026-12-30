@@ -17,12 +17,19 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        Path directory = storageService.evidenceDirectory();
-        String location = directory.toUri().toString();
-        if (!location.endsWith("/")) {
-            location += "/";
+        Path evidenceDirectory = storageService.evidenceDirectory();
+        String evidenceLocation = evidenceDirectory.toUri().toString();
+        if (!evidenceLocation.endsWith("/")) {
+            evidenceLocation += "/";
         }
         registry.addResourceHandler("/api/uploads/evidence/**")
-                .addResourceLocations(location);
+                .addResourceLocations(evidenceLocation);
+        Path imagesDirectory = storageService.imagesDirectory();
+        String imagesLocation = imagesDirectory.toUri().toString();
+        if (!imagesLocation.endsWith("/")) {
+            imagesLocation += "/";
+        }
+        registry.addResourceHandler("/api/uploads/images/**")
+                .addResourceLocations(imagesLocation);
     }
 }

@@ -212,6 +212,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '聊天消息', requiresSeller: true },
       },
       {
+        path: 'shop',
+        name: 'seller-shop',
+        component: () => import('../views/admin/SellerShopSettingsView.vue'),
+        meta: { title: '店铺设置', requiresSeller: true },
+      },
+      {
         path: 'notifications',
         name: 'seller-notifications',
         component: () => import('../views/NotificationsView.vue'),

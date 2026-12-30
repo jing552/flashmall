@@ -3,11 +3,15 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ApiError, getErrorMessage } from '../../api/http'
 import {
+  createReturnRejectTemplateApi,
+  deleteReturnRejectTemplateApi,
   getSellerShopSettingsApi,
+  listReturnRejectTemplatesApi,
   sellerApproveReturnApi,
   sellerListReturnsApi,
   sellerReceiveReturnApi,
   sellerRejectReturnApi,
+  updateReturnRejectTemplateApi,
   updateSellerShopSettingsApi,
 } from '../../api/returns'
 import ProductImage from '../../components/ProductImage.vue'
@@ -20,7 +24,7 @@ import {
   returnStatusLabel,
   returnTypeLabel,
 } from '../../utils/format'
-import type { OrderReturnView } from '../../types'
+import type { OrderReturnView, ReturnRejectTemplateView } from '../../types'
 
 const PAGE_SIZE = 10
 const statusOptions = RETURN_STATUS_OPTIONS
@@ -42,12 +46,101 @@ const rejectVisible = ref(false)
 const rejectTarget = ref<OrderReturnView | null>(null)
 const rejectReason = ref('')
 const rejectSubmitting = ref(false)
+const selectedTemplateId = ref<number | ''>('')
 const shopReturnAddress = ref('')
 const addressDialogVisible = ref(false)
 const addressInput = ref('')
 const addressSaving = ref(false)
+const templates = ref<ReturnRejectTemplateView[]>([])
+const templatesManageVisible = ref(false)
+const newTemplateContent = ref('')
+const templateSaving = ref(false)
+const editingTemplateId = ref<number | null>(null)
+const editingTemplateContent = ref('')
 
 let requestSeq = 0
+
+async function loadTemplates() {
+  try {
+    templates.value = await listReturnRejectTemplatesApi()
+  } catch {
+    // 快捷模板加载失败不阻塞退货列表
+  }
+}
+
+function openTemplateManager() {
+  templatesManageVisible.value = true
+  editingTemplateId.value = null
+  editingTemplateContent.value = ''
+  void loadTemplates()
+}
+
+function applyTemplate(id: number | '') {
+  if (id === '' || id === null || id === undefined) return
+  const template = templates.value.find((item) => item.id === id)
+  if (template) rejectReason.value = template.content
+}
+
+async function addTemplate() {
+  const content = newTemplateContent.value.trim()
+  if (!content) {
+    ElMessage.warning('请填写常用拒绝原因内容')
+    return
+  }
+  if (templateSaving.value) return
+  templateSaving.value = true
+  try {
+    const created = await createReturnRejectTemplateApi(content)
+    templates.value.push(created)
+    newTemplateContent.value = ''
+    ElMessage.success('常用拒绝原因已添加')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '添加快捷原因失败，请稍后重试'))
+  } finally {
+    templateSaving.value = false
+  }
+}
+
+function startEditTemplate(item: ReturnRejectTemplateView) {
+  editingTemplateId.value = item.id
+  editingTemplateContent.value = item.content
+}
+
+async function saveEditTemplate(item: ReturnRejectTemplateView) {
+  const content = editingTemplateContent.value.trim()
+  if (!content) {
+    ElMessage.warning('请填写常用拒绝原因内容')
+    return
+  }
+  if (templateSaving.value) return
+  templateSaving.value = true
+  try {
+    const updated = await updateReturnRejectTemplateApi(item.id, content)
+    const index = templates.value.findIndex((entry) => entry.id === item.id)
+    if (index >= 0) templates.value[index] = updated
+    editingTemplateId.value = null
+    editingTemplateContent.value = ''
+    ElMessage.success('常用拒绝原因已更新')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '更新快捷原因失败，请稍后重试'))
+  } finally {
+    templateSaving.value = false
+  }
+}
+
+async function removeTemplate(item: ReturnRejectTemplateView) {
+  const ok = await confirmDialog(`确定删除常用拒绝原因「${item.content}」吗？`, '删除快捷原因', 'warning')
+  if (!ok) return
+  try {
+    await deleteReturnRejectTemplateApi(item.id)
+    templates.value = templates.value.filter((entry) => entry.id !== item.id)
+    if (selectedTemplateId.value === item.id) selectedTemplateId.value = ''
+    if (editingTemplateId.value === item.id) editingTemplateId.value = null
+    ElMessage.success('常用拒绝原因已删除')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '删除快捷原因失败，请稍后重试'))
+  }
+}
 
 async function loadShopSettings() {
   try {
@@ -67,7 +160,7 @@ async function saveReturnAddress() {
   if (addressSaving.value) return
   addressSaving.value = true
   try {
-    const result = await updateSellerShopSettingsApi(addressInput.value.trim())
+    const result = await updateSellerShopSettingsApi({ returnAddress: addressInput.value.trim() })
     shopReturnAddress.value = result.returnAddress || ''
     addressDialogVisible.value = false
     ElMessage.success('退货地址已保存')
@@ -179,7 +272,9 @@ async function handleApprove(item: OrderReturnView) {
 function openReject(item: OrderReturnView) {
   rejectTarget.value = item
   rejectReason.value = ''
+  selectedTemplateId.value = ''
   rejectVisible.value = true
+  if (templates.value.length === 0) void loadTemplates()
 }
 
 async function submitReject() {
@@ -227,6 +322,7 @@ async function handleReceive(item: OrderReturnView) {
 
 onMounted(() => {
   void loadShopSettings()
+  void loadTemplates()
   void loadReturns()
 })
 </script>
@@ -242,6 +338,9 @@ onMounted(() => {
         <span class="return-address-hint">
           {{ shopReturnAddress ? `当前退货地址：${shopReturnAddress}` : '尚未设置退货地址' }}
         </span>
+        <el-button round data-testid="seller-reject-templates-btn" @click="openTemplateManager">
+          常用拒绝原因
+        </el-button>
         <el-button round @click="openAddressDialog">退货地址设置</el-button>
       </div>
     </div>
@@ -535,6 +634,21 @@ onMounted(() => {
     <el-dialog v-model="rejectVisible" title="拒绝售后申请" width="440px">
       <template v-if="rejectTarget">
         <p class="reject-tip">{{ returnTypeLabel(rejectTarget.returnType) }} · {{ rejectTarget.returnNo }} · {{ rejectTarget.productName }}</p>
+        <el-select
+          v-model="selectedTemplateId"
+          clearable
+          placeholder="选择常用拒绝原因快速填入（可选）"
+          style="width: 100%; margin-bottom: 10px"
+          data-testid="seller-reject-template-select"
+          @change="applyTemplate"
+        >
+          <el-option
+            v-for="item in templates"
+            :key="item.id"
+            :label="item.content"
+            :value="item.id"
+          />
+        </el-select>
         <el-input
           v-model="rejectReason"
           type="textarea"
@@ -548,6 +662,46 @@ onMounted(() => {
         <el-button round :disabled="rejectSubmitting" @click="rejectVisible = false">取消</el-button>
         <el-button type="primary" round :loading="rejectSubmitting" @click="submitReject">确认拒绝</el-button>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="templatesManageVisible" title="常用拒绝原因管理" width="560px">
+      <p class="reject-tip">最多保存 20 条本店常用拒绝原因，拒绝售后申请时可一键填入拒绝原因输入框。</p>
+      <div class="template-add-row">
+        <el-input
+          v-model="newTemplateContent"
+          maxlength="200"
+          show-word-limit
+          placeholder="输入新的常用拒绝原因"
+          data-testid="seller-reject-template-input"
+          @keyup.enter="addTemplate"
+        />
+        <el-button
+          type="primary"
+          round
+          :loading="templateSaving"
+          data-testid="seller-reject-template-add"
+          @click="addTemplate"
+        >
+          添加
+        </el-button>
+      </div>
+      <div v-if="templates.length === 0" class="template-empty">暂无常用拒绝原因</div>
+      <div v-else class="template-list">
+        <div v-for="item in templates" :key="item.id" class="template-row">
+          <template v-if="editingTemplateId === item.id">
+            <el-input v-model="editingTemplateContent" maxlength="200" style="flex: 1" />
+            <el-button type="primary" size="small" round :loading="templateSaving" @click="saveEditTemplate(item)">
+              保存
+            </el-button>
+            <el-button size="small" round @click="editingTemplateId = null">取消</el-button>
+          </template>
+          <template v-else>
+            <span class="template-content">{{ item.content }}</span>
+            <el-button link type="primary" @click="startEditTemplate(item)">编辑</el-button>
+            <el-button link type="danger" @click="removeTemplate(item)">删除</el-button>
+          </template>
+        </div>
+      </div>
     </el-dialog>
 
     <el-dialog v-model="addressDialogVisible" title="店铺退货地址设置" width="460px">
@@ -569,6 +723,46 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.template-add-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.template-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #f0e2d8;
+  border-radius: 10px;
+  background: #fffaf6;
+}
+
+.template-content {
+  flex: 1;
+  min-width: 0;
+  color: #3a302b;
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.template-empty {
+  padding: 24px 0;
+  text-align: center;
+  color: #9a877c;
+  font-size: 13px;
+}
+
 .head-actions {
   display: flex;
   align-items: center;

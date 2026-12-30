@@ -2,8 +2,10 @@ import type {
   AiActionView,
   AiConfig,
   AiConversation,
+  AiHandoff,
   AiLink,
   AiMessage,
+  AiMessageFeedback,
   AuthResponse,
   PageResult,
 } from '../types'
@@ -48,8 +50,25 @@ export interface AiMessageEndPayload {
   messageId: number
   status: string
   links: AiLink[]
+  handoff?: AiHandoff
   traceId?: string
   elapsedMs?: number
+}
+
+export interface AiChatContext {
+  productId?: number
+  orderId?: number
+}
+
+export function submitAiFeedbackApi(
+  messageId: number,
+  data: { rating: 'UP' | 'DOWN'; reason?: string; comment?: string },
+): Promise<AiMessageFeedback> {
+  return apiRequest<AiMessageFeedback>({
+    url: `/ai/messages/${messageId}/feedback`,
+    method: 'post',
+    data,
+  })
 }
 
 export function getAiConfigApi(): Promise<AiConfig> {
@@ -151,10 +170,16 @@ export function streamAiChat(
   message: string,
   onEvent: SseEventHandler,
   signal?: AbortSignal,
+  context?: AiChatContext,
 ): Promise<void> {
   return postSse(
     '/ai/chat',
-    conversationNo ? { conversationNo, message } : { message },
+    {
+      ...(conversationNo ? { conversationNo } : {}),
+      message,
+      ...(context?.productId ? { productId: context.productId } : {}),
+      ...(context?.orderId ? { orderId: context.orderId } : {}),
+    },
     onEvent,
     signal,
   )

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flashmall.ai.model.AiActionView;
 import com.flashmall.ai.model.AiConversation;
 import com.flashmall.ai.model.AiConversationView;
+import com.flashmall.ai.model.AiFeedbackView;
 import com.flashmall.ai.model.AiMessage;
 import com.flashmall.ai.model.AiMessageView;
 import com.flashmall.ai.provider.AiModelResolver;
@@ -16,7 +17,9 @@ import com.flashmall.common.exception.ErrorCode;
 import io.agentscope.core.state.AgentStateStore;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,8 +76,16 @@ public class AiConversationService {
     public PageResult<AiMessageView> listMessages(String conversationNo, Long userId, long page, long size) {
         AiConversation conversation = requireOwned(conversationNo, userId);
         long offset = (page - 1) * size;
+        List<AiMessage> messages = store.listMessages(conversation.id(), userId, size, offset);
+        Map<Long, AiFeedbackView> feedbackByMessage = new java.util.HashMap<>();
+        if (!messages.isEmpty()) {
+            for (AiFeedbackView feedback : store.findFeedbackByMessageIds(userId,
+                    messages.stream().map(AiMessage::id).toList())) {
+                feedbackByMessage.put(feedback.messageId(), feedback);
+            }
+        }
         List<AiMessageView> views = new ArrayList<>();
-        for (AiMessage message : store.listMessages(conversation.id(), userId, size, offset)) {
+        for (AiMessage message : messages) {
             JsonNode metadata = parseJson(message.metadata());
             AiActionView action = null;
             if ("ACTION_CARD".equals(message.messageType()) && metadata != null
@@ -82,7 +93,8 @@ public class AiConversationService {
                 action = actionService.findActionView(metadata.get("actionNo").asText(), userId).orElse(null);
             }
             views.add(new AiMessageView(message.id(), message.role(), message.messageType(),
-                    message.content(), metadata, action, message.createdAt()));
+                    message.content(), metadata, action, message.createdAt(),
+                    feedbackByMessage.get(message.id())));
         }
         return new PageResult<>(views, store.countMessages(conversation.id(), userId), page, size);
     }

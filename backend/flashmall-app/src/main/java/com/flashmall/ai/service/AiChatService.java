@@ -8,6 +8,7 @@ import com.flashmall.ai.config.AiProperties;
 import com.flashmall.ai.model.AiActionCard;
 import com.flashmall.ai.model.AiActionView;
 import com.flashmall.ai.model.AiConversation;
+import com.flashmall.ai.model.AiHandoffTarget;
 import com.flashmall.ai.model.AiLink;
 import com.flashmall.ai.model.AiPendingAction;
 import com.flashmall.ai.model.AiTurnContext;
@@ -38,6 +39,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -74,13 +76,14 @@ public class AiChatService {
     private final StringRedisTemplate redisTemplate;
     private final MeterRegistry meterRegistry;
     private final AiCostGuard costGuard;
+    private final AiHandoffService handoffService;
 
     public AiChatService(AiProperties properties, ReActAgent aiCustomerServiceAgent,
                          AiConversationService conversationService, AiActionService actionService,
                          AiActionPreviewService previewService, AiTracing tracing,
                          AiModelResolver modelResolver, AiStore store, ObjectMapper objectMapper,
                          StringRedisTemplate redisTemplate, MeterRegistry meterRegistry,
-                         AiCostGuard costGuard) {
+                         AiCostGuard costGuard, AiHandoffService handoffService) {
         this.properties = properties;
         this.agent = aiCustomerServiceAgent;
         this.conversationService = conversationService;
@@ -93,6 +96,7 @@ public class AiChatService {
         this.redisTemplate = redisTemplate;
         this.meterRegistry = meterRegistry;
         this.costGuard = costGuard;
+        this.handoffService = handoffService;
     }
 
     public boolean enabled() {
@@ -109,7 +113,8 @@ public class AiChatService {
         return Map.of("enabled", enabled(), "welcome", WELCOME);
     }
 
-    public SseEmitter chat(Long userId, String conversationNo, String rawMessage) {
+    public SseEmitter chat(Long userId, String conversationNo, String rawMessage,
+                           Long contextProductId, Long contextOrderId) {
         requireEnabled();
         String message = rawMessage == null ? "" : rawMessage.trim();
         if (message.isEmpty()) {
@@ -132,12 +137,64 @@ public class AiChatService {
         conversationService.appendMessage(conversation.id(), userId, "USER", "TEXT", message, null,
                 trace.traceId(), now);
         StreamState state = new StreamState(userId, conversation, turnContext, trace);
+        state.handoffTarget = handoffService.resolve(userId, contextProductId, contextOrderId);
         AiSseSink sink = state.sink;
         sink.send("session", Map.of("conversationNo", conversation.conversationNo()));
+        if (isHandoffRequest(message)) {
+            streamHandoffReply(state);
+            return sink.emitter();
+        }
         RuntimeContext runtimeContext = runtimeContext(turnContext);
         Flux<AgentEvent> events = agent.streamEvents(List.of(new UserMessage(message)), runtimeContext);
         runStream(state, events);
         return sink.emitter();
+    }
+
+    private static boolean isHandoffRequest(String message) {
+        return message.contains("转人工") || message.contains("人工客服") || message.contains("人工服务")
+                || message.contains("接人工") || message.contains("真人客服")
+                || message.contains("联系卖家") || message.contains("联系商家") || message.contains("找卖家");
+    }
+
+    private void streamHandoffReply(StreamState state) {
+        AiHandoffTarget target = state.handoffTarget;
+        long elapsedMs = elapsedMs(state);
+        String content;
+        List<AiLink> links;
+        if (target != null) {
+            content = "好的，正在为您转接卖家。请点击下方「联系卖家」，继续和「"
+                    + target.shopName() + "」沟通。";
+            links = List.of();
+        } else {
+            content = "当前页面暂时无法定位到对应店铺，请打开对应商品详情页或订单详情页后再联系卖家；"
+                    + "也可以前往「我的订单」查找对应订单。";
+            links = List.of(new AiLink("前往我的订单", "/orders"));
+        }
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("links", links);
+        metadata.put("elapsedMs", elapsedMs);
+        if (target != null) {
+            metadata.put("handoff", handoffMap(target));
+        }
+        long messageId = conversationService.appendMessage(state.conversation.id(), state.userId,
+                "ASSISTANT", "TEXT", content, toJson(metadata), state.trace.traceId(), LocalDateTime.now());
+        state.lastMessageId = messageId;
+        state.attachHandoff = target;
+        state.sink.send("text_delta", Map.of("delta", content));
+        Map<String, Object> end = new LinkedHashMap<>();
+        end.put("conversationNo", state.conversation.conversationNo());
+        end.put("messageId", messageId);
+        end.put("status", "ok");
+        end.put("links", links);
+        end.put("traceId", state.trace.traceId());
+        end.put("elapsedMs", elapsedMs);
+        if (target != null) {
+            end.put("handoff", handoffMap(target));
+        }
+        state.sink.send("message_end", end);
+        recordChatResult(state, "handoff");
+        endTurn(state, "handoff");
+        state.sink.complete();
     }
 
     public SseEmitter confirmAction(Long userId, String actionNo, Boolean approved) {
@@ -329,22 +386,31 @@ public class AiChatService {
         long elapsedMs = elapsedMs(state);
         try {
             if (!state.text.isEmpty()) {
-                saveAssistantText(state, state.text.toString(), elapsedMs);
+                String text = state.text.toString();
                 state.text.setLength(0);
+                state.attachHandoff = offerHandoff(state, text);
+                saveAssistantText(state, text, elapsedMs);
             } else if (!state.paused && state.lastMessageId == null) {
-                saveAssistantText(state, FALLBACK, elapsedMs);
-                state.sink.send("fallback", Map.of("message", FALLBACK));
                 state.fallback = true;
+                state.attachHandoff = state.handoffTarget;
+                String fallbackText = state.attachHandoff == null ? FALLBACK
+                        : FALLBACK + "，也可以点击下方「联系卖家」继续咨询。";
+                saveAssistantText(state, fallbackText, elapsedMs);
+                state.sink.send("fallback", Map.of("message", fallbackText));
             }
             sendActionResult(state);
             List<AiLink> links = state.turn.links();
-            state.sink.send("message_end", Map.of(
-                    "conversationNo", state.conversation.conversationNo(),
-                    "messageId", state.lastMessageId == null ? 0 : state.lastMessageId,
-                    "status", state.paused ? "awaiting_confirm" : "ok",
-                    "links", links,
-                    "traceId", state.trace.traceId(),
-                    "elapsedMs", elapsedMs));
+            Map<String, Object> end = new LinkedHashMap<>();
+            end.put("conversationNo", state.conversation.conversationNo());
+            end.put("messageId", state.lastMessageId == null ? 0 : state.lastMessageId);
+            end.put("status", state.paused ? "awaiting_confirm" : "ok");
+            end.put("links", links);
+            end.put("traceId", state.trace.traceId());
+            end.put("elapsedMs", elapsedMs);
+            if (state.attachHandoff != null) {
+                end.put("handoff", handoffMap(state.attachHandoff));
+            }
+            state.sink.send("message_end", end);
             recordChatResult(state, state.fallback ? "fallback" : "success");
             endTurn(state, state.fallback ? "fallback" : "ok");
         } finally {
@@ -377,16 +443,23 @@ public class AiChatService {
             state.modelCallStartNanos = 0;
         }
         try {
-            state.sink.send("fallback", Map.of("message", FALLBACK));
-            saveAssistantText(state, FALLBACK, elapsedMs);
+            state.attachHandoff = state.handoffTarget;
+            String fallbackText = state.attachHandoff == null ? FALLBACK
+                    : FALLBACK + "，也可以点击下方「联系卖家」继续咨询。";
+            state.sink.send("fallback", Map.of("message", fallbackText));
+            saveAssistantText(state, fallbackText, elapsedMs);
             sendActionResult(state);
-            state.sink.send("message_end", Map.of(
-                    "conversationNo", state.conversation.conversationNo(),
-                    "messageId", state.lastMessageId == null ? 0 : state.lastMessageId,
-                    "status", timeout ? "timeout" : "fallback",
-                    "links", List.of(),
-                    "traceId", state.trace.traceId(),
-                    "elapsedMs", elapsedMs));
+            Map<String, Object> end = new LinkedHashMap<>();
+            end.put("conversationNo", state.conversation.conversationNo());
+            end.put("messageId", state.lastMessageId == null ? 0 : state.lastMessageId);
+            end.put("status", timeout ? "timeout" : "fallback");
+            end.put("links", List.of());
+            end.put("traceId", state.trace.traceId());
+            end.put("elapsedMs", elapsedMs);
+            if (state.attachHandoff != null) {
+                end.put("handoff", handoffMap(state.attachHandoff));
+            }
+            state.sink.send("message_end", end);
             recordChatResult(state, "fallback");
             endTurn(state, "fallback");
         } finally {
@@ -440,11 +513,42 @@ public class AiChatService {
     }
 
     private void saveAssistantText(StreamState state, String content, long elapsedMs) {
-        String metadata = toJson(Map.of("links", state.turn.links(), "elapsedMs", elapsedMs));
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("links", state.turn.links());
+        metadata.put("elapsedMs", elapsedMs);
+        if (state.attachHandoff != null) {
+            metadata.put("handoff", handoffMap(state.attachHandoff));
+        }
         long messageId = conversationService.appendMessage(state.conversation.id(), state.userId,
-                "ASSISTANT", "TEXT", content, metadata, state.trace.traceId(), LocalDateTime.now());
+                "ASSISTANT", "TEXT", content, toJson(metadata), state.trace.traceId(), LocalDateTime.now());
         state.lastMessageId = messageId;
         state.turn.setAssistantMessageId(messageId);
+    }
+
+    private static AiHandoffTarget offerHandoff(StreamState state, String text) {
+        if (state.handoffTarget == null) {
+            return null;
+        }
+        if (text == null || text.isBlank()) {
+            return state.handoffTarget;
+        }
+        String[] signals = {"转人工", "人工客服", "人工服务", "联系卖家", "联系商家",
+                "无法回答", "无法处理", "无法确认", "不清楚", "不知道",
+                "没有找到", "未找到", "建议您联系", "建议联系", "请咨询商家", "请咨询卖家"};
+        for (String signal : signals) {
+            if (text.contains(signal)) {
+                return state.handoffTarget;
+            }
+        }
+        return null;
+    }
+
+    private static Map<String, Object> handoffMap(AiHandoffTarget target) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("productId", target.productId());
+        map.put("shopId", target.shopId());
+        map.put("shopName", target.shopName());
+        return map;
     }
 
     private void recordChatResult(StreamState state, String result) {
@@ -545,6 +649,8 @@ public class AiChatService {
         private boolean finished;
         boolean paused;
         boolean fallback;
+        AiHandoffTarget handoffTarget;
+        AiHandoffTarget attachHandoff;
         Long lastMessageId;
         String confirmActionNo;
         long modelCallStartNanos;

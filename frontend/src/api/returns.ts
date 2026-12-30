@@ -2,6 +2,7 @@ import type {
   OrderReturnView,
   PageResult,
   ReturnReasonView,
+  ReturnRejectTemplateView,
   SellerShopSettingsView,
 } from '../types'
 import { apiRequest } from './http'
@@ -110,12 +111,53 @@ export function getSellerShopSettingsApi(): Promise<SellerShopSettingsView> {
   return apiRequest<SellerShopSettingsView>({ url: '/seller/shop', method: 'get' })
 }
 
+export interface SellerShopSettingsPayload {
+  logoUrl?: string
+  description?: string
+  announcement?: string
+  returnAddress?: string
+  lowStockThreshold?: number
+}
+
 export function updateSellerShopSettingsApi(
-  returnAddress: string,
+  data: SellerShopSettingsPayload,
 ): Promise<SellerShopSettingsView> {
   return apiRequest<SellerShopSettingsView>({
     url: '/seller/shop',
     method: 'put',
-    data: { returnAddress },
+    data,
+  })
+}
+
+export function listReturnRejectTemplatesApi(): Promise<ReturnRejectTemplateView[]> {
+  return apiRequest<ReturnRejectTemplateView[]>({
+    url: '/seller/return-reject-templates',
+    method: 'get',
+  })
+}
+
+export function createReturnRejectTemplateApi(content: string): Promise<ReturnRejectTemplateView> {
+  return apiRequest<ReturnRejectTemplateView>({
+    url: '/seller/return-reject-templates',
+    method: 'post',
+    data: { content },
+  })
+}
+
+export function updateReturnRejectTemplateApi(
+  id: number,
+  content: string,
+): Promise<ReturnRejectTemplateView> {
+  return apiRequest<ReturnRejectTemplateView>({
+    url: `/seller/return-reject-templates/${id}`,
+    method: 'put',
+    data: { content },
+  })
+}
+
+export function deleteReturnRejectTemplateApi(id: number): Promise<void> {
+  return apiRequest<void>({
+    url: `/seller/return-reject-templates/${id}`,
+    method: 'delete',
   })
 }

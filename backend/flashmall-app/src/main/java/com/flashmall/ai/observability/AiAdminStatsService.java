@@ -73,6 +73,10 @@ public class AiAdminStatsService {
                         + "FROM ai_knowledge_retrieval_logs WHERE created_at >= ? AND created_at < ?",
                 (rs, rowNum) -> new RetrievalTotals(rs.getLong("total"), rs.getDouble("avg_latency")),
                 from, to);
+        long feedbackUp = count("SELECT COUNT(*) FROM ai_message_feedback "
+                + "WHERE rating = 'UP' AND updated_at >= ? AND updated_at < ?", from, to);
+        long feedbackDown = count("SELECT COUNT(*) FROM ai_message_feedback "
+                + "WHERE rating = 'DOWN' AND updated_at >= ? AND updated_at < ?", from, to);
 
         TodayStats todayStats = new TodayStats(
                 conversations, userMessages, assistantMessages,
@@ -85,7 +89,8 @@ public class AiAdminStatsService {
                 actions.getOrDefault("REJECTED", 0L),
                 actions.getOrDefault("EXPIRED", 0L),
                 actions.getOrDefault("FAILED", 0L),
-                retrieval.total(), round(retrieval.avgLatencyMs()));
+                retrieval.total(), round(retrieval.avgLatencyMs()),
+                feedbackUp, feedbackDown);
 
         List<ToolStat> topTools = jdbcTemplate.query(
                 "SELECT tool_name, COUNT(*) AS calls, "
@@ -99,6 +104,28 @@ public class AiAdminStatsService {
                 from, to);
 
         return new AiStatsView(todayStats, dailyTrend(today, safeDays), topTools);
+    }
+
+    public List<AdminFeedbackRow> feedback(int limit) {
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        return jdbcTemplate.query(
+                "SELECT f.id, f.message_id, f.conversation_id, f.rating, f.reason, f.comment, "
+                        + "m.content AS message_content, f.created_at, f.updated_at "
+                        + "FROM ai_message_feedback f LEFT JOIN ai_messages m ON m.id = f.message_id "
+                        + "ORDER BY f.updated_at DESC, f.id DESC LIMIT ?",
+                (rs, rowNum) -> new AdminFeedbackRow(
+                        rs.getLong("id"),
+                        rs.getLong("message_id"),
+                        rs.getLong("conversation_id"),
+                        rs.getString("rating"),
+                        rs.getString("reason") == null ? "" : rs.getString("reason"),
+                        rs.getString("comment") == null ? "" : rs.getString("comment"),
+                        rs.getString("message_content") == null ? "" : rs.getString("message_content"),
+                        rs.getTimestamp("created_at") == null ? null
+                                : rs.getTimestamp("created_at").toLocalDateTime(),
+                        rs.getTimestamp("updated_at") == null ? null
+                                : rs.getTimestamp("updated_at").toLocalDateTime()),
+                safeLimit);
     }
 
     private List<DailyStats> dailyTrend(LocalDate today, int days) {
@@ -156,7 +183,13 @@ public class AiAdminStatsService {
                              double avgLatencyMs, long toolCalls, long toolErrors,
                              double avgToolDurationMs, long pendingActions, long executedActions,
                              long rejectedActions, long expiredActions, long failedActions,
-                             long retrievalLogs, double avgRetrievalLatencyMs) {
+                             long retrievalLogs, double avgRetrievalLatencyMs,
+                             long feedbackUp, long feedbackDown) {
+    }
+
+    public record AdminFeedbackRow(long id, long messageId, long conversationId, String rating,
+                                   String reason, String comment, String messageContent,
+                                   LocalDateTime createdAt, LocalDateTime updatedAt) {
     }
 
     public record DailyStats(String date, long calls, long tokens, long success, long failed,

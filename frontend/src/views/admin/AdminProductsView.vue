@@ -11,6 +11,8 @@ import {
   adminUpdateSkuInventoryApi,
 } from '../../api/admin'
 import {
+  sellerBatchAdjustStockApi,
+  sellerBatchUpdateProductStatusApi,
   sellerCreateProductApi,
   sellerGetProductApi,
   sellerListProductsApi,
@@ -20,6 +22,8 @@ import {
 } from '../../api/seller'
 import { listCategoriesApi } from '../../api/catalog'
 import { getErrorMessage } from '../../api/http'
+import { getSellerShopSettingsApi } from '../../api/returns'
+import ImageUploadField from '../../components/ImageUploadField.vue'
 import ProductImage from '../../components/ProductImage.vue'
 import { confirmDialog } from '../../utils/dialog'
 import { formatDateTime, formatMoney, productStatusClass, productStatusLabel } from '../../utils/format'
@@ -50,8 +54,41 @@ const loading = ref(false)
 const loaded = ref(false)
 const errorMessage = ref('')
 const statusBusyId = ref<number | null>(null)
+const lowStockThreshold = ref(10)
+const selectedIds = ref<number[]>([])
+const productTableRef = ref<{ clearSelection: () => void } | null>(null)
+const batchStockVisible = ref(false)
+const batchStockSaving = ref(false)
+const batchStockMode = ref<'INCREASE' | 'DECREASE' | 'SET'>('INCREASE')
+const batchStockValue = ref(0)
 
 let requestSeq = 0
+
+function handleSelectionChange(rows: Product[]): void {
+  selectedIds.value = rows.map((row) => row.id)
+}
+
+function clearSelection(): void {
+  productTableRef.value?.clearSelection()
+  selectedIds.value = []
+}
+
+function isLowStock(product: Product): boolean {
+  if (!isSellerMode.value) return false
+  return (product.skus ?? []).some(
+    (sku) => sku.enabled && Number(sku.stock) <= lowStockThreshold.value,
+  )
+}
+
+async function loadShopSettings(): Promise<void> {
+  if (!isSellerMode.value) return
+  try {
+    const settings = await getSellerShopSettingsApi()
+    lowStockThreshold.value = Number(settings.lowStockThreshold ?? 10)
+  } catch {
+    // 预警阈值加载失败时沿用默认值，不阻塞商品列表
+  }
+}
 
 function normalizeCategoryId(value: number | '' | undefined): number | undefined {
   return typeof value === 'number' ? value : undefined
@@ -103,6 +140,7 @@ async function loadProducts() {
 
 onMounted(() => {
   void loadCategories()
+  void loadShopSettings()
   void loadProducts()
 })
 
@@ -541,6 +579,72 @@ async function saveInventory() {
   }
 }
 
+// ---------- 批量操作 ----------
+async function handleBatchStatus(status: 'ON_SALE' | 'OFF_SHELF') {
+  if (!isSellerMode.value || selectedIds.value.length === 0) return
+  const label = status === 'ON_SALE' ? '上架' : '下架'
+  const ok = await confirmDialog(
+    `确定批量${label}选中的 ${selectedIds.value.length} 个商品吗？`,
+    `批量${label}商品`,
+    status === 'OFF_SHELF' ? 'warning' : 'info',
+  )
+  if (!ok) return
+  try {
+    const result = await sellerBatchUpdateProductStatusApi(selectedIds.value, status)
+    ElMessage.success(`已${label} ${result.updated} 个商品`)
+    clearSelection()
+    await loadProducts()
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, `批量${label}商品失败`))
+  }
+}
+
+function openBatchStock() {
+  if (!isSellerMode.value || selectedIds.value.length === 0) return
+  batchStockMode.value = 'INCREASE'
+  batchStockValue.value = 10
+  batchStockVisible.value = true
+}
+
+async function submitBatchStock() {
+  if (batchStockSaving.value || selectedIds.value.length === 0) return
+  const value = Number(batchStockValue.value)
+  if (!Number.isFinite(value) || value < 0 || !Number.isInteger(value)) {
+    ElMessage.warning('请填写正确的库存数值（不小于 0 的整数）')
+    return
+  }
+  const modeLabel =
+    batchStockMode.value === 'INCREASE'
+      ? `每个启用规格库存 +${value}`
+      : batchStockMode.value === 'DECREASE'
+        ? `每个启用规格库存 -${value}（最低为 0）`
+        : `每个启用规格库存统一设为 ${value}`
+  const ok = await confirmDialog(
+    `确定对选中的 ${selectedIds.value.length} 个商品执行：${modeLabel} 吗？`,
+    '批量调整库存',
+    'warning',
+  )
+  if (!ok) return
+  batchStockSaving.value = true
+  try {
+    const result = await sellerBatchAdjustStockApi(
+      selectedIds.value,
+      batchStockMode.value,
+      value,
+    )
+    ElMessage.success(
+      `已处理 ${result.updatedProducts} 个商品，更新 ${result.updatedSkus} 个规格库存`,
+    )
+    batchStockVisible.value = false
+    clearSelection()
+    await loadProducts()
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '批量调整库存失败，请稍后重试'))
+  } finally {
+    batchStockSaving.value = false
+  }
+}
+
 // ---------- 上架 / 下架 ----------
 async function handleToggleStatus(product: Product) {
   if (statusBusyId.value !== null) return
@@ -579,7 +683,32 @@ async function handleToggleStatus(product: Product) {
         <p v-if="isSellerMode">管理本店铺商品信息、多规格 SKU、规格库存与上下架状态；卖家上架商品可直接在前台展示</p>
         <p v-else>维护平台商品信息、多规格 SKU、规格库存与上下架状态；新建商品默认为下架</p>
       </div>
-      <el-button type="primary" round @click="openCreate">+ 新增商品</el-button>
+      <div class="head-actions">
+        <template v-if="isSellerMode">
+          <el-button
+            :disabled="selectedIds.length === 0"
+            data-testid="seller-batch-on-sale"
+            @click="handleBatchStatus('ON_SALE')"
+          >
+            批量上架{{ selectedIds.length ? `（${selectedIds.length}）` : '' }}
+          </el-button>
+          <el-button
+            :disabled="selectedIds.length === 0"
+            data-testid="seller-batch-off-shelf"
+            @click="handleBatchStatus('OFF_SHELF')"
+          >
+            批量下架{{ selectedIds.length ? `（${selectedIds.length}）` : '' }}
+          </el-button>
+          <el-button
+            :disabled="selectedIds.length === 0"
+            data-testid="seller-batch-stock"
+            @click="openBatchStock"
+          >
+            批量调库存
+          </el-button>
+        </template>
+        <el-button type="primary" round @click="openCreate">+ 新增商品</el-button>
+      </div>
     </div>
 
     <div class="fm-card admin-filter-card">
@@ -624,7 +753,16 @@ async function handleToggleStatus(product: Product) {
       </div>
       <template v-else>
         <div class="table-scroll">
-          <el-table v-loading="loading" :data="products" empty-text="暂无商品数据" style="width: 100%">
+          <el-table
+            ref="productTableRef"
+            v-loading="loading"
+            :data="products"
+            row-key="id"
+            empty-text="暂无商品数据"
+            style="width: 100%"
+            @selection-change="handleSelectionChange"
+          >
+            <el-table-column v-if="isSellerMode" type="selection" width="44" />
             <el-table-column label="商品" min-width="220">
               <template #default="{ row }">
                 <div class="product-cell">
@@ -656,9 +794,20 @@ async function handleToggleStatus(product: Product) {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="库存" width="76" align="center">
+            <el-table-column label="库存" width="108" align="center">
               <template #default="{ row }">
-                <span :class="{ 'stock-zero': row.stock <= 0 }">{{ row.stock }}</span>
+                <div class="stock-cell">
+                  <span :class="{ 'stock-zero': row.stock <= 0 }">{{ row.stock }}</span>
+                  <el-tag
+                    v-if="isLowStock(row as Product)"
+                    size="small"
+                    type="danger"
+                    effect="plain"
+                    data-testid="low-stock-tag"
+                  >
+                    低库存
+                  </el-tag>
+                </div>
               </template>
             </el-table-column>
             <el-table-column label="状态" width="88" align="center">
@@ -742,8 +891,11 @@ async function handleToggleStatus(product: Product) {
           <el-input v-model="productForm.name" maxlength="120" show-word-limit placeholder="请输入商品名称" />
         </el-form-item>
 
-        <el-form-item label="图片地址" prop="imageUrl">
-          <el-input v-model="productForm.imageUrl" maxlength="500" placeholder="选填，填入可访问的商品主图 URL" />
+        <el-form-item label="商品主图" prop="imageUrl">
+          <ImageUploadField
+            v-model="productForm.imageUrl"
+            placeholder="选填，填写图片地址或点击右侧上传图片"
+          />
         </el-form-item>
 
         <el-form-item label="商品描述" prop="description">
@@ -829,9 +981,13 @@ async function handleToggleStatus(product: Product) {
                   />
                 </template>
               </el-table-column>
-              <el-table-column label="规格图片地址（选填）" min-width="180">
+              <el-table-column label="规格图片（选填）" min-width="200">
                 <template #default="{ row }">
-                  <el-input v-model="row.imageUrl" maxlength="500" placeholder="留空则使用商品主图" />
+                  <ImageUploadField
+                    v-model="row.imageUrl"
+                    compact
+                    placeholder="留空使用商品主图"
+                  />
                 </template>
               </el-table-column>
             </el-table>
@@ -857,6 +1013,43 @@ async function handleToggleStatus(product: Product) {
         <el-button :disabled="savingProduct" @click="productDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="savingProduct" @click="saveProduct">
           {{ productMode === 'create' ? '创建商品' : '保存修改' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="batchStockVisible" title="批量调整库存" width="440px">
+      <p class="batch-stock-tip">
+        将对选中的 <strong>{{ selectedIds.length }}</strong> 个商品下全部启用规格统一调整库存；每个规格独立计算，减少时最低为 0。
+      </p>
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item label="调整方式">
+          <el-radio-group v-model="batchStockMode">
+            <el-radio-button value="INCREASE">增加</el-radio-button>
+            <el-radio-button value="DECREASE">减少</el-radio-button>
+            <el-radio-button value="SET">统一设为</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="batchStockMode === 'SET' ? '目标库存（每规格）' : '调整数量（每规格）'">
+          <el-input-number
+            v-model="batchStockValue"
+            :min="0"
+            :max="99999999"
+            :precision="0"
+            controls-position="right"
+            style="width: 180px"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button round :disabled="batchStockSaving" @click="batchStockVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          round
+          :loading="batchStockSaving"
+          data-testid="seller-batch-stock-submit"
+          @click="submitBatchStock"
+        >
+          确认调整
         </el-button>
       </template>
     </el-dialog>
@@ -924,6 +1117,27 @@ async function handleToggleStatus(product: Product) {
 </template>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stock-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.batch-stock-tip {
+  margin: 0 0 14px;
+  color: #6b5a50;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .product-cell {
   display: flex;
   align-items: center;

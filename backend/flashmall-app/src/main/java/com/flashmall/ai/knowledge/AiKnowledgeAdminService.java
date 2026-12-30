@@ -8,6 +8,7 @@ import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -82,6 +83,78 @@ public class AiKnowledgeAdminService {
 
     public int reindexAll() {
         return indexer.reindexAll();
+    }
+
+    public Map<String, Object> syncProductKnowledge() {
+        List<ProductSource> products = jdbcTemplate.query(
+                "SELECT id, shop_id, name, description FROM products WHERE status = 'ON_SALE' ORDER BY id",
+                (rs, rowNum) -> new ProductSource(rs.getLong("id"),
+                        rs.getObject("shop_id", Long.class),
+                        rs.getString("name") == null ? "" : rs.getString("name"),
+                        rs.getString("description") == null ? "" : rs.getString("description")));
+        List<ExistingProductDoc> docs = jdbcTemplate.query(
+                "SELECT id, product_id, title, content, owner_type, shop_id, status FROM ai_knowledge_docs "
+                        + "WHERE doc_type = 'PRODUCT_DESCRIPTION' AND product_id IS NOT NULL ORDER BY id",
+                (rs, rowNum) -> new ExistingProductDoc(rs.getLong("id"),
+                        rs.getLong("product_id"),
+                        rs.getString("title") == null ? "" : rs.getString("title"),
+                        rs.getString("content") == null ? "" : rs.getString("content"),
+                        rs.getString("owner_type") == null ? "" : rs.getString("owner_type"),
+                        rs.getObject("shop_id", Long.class),
+                        rs.getString("status") == null ? "" : rs.getString("status")));
+        Map<Long, ExistingProductDoc> byProduct = new java.util.LinkedHashMap<>();
+        for (ExistingProductDoc doc : docs) {
+            byProduct.putIfAbsent(doc.productId(), doc);
+        }
+        int created = 0;
+        int updated = 0;
+        int skipped = 0;
+        for (ProductSource product : products) {
+            String title = product.name() + " 商品说明";
+            String description = product.description().isBlank() ? "暂无详细描述" : product.description().trim();
+            String content = "商品名称：" + product.name() + "。\n商品介绍：" + description
+                    + "\n选购与使用说明：请根据商品详情页选择规格，收到商品后按照包装说明书使用；"
+                    + "如遇质量问题可在订单详情申请售后。";
+            String ownerType = product.shopId() == null ? "PLATFORM" : "SELLER";
+            String sourceUrl = "/products/" + product.id();
+            ExistingProductDoc existing = byProduct.get(product.id());
+            if (existing == null) {
+                store.insertDoc(new KnowledgeDocSave("PRODUCT_DESCRIPTION", ownerType, product.shopId(),
+                        product.id(), title, content, sourceUrl, false, "ENABLED"));
+                created++;
+                continue;
+            }
+            if ("DISABLED".equals(existing.status())) {
+                skipped++;
+                continue;
+            }
+            boolean changed = !existing.title().equals(title)
+                    || !existing.content().equals(content)
+                    || !existing.ownerType().equals(ownerType)
+                    || !java.util.Objects.equals(existing.shopId(), product.shopId());
+            if (!changed) {
+                skipped++;
+                continue;
+            }
+            store.updateDoc(existing.id(), new KnowledgeDocSave("PRODUCT_DESCRIPTION", ownerType,
+                    product.shopId(), product.id(), title, content, sourceUrl, false, "ENABLED"));
+            updated++;
+        }
+        int indexed = indexer.indexPendingDocuments();
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("created", created);
+        result.put("updated", updated);
+        result.put("skipped", skipped);
+        result.put("indexed", indexed);
+        result.put("totalOnSale", products.size());
+        return result;
+    }
+
+    private record ProductSource(long id, Long shopId, String name, String description) {
+    }
+
+    private record ExistingProductDoc(long id, long productId, String title, String content,
+                                      String ownerType, Long shopId, String status) {
     }
 
     public List<RetrievalLogRow> logs(int limit) {

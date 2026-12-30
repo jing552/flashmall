@@ -72,6 +72,8 @@ export interface ShopPublicView {
   id: number
   name: string
   description: string
+  logoUrl?: string
+  announcement?: string
   productCount: number
 }
 
@@ -302,7 +304,16 @@ export interface ReturnReasonView {
 export interface SellerShopSettingsView {
   shopId: number
   shopName: string
+  logoUrl: string
+  description: string
+  announcement: string
   returnAddress: string
+  lowStockThreshold: number
+}
+
+export interface ReturnRejectTemplateView {
+  id: number
+  content: string
 }
 
 export interface CreateOrderResponse {
@@ -855,13 +866,33 @@ export interface AiActionView {
   result?: { message?: string } | null
 }
 
+export interface AiMessageFeedback {
+  messageId?: number
+  rating: 'UP' | 'DOWN'
+  reason?: string
+  comment?: string
+  updatedAt?: string
+}
+
+export interface AiHandoff {
+  productId: number
+  shopId: number
+  shopName: string
+}
+
 export interface AiMessage {
   id: number
   role: 'USER' | 'ASSISTANT' | string
   messageType: 'TEXT' | 'ACTION_CARD' | string
   content: string
-  metadata?: { links?: AiLink[]; actionNo?: string; elapsedMs?: number } | null
+  metadata?: {
+    links?: AiLink[]
+    actionNo?: string
+    elapsedMs?: number
+    handoff?: AiHandoff
+  } | null
   action?: AiActionView | null
+  feedback?: AiMessageFeedback | null
   createdAt: string
 }
 
@@ -965,6 +996,20 @@ export interface AiAdminStatsToday {
   failedActions: number
   retrievalLogs: number
   avgRetrievalLatencyMs: number
+  feedbackUp: number
+  feedbackDown: number
+}
+
+export interface AiAdminFeedbackRow {
+  id: number
+  messageId: number
+  conversationId: number
+  rating: string
+  reason: string
+  comment: string
+  messageContent: string
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface AiAdminStatsDaily {

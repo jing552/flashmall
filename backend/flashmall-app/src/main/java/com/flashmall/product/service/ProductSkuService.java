@@ -57,15 +57,17 @@ public class ProductSkuService {
     private final InventoryMapper inventoryMapper;
     private final StockService stockService;
     private final ObjectMapper objectMapper;
+    private final LowStockAlertService lowStockAlertService;
 
     public ProductSkuService(ProductSkuMapper skuMapper, ProductMapper productMapper,
                              InventoryMapper inventoryMapper, StockService stockService,
-                             ObjectMapper objectMapper) {
+                             ObjectMapper objectMapper, LowStockAlertService lowStockAlertService) {
         this.skuMapper = skuMapper;
         this.productMapper = productMapper;
         this.inventoryMapper = inventoryMapper;
         this.stockService = stockService;
         this.objectMapper = objectMapper;
+        this.lowStockAlertService = lowStockAlertService;
     }
 
     public List<ProductSku> listEnabledByProductIds(Collection<Long> productIds) {
@@ -243,6 +245,7 @@ public class ProductSkuService {
         for (ProductSku sku : touched) {
             stockService.setStockAfterCommit(sku.getId(), sku.getStock() == null ? 0 : sku.getStock());
         }
+        lowStockAlertService.checkSkus(touched.stream().map(ProductSku::getId).toList());
     }
 
     @Transactional
@@ -278,6 +281,7 @@ public class ProductSkuService {
         skuMapper.updateById(sku);
         syncInventoryInternal(productId);
         stockService.setStockAfterCommit(skuId, stock);
+        lowStockAlertService.checkSkus(List.of(skuId));
         return new SkuStockView(productId, skuId, stock, skuMapper.sumEnabledStock(productId));
     }
 
@@ -317,6 +321,7 @@ public class ProductSkuService {
         for (ProductSku sku : changed) {
             stockService.setStockAfterCommit(sku.getId(), sku.getStock());
         }
+        lowStockAlertService.checkSkus(changed.stream().map(ProductSku::getId).toList());
         return new InventoryView(productId, targetStock);
     }
 

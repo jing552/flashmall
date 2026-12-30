@@ -1,6 +1,7 @@
 package com.flashmall.ai.store;
 
 import com.flashmall.ai.model.AiConversation;
+import com.flashmall.ai.model.AiFeedbackView;
 import com.flashmall.ai.model.AiMessage;
 import com.flashmall.ai.model.AiPendingAction;
 import java.sql.PreparedStatement;
@@ -142,6 +143,58 @@ public class AiStore {
 
     public void updateMessageMetadata(Long messageId, String metadata) {
         jdbcTemplate.update("UPDATE ai_messages SET metadata = ? WHERE id = ?", metadata, messageId);
+    }
+
+    public Optional<AiMessage> findUserMessage(Long messageId, Long userId) {
+        if (messageId == null || userId == null) {
+            return Optional.empty();
+        }
+        return queryOne("SELECT * FROM ai_messages WHERE id = ? AND user_id = ?", MESSAGE_MAPPER,
+                messageId, userId);
+    }
+
+    public Optional<AiFeedbackView> findFeedback(Long messageId, Long userId) {
+        if (messageId == null || userId == null) {
+            return Optional.empty();
+        }
+        return queryOne("SELECT message_id, rating, reason, comment, updated_at FROM ai_message_feedback "
+                        + "WHERE message_id = ? AND user_id = ?",
+                (rs, rowNum) -> new AiFeedbackView(
+                        rs.getLong("message_id"),
+                        rs.getString("rating"),
+                        rs.getString("reason") == null ? "" : rs.getString("reason"),
+                        rs.getString("comment") == null ? "" : rs.getString("comment"),
+                        toLocal(rs.getTimestamp("updated_at"))),
+                messageId, userId);
+    }
+
+    public List<AiFeedbackView> findFeedbackByMessageIds(Long userId, java.util.Collection<Long> messageIds) {
+        if (userId == null || messageIds == null || messageIds.isEmpty()) {
+            return List.of();
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(messageIds.size(), "?"));
+        List<Object> args = new java.util.ArrayList<>();
+        args.add(userId);
+        args.addAll(messageIds);
+        return jdbcTemplate.query("SELECT message_id, rating, reason, comment, updated_at FROM ai_message_feedback "
+                        + "WHERE user_id = ? AND message_id IN (" + placeholders + ")",
+                (rs, rowNum) -> new AiFeedbackView(
+                        rs.getLong("message_id"),
+                        rs.getString("rating"),
+                        rs.getString("reason") == null ? "" : rs.getString("reason"),
+                        rs.getString("comment") == null ? "" : rs.getString("comment"),
+                        toLocal(rs.getTimestamp("updated_at"))),
+                args.toArray());
+    }
+
+    public void upsertFeedback(Long messageId, Long conversationId, Long userId, String rating,
+                               String reason, String comment, LocalDateTime now) {
+        jdbcTemplate.update("INSERT INTO ai_message_feedback "
+                        + "(message_id, conversation_id, user_id, rating, reason, comment, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE "
+                        + "rating = VALUES(rating), reason = VALUES(reason), comment = VALUES(comment), "
+                        + "updated_at = VALUES(updated_at)",
+                messageId, conversationId, userId, rating, reason, comment, now, now);
     }
 
     public long insertAction(String actionNo, Long userId, Long conversationId, String replyId,

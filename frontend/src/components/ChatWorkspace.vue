@@ -8,6 +8,7 @@ import {
   listMessagesApi,
   markConversationReadApi,
   sendMessageApi,
+  startConversationApi,
 } from '../api/chat'
 import { ApiError, getErrorMessage } from '../api/http'
 import ProductImage from './ProductImage.vue'
@@ -126,8 +127,15 @@ async function loadConversations() {
     if (seq !== conversationSeq) return
     conversations.value = result.records
     sortConversations()
-    const queryId = Number(route.query.conversationId)
     let target = activeId.value
+    const queryProductId = Number(route.query.productId)
+    if (props.mode === 'buyer' && Number.isInteger(queryProductId) && queryProductId > 0) {
+      const started = await startConversationApi(queryProductId)
+      if (seq !== conversationSeq) return
+      upsertConversation(started)
+      target = started.id
+    }
+    const queryId = Number(route.query.conversationId)
     if (!target && Number.isInteger(queryId) && queryId > 0) target = queryId
     if (!target && props.mode === 'seller' && result.records.length > 0) {
       target = result.records[0].id

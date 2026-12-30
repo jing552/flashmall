@@ -59,6 +59,7 @@ public class OrderPersistenceService {
     private final OrderTimeoutPublisher orderTimeoutPublisher;
     private final CouponService couponService;
     private final SeckillService seckillService;
+    private final com.flashmall.product.service.LowStockAlertService lowStockAlertService;
 
     public OrderPersistenceService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                                    OrderSubOrderMapper orderSubOrderMapper,
@@ -66,7 +67,8 @@ public class OrderPersistenceService {
                                    ProductMapper productMapper, ProductSkuMapper skuMapper, ShopMapper shopMapper,
                                    ProductSkuService skuService,
                                    OrderTimeoutPublisher orderTimeoutPublisher, CouponService couponService,
-                                   SeckillService seckillService) {
+                                   SeckillService seckillService,
+                                   com.flashmall.product.service.LowStockAlertService lowStockAlertService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.orderSubOrderMapper = orderSubOrderMapper;
@@ -79,6 +81,7 @@ public class OrderPersistenceService {
         this.orderTimeoutPublisher = orderTimeoutPublisher;
         this.couponService = couponService;
         this.seckillService = seckillService;
+        this.lowStockAlertService = lowStockAlertService;
     }
 
     @Transactional
@@ -195,6 +198,7 @@ public class OrderPersistenceService {
         for (Long productId : productIds) {
             skuService.syncInventory(productId);
         }
+        lowStockAlertService.checkSkus(skuIds);
 
         if (!skuIds.isEmpty() && message.seckillActivityId() == null) {
             cartItemMapper.delete(Wrappers.<CartItem>lambdaQuery()

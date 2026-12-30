@@ -38,5 +38,120 @@
     "query": "数码家电质保多久",
     "docType": "AFTER_SALES_RULE",
     "expectedTitleContains": "数码家电质保售后规则模板"
+  },
+  {
+    "query": "支付成功后多久发货",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "平台配送与订单常见问题"
+  },
+  {
+    "query": "订单多久不支付会取消",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "平台配送与订单常见问题"
+  },
+  {
+    "query": "怎么申请退货退款",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "平台配送与订单常见问题"
+  },
+  {
+    "query": "退款需要什么原因和凭证",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "平台配送与订单常见问题"
+  },
+  {
+    "query": "消费一元能得多少积分",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "积分、签到与优惠券常见问题"
+  },
+  {
+    "query": "连续签到第七天奖励多少积分",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "积分、签到与优惠券常见问题"
+  },
+  {
+    "query": "同一张优惠券能跨店使用吗",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "积分、签到与优惠券常见问题"
+  },
+  {
+    "query": "优惠券每店最多叠加几张",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "积分、签到与优惠券常见问题"
+  },
+  {
+    "query": "积分兑换记录在哪里看",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "积分、签到与优惠券常见问题"
+  },
+  {
+    "query": "每日签到断签后怎么计算",
+    "docType": "PLATFORM_FAQ",
+    "expectedTitleContains": "积分、签到与优惠券常见问题"
+  },
+  {
+    "query": "不支持七天无理由退货的商品有哪些",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "通用七天无理由退货规则模板"
+  },
+  {
+    "query": "已拆封食品可以无理由退货吗",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "通用七天无理由退货规则模板"
+  },
+  {
+    "query": "退货退款后积分和优惠券怎么处理",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "通用七天无理由退货规则模板"
+  },
+  {
+    "query": "定制商品发货后能七天无理由退货吗",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "生鲜与定制商品售后规则模板"
+  },
+  {
+    "query": "生鲜商品签收后多久联系商家",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "生鲜与定制商品售后规则模板"
+  },
+  {
+    "query": "售后凭证最多上传几张",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "生鲜与定制商品售后规则模板"
+  },
+  {
+    "query": "数码家电几天内出现性能故障可以退货",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "数码家电质保售后规则模板"
+  },
+  {
+    "query": "数码产品进水或私自拆修还能质保吗",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "数码家电质保售后规则模板"
+  },
+  {
+    "query": "数码家电申请售后需要什么材料",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "数码家电质保售后规则模板"
+  },
+  {
+    "query": "家电质保换货维修期限",
+    "docType": "AFTER_SALES_RULE",
+    "expectedTitleContains": "数码家电质保售后规则模板"
+  },
+  {
+    "query": "商品介绍和选购使用说明",
+    "docType": "PRODUCT_DESCRIPTION",
+    "expectedTitleContains": "商品说明"
+  },
+  {
+    "query": "商品质量问题怎么在订单详情申请售后",
+    "docType": "PRODUCT_DESCRIPTION",
+    "expectedTitleContains": "商品说明"
+  },
+  {
+    "query": "商品详情页怎么选择规格",
+    "docType": "PRODUCT_DESCRIPTION",
+    "expectedTitleContains": "商品说明"
   }
 ]

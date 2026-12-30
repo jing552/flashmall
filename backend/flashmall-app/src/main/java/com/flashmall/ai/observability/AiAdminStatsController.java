@@ -21,4 +21,10 @@ public class AiAdminStatsController {
             @RequestParam(defaultValue = "7") int days) {
         return ApiResponse.ok(statsService.stats(days));
     }
+
+    @GetMapping("/feedback")
+    public ApiResponse<java.util.List<AiAdminStatsService.AdminFeedbackRow>> feedback(
+            @RequestParam(defaultValue = "50") int limit) {
+        return ApiResponse.ok(statsService.feedback(limit));
+    }
 }

@@ -74,6 +74,11 @@ public class AiKnowledgeAdminController {
         return ApiResponse.ok(Map.of("indexed", adminService.reindexAll()));
     }
 
+    @PostMapping("/products/sync")
+    public ApiResponse<Map<String, Object>> syncProducts() {
+        return ApiResponse.ok(adminService.syncProductKnowledge());
+    }
+
     @GetMapping("/logs")
     public ApiResponse<List<RetrievalLogRow>> logs(@RequestParam(defaultValue = "50") int limit) {
         return ApiResponse.ok(adminService.logs(limit));

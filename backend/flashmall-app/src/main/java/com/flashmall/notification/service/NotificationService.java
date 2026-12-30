@@ -31,6 +31,7 @@ public class NotificationService {
     public static final String TYPE_RETURN_SHIPPED = "RETURN_SHIPPED";
     public static final String TYPE_RETURN_COMPLETED = "RETURN_COMPLETED";
     public static final String TYPE_RETURN_AUTO_CLOSED = "RETURN_AUTO_CLOSED";
+    public static final String TYPE_LOW_STOCK = "LOW_STOCK";
 
     private final NotificationMapper notificationMapper;
 
@@ -139,6 +140,15 @@ public class NotificationService {
         create(buyerUserId, TYPE_RETURN_AUTO_CLOSED, label + "已自动关闭",
                 label + " " + returnNo + " 因卖家超时未审核已自动关闭，如仍需售后请重新申请。",
                 "/orders?section=returns", returnId);
+    }
+
+    public void notifyLowStock(Long sellerUserId, String shopName, String productName,
+                               String specSummary, int stock, int threshold, Long skuId) {
+        String spec = specSummary == null || specSummary.isBlank() || "默认规格".equals(specSummary)
+                ? "" : "（" + snippet(specSummary, 80) + "）";
+        String content = "店铺「" + shopName + "」商品「" + snippet(productName, 80) + "」" + spec
+                + "库存仅剩 " + stock + " 件（预警阈值 " + threshold + " 件），请及时补货。";
+        create(sellerUserId, TYPE_LOW_STOCK, "商品库存不足提醒", content, "/seller/products", skuId);
     }
 
     public void notifySellerApplicationApproved(Long userId, String shopName, Long applicationId) {

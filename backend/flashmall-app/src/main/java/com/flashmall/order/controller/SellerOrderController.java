@@ -52,6 +52,15 @@ public class SellerOrderController {
         return ApiResponse.ok(sellerOrderService.statsForShop(shopId));
     }
 
+    @GetMapping("/export")
+    public ApiResponse<java.util.Map<String, String>> export(
+            @AuthenticationPrincipal AuthenticatedUser currentUser,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword) {
+        Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
+        return ApiResponse.ok(sellerOrderService.exportForShop(shopId, status, keyword));
+    }
+
     @PostMapping("/{id}/ship")
     public ApiResponse<SellerOrderView> ship(@AuthenticationPrincipal AuthenticatedUser currentUser,
                                              @PathVariable Long id,

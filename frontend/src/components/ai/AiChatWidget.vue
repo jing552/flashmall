@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { useAiStore } from '../../stores/ai'
+import type { AiChatContext } from '../../api/ai'
+import { useAiStore, type AiDisplayMessage } from '../../stores/ai'
 import { confirmDialog } from '../../utils/dialog'
 import { renderMarkdown } from '../../utils/markdown'
 import type { AiConversation } from '../../types'
 import AiActionCard from './AiActionCard.vue'
 
+const route = useRoute()
 const router = useRouter()
 const ai = useAiStore()
+
+const feedbackOpenKey = ref<string | null>(null)
+const feedbackReason = ref('')
+const feedbackComment = ref('')
+const feedbackSubmitting = ref(false)
+const feedbackReasons = ['回答不准确', '没有解决我的问题', '信息过时或错误', '语气或表达不佳', '其他']
 
 const draft = ref('')
 const scrollRef = ref<HTMLElement | null>(null)
@@ -143,10 +151,74 @@ function formatDuration(ms?: number): string {
   return `用时 ${(ms / 1000).toFixed(1)}s`
 }
 
+function currentChatContext(): AiChatContext | undefined {
+  const productMatch = /^\/products\/(\d+)/.exec(route.path)
+  if (productMatch) return { productId: Number(productMatch[1]) }
+  const orderMatch = /^\/orders\/(\d+)/.exec(route.path)
+  if (orderMatch) return { orderId: Number(orderMatch[1]) }
+  return undefined
+}
+
 async function handleRegenerate(): Promise<void> {
   autoScroll.value = true
-  await ai.regenerateLast()
+  await ai.regenerateLast(currentChatContext())
   void nextTick(() => scrollToBottom(true))
+}
+
+function openFeedback(msg: AiDisplayMessage): void {
+  if (feedbackOpenKey.value === msg.key) {
+    feedbackOpenKey.value = null
+    return
+  }
+  feedbackOpenKey.value = msg.key
+  feedbackReason.value = msg.feedback?.reason || ''
+  feedbackComment.value = msg.feedback?.comment || ''
+}
+
+async function submitUpFeedback(msg: AiDisplayMessage): Promise<void> {
+  if (feedbackSubmitting.value || msg.feedback?.rating === 'UP') return
+  feedbackSubmitting.value = true
+  try {
+    await ai.submitFeedback(msg, { rating: 'UP' })
+    feedbackOpenKey.value = null
+    ElMessage.success('感谢您的反馈')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '反馈提交失败，请稍后重试')
+  } finally {
+    feedbackSubmitting.value = false
+  }
+}
+
+function handleDownClick(msg: AiDisplayMessage): void {
+  if (msg.feedback?.rating === 'UP') {
+    feedbackOpenKey.value = null
+    openFeedback(msg)
+    return
+  }
+  openFeedback(msg)
+}
+
+async function submitDownFeedback(msg: AiDisplayMessage): Promise<void> {
+  if (feedbackSubmitting.value) return
+  feedbackSubmitting.value = true
+  try {
+    await ai.submitFeedback(msg, {
+      rating: 'DOWN',
+      reason: feedbackReason.value,
+      comment: feedbackComment.value.trim(),
+    })
+    feedbackOpenKey.value = null
+    ElMessage.success('感谢反馈，我们会持续改进')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '反馈提交失败，请稍后重试')
+  } finally {
+    feedbackSubmitting.value = false
+  }
+}
+
+function contactSeller(msg: AiDisplayMessage): void {
+  if (!msg.handoff?.productId) return
+  openLink(`/messages?productId=${msg.handoff.productId}`)
 }
 
 function openLink(url: string): void {
@@ -165,7 +237,7 @@ async function handleSend(): Promise<void> {
   const text = draft.value.trim()
   draft.value = ''
   autoScroll.value = true
-  await ai.sendMessage(text)
+  await ai.sendMessage(text, currentChatContext())
 }
 
 function handleConfirm(actionNo: string): void {
@@ -522,6 +594,84 @@ onBeforeUnmount(() => {
                         @click="handleRegenerate"
                       >
                         重试
+                      </button>
+                      <span
+                        v-if="!msg.error && msg.serverId"
+                        class="ai-feedback-actions"
+                      >
+                        <button
+                          type="button"
+                          class="ai-feedback-btn"
+                          :class="{ active: msg.feedback?.rating === 'UP' }"
+                          title="有帮助"
+                          aria-label="有帮助"
+                          data-testid="ai-feedback-up"
+                          :disabled="feedbackSubmitting"
+                          @click="submitUpFeedback(msg)"
+                        >
+                          👍
+                        </button>
+                        <button
+                          type="button"
+                          class="ai-feedback-btn"
+                          :class="{ active: msg.feedback?.rating === 'DOWN' }"
+                          title="需要改进"
+                          aria-label="需要改进"
+                          data-testid="ai-feedback-down"
+                          :disabled="feedbackSubmitting"
+                          @click="handleDownClick(msg)"
+                        >
+                          👎
+                        </button>
+                      </span>
+                    </div>
+                    <div
+                      v-if="feedbackOpenKey === msg.key"
+                      class="ai-feedback-panel"
+                      data-testid="ai-feedback-panel"
+                    >
+                      <div class="ai-feedback-reasons">
+                        <button
+                          v-for="reason in feedbackReasons"
+                          :key="reason"
+                          type="button"
+                          class="ai-feedback-reason"
+                          :class="{ active: feedbackReason === reason }"
+                          @click="feedbackReason = feedbackReason === reason ? '' : reason"
+                        >
+                          {{ reason }}
+                        </button>
+                      </div>
+                      <textarea
+                        v-model="feedbackComment"
+                        class="ai-feedback-comment"
+                        rows="2"
+                        maxlength="200"
+                        placeholder="补充说明（选填）"
+                        data-testid="ai-feedback-comment"
+                      ></textarea>
+                      <div class="ai-feedback-submit-row">
+                        <button type="button" class="ai-mini-btn" @click="feedbackOpenKey = null">取消</button>
+                        <button
+                          type="button"
+                          class="ai-mini-btn primary"
+                          data-testid="ai-feedback-submit"
+                          :disabled="feedbackSubmitting"
+                          @click="submitDownFeedback(msg)"
+                        >
+                          {{ feedbackSubmitting ? '提交中...' : '提交反馈' }}
+                        </button>
+                      </div>
+                    </div>
+                    <div v-if="msg.handoff" class="ai-handoff-row">
+                      <button
+                        type="button"
+                        class="ai-handoff-btn"
+                        data-testid="ai-handoff-btn"
+                        :disabled="ai.busy"
+                        @click="contactSeller(msg)"
+                      >
+                        联系卖家：{{ msg.handoff.shopName }} →
                       </button>
                     </div>
                     <div v-if="msg.links && msg.links.length > 0" class="ai-links">
@@ -956,6 +1106,117 @@ onBeforeUnmount(() => {
 .ai-copy-btn:hover {
   border-color: #f2c3a4;
   color: #c24a14;
+}
+
+.ai-feedback-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ai-feedback-btn {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #f0e2d8;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.72;
+}
+
+.ai-feedback-btn:hover:not(:disabled),
+.ai-feedback-btn.active {
+  border-color: #f2a778;
+  background: #fff3e8;
+  opacity: 1;
+}
+
+.ai-feedback-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ai-feedback-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #f2dfd3;
+  border-radius: 10px;
+  background: #fffaf6;
+}
+
+.ai-feedback-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-feedback-reason {
+  padding: 4px 9px;
+  border: 1px solid #f0e2d8;
+  border-radius: 999px;
+  background: #fff;
+  color: #7c685c;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ai-feedback-reason.active {
+  border-color: #f0a67c;
+  background: #fff0e2;
+  color: #c24a14;
+  font-weight: 600;
+}
+
+.ai-feedback-comment {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid #f0e2d8;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.ai-feedback-comment:focus {
+  border-color: #f0a67c;
+}
+
+.ai-feedback-submit-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ai-handoff-row {
+  display: flex;
+}
+
+.ai-handoff-btn {
+  padding: 6px 12px;
+  border: 1px solid #f0a67c;
+  border-radius: 999px;
+  background: #fff3e6;
+  color: #c24a14;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ai-handoff-btn:hover:not(:disabled) {
+  background: #ffe7d1;
+}
+
+.ai-handoff-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .ai-links {

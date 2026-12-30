@@ -42,6 +42,17 @@ export function sellerOrderStatsApi(): Promise<SellerOrderStatsView> {
   return apiRequest<SellerOrderStatsView>({ url: '/seller/orders/stats', method: 'get' })
 }
 
+export function sellerExportOrdersApi(params: {
+  status?: string
+  keyword?: string
+}): Promise<{ filename: string; content: string }> {
+  return apiRequest<{ filename: string; content: string }>({
+    url: '/seller/orders/export',
+    method: 'get',
+    params,
+  })
+}
+
 export interface ShipOrderPayload {
   logisticsCompany: string
   logisticsNo: string
@@ -106,6 +117,29 @@ export function sellerUpdateSkuInventoryApi(
     url: `/seller/products/${productId}/skus/${skuId}/inventory`,
     method: 'put',
     data: { stock },
+  })
+}
+
+export function sellerBatchUpdateProductStatusApi(
+  ids: number[],
+  status: 'ON_SALE' | 'OFF_SHELF',
+): Promise<{ updated: number }> {
+  return apiRequest<{ updated: number }>({
+    url: '/seller/products/batch-status',
+    method: 'post',
+    data: { ids, status },
+  })
+}
+
+export function sellerBatchAdjustStockApi(
+  ids: number[],
+  mode: 'INCREASE' | 'DECREASE' | 'SET',
+  value: number,
+): Promise<{ updatedProducts: number; updatedSkus: number }> {
+  return apiRequest<{ updatedProducts: number; updatedSkus: number }>({
+    url: '/seller/products/batch-stock',
+    method: 'post',
+    data: { ids, mode, value },
   })
 }
 

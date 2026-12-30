@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
 import com.flashmall.common.exception.ErrorCode;
+import com.flashmall.product.dto.BatchProductStatusRequest;
+import com.flashmall.product.dto.BatchProductStockRequest;
 import com.flashmall.product.dto.InventoryUpdateRequest;
 import com.flashmall.product.dto.ProductCreateRequest;
 import com.flashmall.product.dto.ProductStatusRequest;
@@ -137,6 +139,65 @@ public class ProductService {
     @Transactional
     public ProductView changeStatusForShop(Long shopId, Long id, ProductStatusRequest request) {
         return changeStatusInternal(requireOwnedProduct(shopId, id), request);
+    }
+
+    @Transactional
+    public Map<String, Object> batchChangeStatusForShop(Long shopId, BatchProductStatusRequest request) {
+        ProductStatus status = ProductStatus.parse(request.status());
+        List<Product> products = requireOwnedProducts(shopId, request.ids());
+        for (Product product : products) {
+            product.setStatus(status.name());
+            productMapper.updateById(product);
+        }
+        cacheService.bumpProductVersion();
+        return Map.of("updated", products.size());
+    }
+
+    @Transactional
+    public Map<String, Object> batchAdjustStockForShop(Long shopId, BatchProductStockRequest request) {
+        String mode = request.mode() == null ? "" : request.mode().trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("INCREASE", "DECREASE", "SET").contains(mode)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的库存调整方式");
+        }
+        int value = request.value() == null ? 0 : request.value();
+        List<Product> products = requireOwnedProducts(shopId, request.ids());
+        int updatedSkus = 0;
+        for (Product product : products) {
+            for (ProductSkuView sku : skuService.viewsByProductId(product.getId())) {
+                int current = sku.stock();
+                int target = switch (mode) {
+                    case "INCREASE" -> (int) Math.min(99999999L, (long) current + value);
+                    case "DECREASE" -> Math.max(0, current - value);
+                    default -> Math.min(99999999, value);
+                };
+                if (target != current) {
+                    skuService.updateSkuStock(product.getId(), sku.id(), target);
+                    updatedSkus++;
+                }
+            }
+        }
+        if (updatedSkus > 0) {
+            cacheService.bumpProductVersion();
+        }
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("updatedProducts", products.size());
+        result.put("updatedSkus", updatedSkus);
+        return result;
+    }
+
+    private List<Product> requireOwnedProducts(Long shopId, List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择要操作的商品");
+        }
+        Set<Long> uniqueIds = new java.util.LinkedHashSet<>(ids);
+        if (uniqueIds.contains(null)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "商品编号不正确");
+        }
+        List<Product> products = new ArrayList<>(uniqueIds.size());
+        for (Long id : uniqueIds) {
+            products.add(requireOwnedProduct(shopId, id));
+        }
+        return products;
     }
 
     private ProductView changeStatusInternal(Product product, ProductStatusRequest request) {

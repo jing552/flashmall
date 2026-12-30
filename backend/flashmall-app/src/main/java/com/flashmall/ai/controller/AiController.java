@@ -2,9 +2,11 @@ package com.flashmall.ai.controller;
 
 import com.flashmall.ai.model.AiActionView;
 import com.flashmall.ai.model.AiConversationView;
+import com.flashmall.ai.model.AiFeedbackView;
 import com.flashmall.ai.model.AiMessageView;
 import com.flashmall.ai.service.AiChatService;
 import com.flashmall.ai.service.AiConversationService;
+import com.flashmall.ai.service.AiFeedbackService;
 import com.flashmall.common.api.ApiResponse;
 import com.flashmall.common.api.PageResult;
 import com.flashmall.common.exception.BusinessException;
@@ -29,10 +31,13 @@ public class AiController {
 
     private final AiChatService chatService;
     private final AiConversationService conversationService;
+    private final AiFeedbackService feedbackService;
 
-    public AiController(AiChatService chatService, AiConversationService conversationService) {
+    public AiController(AiChatService chatService, AiConversationService conversationService,
+                        AiFeedbackService feedbackService) {
         this.chatService = chatService;
         this.conversationService = conversationService;
+        this.feedbackService = feedbackService;
     }
 
     @GetMapping("/config")
@@ -45,7 +50,21 @@ public class AiController {
                            @RequestBody ChatRequest request) {
         Long userId = requireUser(currentUser);
         return chatService.chat(userId, request == null ? null : request.conversationNo(),
-                request == null ? null : request.message());
+                request == null ? null : request.message(),
+                request == null ? null : request.productId(),
+                request == null ? null : request.orderId());
+    }
+
+    @PostMapping("/messages/{messageId}/feedback")
+    public ApiResponse<AiFeedbackView> feedback(@AuthenticationPrincipal AuthenticatedUser currentUser,
+                                                @PathVariable Long messageId,
+                                                @RequestBody FeedbackRequest request) {
+        Long userId = requireUser(currentUser);
+        chatService.requireEnabled();
+        return ApiResponse.ok(feedbackService.saveFeedback(userId, messageId,
+                request == null ? null : request.rating(),
+                request == null ? null : request.reason(),
+                request == null ? null : request.comment()));
     }
 
     @PostMapping("/actions/{actionNo}/confirm")
@@ -120,7 +139,10 @@ public class AiController {
         return Math.max(1, Math.min(100, size));
     }
 
-    public record ChatRequest(String conversationNo, String message) {
+    public record ChatRequest(String conversationNo, String message, Long productId, Long orderId) {
+    }
+
+    public record FeedbackRequest(String rating, String reason, String comment) {
     }
 
     public record ConfirmRequest(Boolean approved) {

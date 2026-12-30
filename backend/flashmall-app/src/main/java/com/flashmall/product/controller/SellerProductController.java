@@ -2,6 +2,8 @@ package com.flashmall.product.controller;
 
 import com.flashmall.common.api.ApiResponse;
 import com.flashmall.common.api.PageResult;
+import com.flashmall.product.dto.BatchProductStatusRequest;
+import com.flashmall.product.dto.BatchProductStockRequest;
 import com.flashmall.product.dto.InventoryUpdateRequest;
 import com.flashmall.product.dto.ProductCreateRequest;
 import com.flashmall.product.dto.ProductStatusRequest;
@@ -12,6 +14,7 @@ import com.flashmall.product.vo.InventoryView;
 import com.flashmall.product.vo.ProductView;
 import com.flashmall.product.vo.SkuStockView;
 import com.flashmall.shop.service.ShopService;
+import java.util.Map;
 import com.flashmall.user.security.AuthenticatedUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -82,6 +85,22 @@ public class SellerProductController {
                                                  @Valid @RequestBody ProductStatusRequest request) {
         Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
         return ApiResponse.ok(productService.changeStatusForShop(shopId, id, request));
+    }
+
+    @PostMapping("/batch-status")
+    public ApiResponse<Map<String, Object>> batchChangeStatus(
+            @AuthenticationPrincipal AuthenticatedUser currentUser,
+            @Valid @RequestBody BatchProductStatusRequest request) {
+        Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
+        return ApiResponse.ok(productService.batchChangeStatusForShop(shopId, request));
+    }
+
+    @PostMapping("/batch-stock")
+    public ApiResponse<Map<String, Object>> batchAdjustStock(
+            @AuthenticationPrincipal AuthenticatedUser currentUser,
+            @Valid @RequestBody BatchProductStockRequest request) {
+        Long shopId = shopService.requireShopBySellerId(currentUser.id()).getId();
+        return ApiResponse.ok(productService.batchAdjustStockForShop(shopId, request));
     }
 
     @GetMapping("/{id}/inventory")

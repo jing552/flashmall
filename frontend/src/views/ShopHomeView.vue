@@ -195,7 +195,10 @@ function reloadProducts() {
 
     <template v-else-if="shop">
       <section class="shop-hero fm-card">
-        <div class="shop-hero-icon">🏪</div>
+        <div v-if="shop.logoUrl" class="shop-hero-logo">
+          <img :src="shop.logoUrl" :alt="shop.name" loading="lazy" />
+        </div>
+        <div v-else class="shop-hero-icon">🏪</div>
         <div class="shop-hero-main">
           <span class="shop-kicker">FlashMall 店铺</span>
           <h1 class="shop-home-name">{{ shop.name }}</h1>
@@ -209,6 +212,14 @@ function reloadProducts() {
           <el-button round @click="router.push({ name: 'home' })">返回首页</el-button>
         </div>
       </section>
+
+      <div v-if="shop.announcement" class="shop-announcement fm-card" data-testid="shop-announcement">
+        <span class="shop-announcement-icon" aria-hidden="true">📢</span>
+        <div>
+          <strong>店铺公告</strong>
+          <p>{{ shop.announcement }}</p>
+        </div>
+      </div>
 
       <div class="shop-products-head">
         <div>
@@ -337,6 +348,52 @@ function reloadProducts() {
   background: linear-gradient(135deg, #fff0e5, #ffe2d1);
   font-size: 30px;
   box-shadow: inset 0 0 0 1px rgba(244, 81, 30, 0.08);
+}
+
+.shop-hero-logo {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(244, 81, 30, 0.1);
+}
+
+.shop-hero-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.shop-announcement {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  background: #fffaf4;
+  border: 1px solid #f5e3d6;
+}
+
+.shop-announcement-icon {
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.shop-announcement strong {
+  color: #8a4b24;
+  font-size: 13px;
+}
+
+.shop-announcement p {
+  margin: 4px 0 0;
+  color: #6b5a50;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .shop-hero-main {
@@ -524,6 +581,13 @@ function reloadProducts() {
     height: 52px;
     border-radius: 14px;
     font-size: 24px;
+  }
+
+  .shop-hero-logo {
+    flex-basis: 52px;
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
   }
 }
 

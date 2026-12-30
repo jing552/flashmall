@@ -13,6 +13,9 @@ public class Shop {
     private Long sellerUserId;
     private String name;
     private String description;
+    private String logoUrl;
+    private String announcement;
+    private Integer lowStockThreshold;
     private String returnAddress;
     private String status;
     private LocalDateTime createdAt;
@@ -48,6 +51,30 @@ public class Shop {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getLogoUrl() {
+        return logoUrl;
+    }
+
+    public void setLogoUrl(String logoUrl) {
+        this.logoUrl = logoUrl;
+    }
+
+    public String getAnnouncement() {
+        return announcement;
+    }
+
+    public void setAnnouncement(String announcement) {
+        this.announcement = announcement;
+    }
+
+    public Integer getLowStockThreshold() {
+        return lowStockThreshold;
+    }
+
+    public void setLowStockThreshold(Integer lowStockThreshold) {
+        this.lowStockThreshold = lowStockThreshold;
     }
 
     public String getReturnAddress() {

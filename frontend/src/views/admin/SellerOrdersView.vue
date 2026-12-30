@@ -2,7 +2,12 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { ApiError, getErrorMessage } from '../../api/http'
-import { sellerListOrdersApi, sellerOrderStatsApi, sellerShipOrderApi } from '../../api/seller'
+import {
+  sellerExportOrdersApi,
+  sellerListOrdersApi,
+  sellerOrderStatsApi,
+  sellerShipOrderApi,
+} from '../../api/seller'
 import { formatDateTime, formatMoney, ORDER_STATUS_OPTIONS, orderStatusClass, orderStatusLabel } from '../../utils/format'
 import type { SellerOrderStatsView, SellerOrderView } from '../../types'
 
@@ -22,6 +27,7 @@ const stats = ref<SellerOrderStatsView | null>(null)
 const statsLoading = ref(false)
 const statsError = ref('')
 const shippingId = ref<number | null>(null)
+const exporting = ref(false)
 const shipDialogVisible = ref(false)
 const shipTarget = ref<SellerOrderView | null>(null)
 const shipFormRef = ref<FormInstance>()
@@ -115,6 +121,33 @@ function changePage(nextPage: number) {
   void loadOrders()
 }
 
+async function exportOrders() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const file = await sellerExportOrdersApi({
+      ...(appliedStatus.value ? { status: appliedStatus.value } : {}),
+      ...(appliedKeyword.value ? { keyword: appliedKeyword.value } : {}),
+    })
+    const blob = new Blob(['\uFEFF' + file.content.replace(/^\uFEFF/, '')], {
+      type: 'text/csv;charset=utf-8;',
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.filename || 'seller-orders.csv'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    ElMessage.success('订单已导出')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '导出订单失败，请稍后重试'))
+  } finally {
+    exporting.value = false
+  }
+}
+
 function handleShip(row: SellerOrderView) {
   if (shippingId.value !== null) return
   shipTarget.value = row
@@ -159,6 +192,11 @@ onMounted(() => {
       <div>
         <h2>店铺订单</h2>
         <p>处理本店发货单、查看买家收货信息与销售统计</p>
+      </div>
+      <div class="head-actions">
+        <el-button :loading="exporting" data-testid="seller-orders-export" @click="exportOrders">
+          导出订单
+        </el-button>
       </div>
     </div>
 
@@ -374,6 +412,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .seller-orders-notice {
   display: flex;
   align-items: flex-start;

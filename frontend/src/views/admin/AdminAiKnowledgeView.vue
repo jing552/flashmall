@@ -6,17 +6,20 @@ import {
   adminDeleteAiKnowledgeDocApi,
   adminGetAiKnowledgeDocApi,
   adminGetAiStatsApi,
+  adminListAiFeedbackApi,
   adminListAiKnowledgeDocsApi,
   adminListAiKnowledgeLogsApi,
   adminReindexAiKnowledgeApi,
   adminRunAiKnowledgeEvalApi,
   adminSetAiKnowledgeDocStatusApi,
+  adminSyncProductKnowledgeApi,
   adminUpdateAiKnowledgeDocApi,
 } from '../../api/aiKnowledge'
 import { getErrorMessage } from '../../api/http'
 import { confirmDialog } from '../../utils/dialog'
 import { formatDateTime } from '../../utils/format'
 import type {
+  AiAdminFeedbackRow,
   AiAdminStats,
   AiKnowledgeDoc,
   AiKnowledgeDocPayload,
@@ -265,6 +268,50 @@ async function handleReindex() {
   }
 }
 
+const syncingProducts = ref(false)
+
+async function handleSyncProducts() {
+  if (syncingProducts.value) return
+  const ok = await confirmDialog(
+    '将为所有在售商品补齐缺失的商品说明知识文档，并更新已变更的内容；生成向量索引会调用当前 Embedding 服务（真实环境可能消耗 Token）。确定继续吗？',
+    '同步在售商品知识',
+    'info',
+  )
+  if (!ok) return
+  syncingProducts.value = true
+  try {
+    const result = await adminSyncProductKnowledgeApi()
+    ElMessage.success(
+      `同步完成：在售商品 ${result.totalOnSale} 个，新增 ${result.created} 篇、更新 ${result.updated} 篇、跳过 ${result.skipped} 篇，已索引 ${result.indexed} 篇`,
+    )
+    page.value = 1
+    await Promise.all([loadDocs(), loadStats()])
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '同步商品知识失败，请稍后重试'))
+  } finally {
+    syncingProducts.value = false
+  }
+}
+
+const feedbackVisible = ref(false)
+const feedbackLoading = ref(false)
+const feedbackError = ref('')
+const feedbackRows = ref<AiAdminFeedbackRow[]>([])
+
+async function openFeedback() {
+  feedbackVisible.value = true
+  feedbackLoading.value = true
+  feedbackError.value = ''
+  try {
+    feedbackRows.value = await adminListAiFeedbackApi(100)
+  } catch (error) {
+    feedbackRows.value = []
+    feedbackError.value = getErrorMessage(error, '加载用户反馈失败，请稍后重试')
+  } finally {
+    feedbackLoading.value = false
+  }
+}
+
 const evalVisible = ref(false)
 const evalLoading = ref(false)
 const evalError = ref('')
@@ -316,9 +363,17 @@ function scoreText(value?: number | null): string {
         <p>维护平台 FAQ、售后规则模板与商品说明，支持混合检索、重建索引、检索评估与日志查看</p>
       </div>
       <div class="head-actions">
+        <el-button
+          :loading="syncingProducts"
+          data-testid="ai-kb-sync-products"
+          @click="handleSyncProducts"
+        >
+          同步商品知识
+        </el-button>
         <el-button :loading="reindexing" @click="handleReindex">重建索引</el-button>
         <el-button @click="runEval">检索评估</el-button>
         <el-button @click="openLogs">检索日志</el-button>
+        <el-button data-testid="ai-kb-feedback" @click="openFeedback">用户反馈</el-button>
         <el-button type="primary" round data-testid="ai-kb-create-btn" @click="openCreate">
           + 新建文档
         </el-button>
@@ -365,6 +420,11 @@ function scoreText(value?: number | null): string {
             <span>知识检索</span>
             <strong>{{ stats.today.retrievalLogs }}</strong>
             <small>平均 {{ stats.today.avgRetrievalLatencyMs }} ms</small>
+          </div>
+          <div class="stat-item">
+            <span>用户反馈</span>
+            <strong>👍 {{ stats.today.feedbackUp }} / 👎 {{ stats.today.feedbackDown }}</strong>
+            <small>今日点赞 / 点踩</small>
           </div>
         </div>
         <div v-if="stats.topTools.length > 0" class="stats-tools">
@@ -591,6 +651,36 @@ function scoreText(value?: number | null): string {
           </el-table-column>
           <el-table-column label="时间" width="156">
             <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+          </el-table-column>
+        </el-table>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="feedbackVisible" title="AI 回答用户反馈（最近 100 条）" width="860px">
+      <div v-if="feedbackLoading" class="table-loading">
+        <el-skeleton animated :rows="6" />
+      </div>
+      <div v-else-if="feedbackError" class="state-card error-state compact">
+        <p>{{ feedbackError }}</p>
+      </div>
+      <template v-else>
+        <el-table :data="feedbackRows" empty-text="暂无用户反馈" max-height="460" style="width: 100%">
+          <el-table-column label="评价" width="76" align="center">
+            <template #default="{ row }">
+              <span class="status-pill" :class="row.rating === 'UP' ? 'status-onsale' : 'status-offshelf'">
+                {{ row.rating === 'UP' ? '👍 赞' : '👎 踩' }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="reason" label="原因" width="150">
+            <template #default="{ row }">{{ row.reason || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="comment" label="补充说明" min-width="180">
+            <template #default="{ row }">{{ row.comment || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="messageContent" label="回答内容" min-width="240" show-overflow-tooltip />
+          <el-table-column label="时间" width="150">
+            <template #default="{ row }">{{ formatDateTime(row.updatedAt || row.createdAt) }}</template>
           </el-table-column>
         </el-table>
       </template>

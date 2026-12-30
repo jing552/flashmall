@@ -81,3 +81,22 @@ test('卖家可选择本店优先使用的 AI 售后规则模板', async ({ page
   )
   expect(rule.selectedRuleDocId).toBeTruthy()
 })
+
+test('管理员可查看 AI 用户反馈并同步在售商品知识', async ({ page }) => {
+  const admin = await getAdminLogin()
+  await applyBrowserSession(page, admin)
+  await page.goto('/admin/ai-knowledge')
+  await expect(page.getByTestId('ai-stats-card')).toContainText('用户反馈')
+
+  await page.getByTestId('ai-kb-feedback').click()
+  const feedbackDialog = page.locator('.el-dialog').filter({ hasText: 'AI 回答用户反馈' })
+  await expect(feedbackDialog).toBeVisible()
+  await expect(feedbackDialog.locator('.el-table')).toBeVisible()
+  await feedbackDialog.locator('.el-dialog__headerbtn').click()
+
+  await page.getByTestId('ai-kb-sync-products').click()
+  await page.getByRole('button', { name: '确定' }).click()
+  await expect(page.locator('.el-message').filter({ hasText: '同步完成' })).toBeVisible({
+    timeout: 30_000,
+  })
+})
