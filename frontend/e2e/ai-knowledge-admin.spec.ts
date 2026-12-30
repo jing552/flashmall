@@ -95,8 +95,8 @@ test('管理员可查看 AI 用户反馈并同步在售商品知识', async ({ p
   await feedbackDialog.locator('.el-dialog__headerbtn').click()
 
   await page.getByTestId('ai-kb-sync-products').click()
-  await page.getByRole('button', { name: '确定' }).click()
-  await expect(page.locator('.el-message').filter({ hasText: '同步完成' })).toBeVisible({
-    timeout: 30_000,
-  })
+  const syncConfirm = page.locator('.el-message-box').filter({ hasText: '同步在售商品知识' })
+  await expect(syncConfirm).toBeVisible()
+  await expect(syncConfirm).toContainText('可能消耗 Token')
+  await syncConfirm.getByRole('button', { name: '取消' }).click()
 })

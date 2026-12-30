@@ -14,6 +14,13 @@ import { ApiError, getErrorMessage } from '../api/http'
 import ProductImage from './ProductImage.vue'
 import { useAuthStore } from '../stores/auth'
 import { useChatStore } from '../stores/chat'
+import {
+  CHAT_EMOJI_GROUPS,
+  CHAT_QUICK_PHRASES,
+  MAX_RECENT_EMOJIS,
+  loadRecentEmojis,
+  saveRecentEmojis,
+} from '../data/chatPresets'
 import { getAccessToken } from '../utils/session'
 import type { ChatConversation, ChatEvent, ChatMessage } from '../types'
 
@@ -36,6 +43,17 @@ const sending = ref(false)
 const draft = ref('')
 const socketState = ref<'connecting' | 'connected' | 'offline'>('connecting')
 const messageListRef = ref<HTMLElement | null>(null)
+const composerRef = ref<HTMLElement | null>(null)
+const toolbarRef = ref<HTMLElement | null>(null)
+const quickOpen = ref(false)
+const emojiOpen = ref(false)
+const activeEmojiGroup = ref(CHAT_EMOJI_GROUPS[0].key)
+const recentEmojis = ref<string[]>(loadRecentEmojis())
+
+const quickPhrases = computed(() => CHAT_QUICK_PHRASES[props.mode])
+const activeEmojis = computed(
+  () => CHAT_EMOJI_GROUPS.find((group) => group.key === activeEmojiGroup.value)?.emojis ?? [],
+)
 
 let stompClient: Client | null = null
 let conversationSeq = 0
@@ -191,31 +209,30 @@ async function markRead(id: number) {
   }
 }
 
-async function sendMessage() {
-  const content = draft.value.trim()
+async function sendContent(rawContent: string): Promise<boolean> {
+  const content = rawContent.trim()
   const conversationId = activeId.value
-  if (!conversationId || sending.value) return
+  if (!conversationId || sending.value) return false
   if (props.mode === 'buyer' && !auth.isBuyer) {
     ElMessage.warning('当前登录账号不是买家账号，请使用买家账号登录后再发送消息')
-    return
+    return false
   }
   if (props.mode === 'seller' && !auth.canAccessSeller) {
     ElMessage.warning('当前登录账号无权以卖家身份发送消息，请使用卖家账号登录')
-    return
+    return false
   }
   if (!content) {
     ElMessage.warning('请输入消息内容')
-    return
+    return false
   }
   if (content.length > 1000) {
     ElMessage.warning('消息内容不能超过 1000 个字符，请精简后再发送')
-    return
+    return false
   }
   sending.value = true
   try {
     const message = await sendMessageApi(props.mode, conversationId, content)
     appendMessage(message)
-    draft.value = ''
     const conversation = conversations.value.find((item) => item.id === conversationId)
     if (conversation) {
       upsertConversation({
@@ -227,6 +244,7 @@ async function sendMessage() {
     }
     await scrollToBottom()
     syncUnreadStore()
+    return true
   } catch (error) {
     if (error instanceof ApiError && error.status === 403) {
       ElMessage.error(
@@ -237,9 +255,61 @@ async function sendMessage() {
     } else {
       ElMessage.error(getErrorMessage(error, '消息发送失败，请稍后重试'))
     }
+    return false
   } finally {
     sending.value = false
   }
+}
+
+async function sendMessage() {
+  if (await sendContent(draft.value)) {
+    draft.value = ''
+  }
+}
+
+function toggleQuickPanel() {
+  emojiOpen.value = false
+  quickOpen.value = !quickOpen.value
+}
+
+function toggleEmojiPanel() {
+  quickOpen.value = false
+  emojiOpen.value = !emojiOpen.value
+}
+
+function handleDocumentClick(event: MouseEvent) {
+  const target = event.target as Node | null
+  if (toolbarRef.value && target && !toolbarRef.value.contains(target)) {
+    quickOpen.value = false
+    emojiOpen.value = false
+  }
+}
+
+async function sendQuickPhrase(phrase: string) {
+  quickOpen.value = false
+  await sendContent(phrase)
+}
+
+function insertEmoji(emoji: string) {
+  const textarea = composerRef.value?.querySelector('textarea')
+  const current = draft.value
+  if (textarea) {
+    const start = textarea.selectionStart ?? current.length
+    const end = textarea.selectionEnd ?? current.length
+    draft.value = current.slice(0, start) + emoji + current.slice(end)
+    void nextTick(() => {
+      textarea.focus()
+      const position = start + emoji.length
+      textarea.setSelectionRange(position, position)
+    })
+  } else {
+    draft.value = current + emoji
+  }
+  recentEmojis.value = [
+    emoji,
+    ...recentEmojis.value.filter((item) => item !== emoji),
+  ].slice(0, MAX_RECENT_EMOJIS)
+  saveRecentEmojis(recentEmojis.value)
 }
 
 async function handleSocketEvent(frame: IMessage) {
@@ -331,10 +401,12 @@ watch(
 onMounted(() => {
   connectSocket()
   void loadConversations()
+  document.addEventListener('click', handleDocumentClick)
 })
 
 onBeforeUnmount(() => {
   closeSocket()
+  document.removeEventListener('click', handleDocumentClick)
 })
 </script>
 
@@ -448,7 +520,89 @@ onBeforeUnmount(() => {
           </template>
         </div>
 
-        <footer class="chat-composer">
+        <footer ref="composerRef" class="chat-composer">
+          <div ref="toolbarRef" class="composer-toolbar">
+            <button
+              type="button"
+              class="composer-tool-btn"
+              :class="{ active: quickOpen }"
+              data-testid="chat-quick-toggle"
+              @click="toggleQuickPanel"
+            >
+              💬 常用语
+            </button>
+            <button
+              type="button"
+              class="composer-tool-btn"
+              :class="{ active: emojiOpen }"
+              data-testid="chat-emoji-toggle"
+              @click="toggleEmojiPanel"
+            >
+              😊 表情
+            </button>
+
+            <div v-if="quickOpen" class="composer-popover quick-popover" data-testid="chat-quick-panel">
+              <div class="popover-title">常用语 · 点击直接发送</div>
+              <div class="quick-list">
+                <button
+                  v-for="phrase in quickPhrases"
+                  :key="phrase"
+                  type="button"
+                  class="quick-item"
+                  data-testid="chat-quick-item"
+                  :disabled="sending"
+                  @click="sendQuickPhrase(phrase)"
+                >
+                  {{ phrase }}
+                </button>
+              </div>
+            </div>
+
+            <div v-if="emojiOpen" class="composer-popover emoji-popover" data-testid="chat-emoji-panel">
+              <div class="emoji-tabs">
+                <button
+                  v-for="group in CHAT_EMOJI_GROUPS"
+                  :key="group.key"
+                  type="button"
+                  class="emoji-tab"
+                  :class="{ active: activeEmojiGroup === group.key }"
+                  @click="activeEmojiGroup = group.key"
+                >
+                  {{ group.label }}
+                </button>
+              </div>
+              <div v-if="recentEmojis.length > 0" class="emoji-recent">
+                <span>最近使用</span>
+                <div class="emoji-grid">
+                  <button
+                    v-for="emoji in recentEmojis"
+                    :key="`recent-${emoji}`"
+                    type="button"
+                    class="emoji-btn"
+                    :aria-label="`插入表情 ${emoji}`"
+                    @click="insertEmoji(emoji)"
+                  >
+                    {{ emoji }}
+                  </button>
+                </div>
+              </div>
+              <div class="emoji-grid">
+                <button
+                  v-for="emoji in activeEmojis"
+                  :key="emoji"
+                  type="button"
+                  class="emoji-btn"
+                  data-testid="chat-emoji-item"
+                  :aria-label="`插入表情 ${emoji}`"
+                  @click="insertEmoji(emoji)"
+                >
+                  {{ emoji }}
+                </button>
+              </div>
+              <div class="emoji-hint">表情保存在本地，点击插入输入框</div>
+            </div>
+          </div>
+
           <el-input
             v-model="draft"
             type="textarea"
@@ -833,6 +987,162 @@ onBeforeUnmount(() => {
   padding: 12px 16px 14px;
   border-top: 1px solid #f0e6df;
   background: #fff;
+}
+
+.composer-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.composer-tool-btn {
+  padding: 5px 11px;
+  border: 1px solid #f0e2d8;
+  border-radius: 999px;
+  background: #fffaf6;
+  color: #7c685c;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.composer-tool-btn:hover,
+.composer-tool-btn.active {
+  border-color: #f0a67c;
+  background: #fff1e4;
+  color: #c24a14;
+  font-weight: 600;
+}
+
+.composer-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  box-sizing: border-box;
+  border: 1px solid #f0e2d8;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(107, 74, 52, 0.16);
+}
+
+.quick-popover {
+  width: min(420px, calc(100vw - 80px));
+  padding: 12px;
+}
+
+.popover-title {
+  margin-bottom: 8px;
+  color: #9a877c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.quick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.quick-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #f3e5da;
+  border-radius: 9px;
+  background: #fffaf6;
+  color: #3a302b;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.quick-item:hover:not(:disabled) {
+  border-color: #f0a67c;
+  background: #fff1e4;
+  color: #c24a14;
+}
+
+.quick-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.emoji-popover {
+  width: min(356px, calc(100vw - 72px));
+  padding: 12px;
+}
+
+.emoji-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.emoji-tab {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #faf4ee;
+  color: #7c685c;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.emoji-tab.active {
+  border-color: #f0a67c;
+  background: #fff0e2;
+  color: #c24a14;
+  font-weight: 600;
+}
+
+.emoji-recent {
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #f0e2d8;
+}
+
+.emoji-recent > span {
+  display: block;
+  margin-bottom: 6px;
+  color: #a39085;
+  font-size: 11px;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.emoji-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.emoji-btn:hover {
+  border-color: #f3d4bd;
+  background: #fff4eb;
+}
+
+.emoji-hint {
+  margin-top: 8px;
+  color: #b4a9a1;
+  font-size: 11px;
+  text-align: right;
 }
 
 .composer-foot {
